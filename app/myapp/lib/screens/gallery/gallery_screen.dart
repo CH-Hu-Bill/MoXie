@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:motion_photos/motion_photos.dart';
 import 'package:path_provider/path_provider.dart';
@@ -14,6 +14,7 @@ import 'package:video_player/video_player.dart';
 import '../../models/gallery_item.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/api_service.dart';
+import '../../services/media_cache.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/hand_drawn.dart';
@@ -598,26 +599,62 @@ class _GalleryScreenState extends State<GalleryScreen> {
     setState(() => _highlightId = id);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final offset = (idx / 2) * 220.0;
-      if (_gridController.hasClients) {
-        final max = _gridController.position.maxScrollExtent;
-        _gridController.jumpTo(offset.clamp(0.0, max).toDouble());
-      }
-      Future.delayed(const Duration(milliseconds: 120), () {
-        if (!mounted) return;
-        final ctx = _cardKey(id).currentContext;
-        if (ctx != null) {
-          Scrollable.ensureVisible(
-            ctx,
-            duration: const Duration(milliseconds: 300),
-            alignment: 0.35,
-          );
-        }
-      });
+      // 旧实现用 (idx / 2) * 220.0 估算滚动偏移 —— 瀑布流卡片高度按真实宽高比
+      // (0.6~1.8) 变化，行高根本不固定，索引越大误差越大；再加 clamp 到当前
+      // maxScrollExtent（列表还没渲染那么多时偏小），于是「位置靠下就定位不到」。
+      // 改为逐个视口向下推进，直到目标卡片真正挂载再 ensureVisible，不依赖任何行高假设。
+      _scrollToCard(id, alignment: 0.28);
       Future.delayed(const Duration(seconds: 3), () {
         if (mounted && _highlightId == id) setState(() => _highlightId = null);
       });
     });
+  }
+
+  /// 把指定 id 的卡片滚动到可见位置。
+  ///
+  /// 瀑布流里靠后的卡片未被构建时 `currentContext` 为 null，`ensureVisible` 会静默失败，
+  /// 这就是「靠上能定位、靠下定位不到」的直接原因。这里用「按视口步进」逼近：
+  /// 每一步向下滚约 0.85 屏，等一帧让新卡片挂载，再检查目标是否已构建。
+  /// 全程不假设行高，因此对任意宽高比、任意列数都成立。
+  Future<void> _scrollToCard(String id, {double alignment = 0.3}) async {
+    const maxSteps = 60; // 上限：约 50 屏，足够覆盖上千条图集
+    for (var step = 0; step < maxSteps; step++) {
+      if (!mounted) return;
+      final ctx = _cardKey(id).currentContext;
+      if (ctx != null) {
+        await Scrollable.ensureVisible(
+          ctx,
+          alignment: alignment,
+          duration: const Duration(milliseconds: 280),
+        );
+        return;
+      }
+      if (!_gridController.hasClients) {
+        await Future.delayed(const Duration(milliseconds: 60));
+        continue;
+      }
+      final pos = _gridController.position;
+      final atBottom = pos.pixels >= pos.maxScrollExtent - 1;
+      if (atBottom) {
+        // 到底还没构建出来：可能还有下一页没加载
+        if (_hasMore) {
+          await _loadGallery(reset: false);
+          await Future.delayed(const Duration(milliseconds: 120));
+          if (!mounted) return;
+          if (_gridController.hasClients) continue;
+        }
+        return;
+      }
+      final target = (pos.pixels + pos.viewportDimension * 0.85)
+          .clamp(0.0, pos.maxScrollExtent)
+          .toDouble();
+      await _gridController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 140),
+        curve: Curves.easeOut,
+      );
+      await Future.delayed(const Duration(milliseconds: 40));
+    }
   }
 
   @override
@@ -707,6 +744,10 @@ class _GalleryScreenState extends State<GalleryScreen> {
                                                         : CachedNetworkImage(
                                                             imageUrl:
                                                                 item.imageUrl,
+                                                            cacheKey: MediaCache
+                                                                .keyOf(item
+                                                                    .imageUrl),
+                                                            cacheManager: MediaCache.manager,
                                                             fit: BoxFit.cover,
                                                             placeholder:
                                                                 (_, __) =>
@@ -850,6 +891,8 @@ class _LiveViewer extends StatelessWidget {
       return InteractiveViewer(
         child: CachedNetworkImage(
           imageUrl: item.imageUrl,
+          cacheKey: MediaCache.keyOf(item.imageUrl),
+          cacheManager: MediaCache.manager,
           fit: BoxFit.contain,
           placeholder: (_, __) => const Center(
             child: CircularProgressIndicator(color: Colors.white),
@@ -934,6 +977,9 @@ class _GalleryViewerScreen extends StatelessWidget {
                                     ? _GifViewer(imageUrl: item.imageUrl)
                                     : CachedNetworkImage(
                                         imageUrl: item.imageUrl,
+                                        cacheKey:
+                                            MediaCache.keyOf(item.imageUrl),
+                                        cacheManager: MediaCache.manager,
                                         fit: BoxFit.contain,
                                         placeholder: (_, __) => const Center(
                                           child: CircularProgressIndicator(
@@ -1006,7 +1052,8 @@ class _GifThumbnailState extends State<_GifThumbnail> {
 
   Future<void> _ensureCache() async {
     try {
-      final file = await DefaultCacheManager().getSingleFile(widget.imageUrl);
+      // 先查缓存（命中不下载），未命中才下载。见 MediaCache 注释。
+      final file = await MediaCache.file(widget.imageUrl);
       if (mounted && file.existsSync()) {
         setState(() => _cachedFile = file);
       }
@@ -1074,7 +1121,7 @@ class _GifViewerState extends State<_GifViewer> {
 
   Future<void> _load() async {
     try {
-      final file = await DefaultCacheManager().getSingleFile(widget.imageUrl);
+      final file = await MediaCache.file(widget.imageUrl);
       if (mounted && file.existsSync()) {
         setState(() => _cachedFile = file);
       } else {
@@ -1181,6 +1228,8 @@ class _VideoThumbView extends StatelessWidget {
       children: [
         CachedNetworkImage(
           imageUrl: thumbUrl,
+          cacheKey: MediaCache.keyOf(thumbUrl),
+          cacheManager: MediaCache.manager,
           fit: BoxFit.cover,
           placeholder: (_, __) => Container(
             color: AppColors.oldPaper,
@@ -1283,8 +1332,35 @@ class _VideoThumbnailState extends State<_VideoThumbnail> {
     _VideoThumbPool.activate(this);
     if (!mounted || _disposed) return;
 
-    // 优先网络流式播放（服务器支持 HEAD/Range，秒开、边下边播），
-    // 不整文件下载到本地再播（15MB 下载慢易失败导致一直转圈）
+    // 1) 缓存命中：直接播本地文件（秒开、零流量）。
+    //    之前这里跳过缓存直接走网络，导致同一视频每次进视口都重新下载，
+    //    同时下面的预热又整文件下一遍，等于「双路下载」——缓存越用越大却不见效。
+    final cached = await MediaCache.peek(widget.videoUrl);
+    if (!mounted || _disposed) return;
+    if (cached != null) {
+      final cf = VideoPlayerController.file(cached);
+      _controller = cf;
+      try {
+        await cf.initialize();
+        if (!mounted || _disposed) {
+          cf.dispose();
+          if (_controller == cf) _controller = null;
+          return;
+        }
+        await cf.setLooping(true);
+        await cf.setVolume(0);
+        await cf.play();
+        setState(() {});
+        return;
+      } catch (_) {
+        cf.dispose();
+        if (_controller == cf) _controller = null;
+      }
+    }
+
+    // 2) 未缓存：网络流式播放（服务器支持 HEAD/Range，秒开、边下边播），
+    //    播放成功后才在后台把整文件写入缓存，供下次直接读本地。
+    //    注意：只在「确实没有缓存」时才预热，避免重复下载。
     VideoPlayerController? c;
     try {
       c = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl));
@@ -1300,11 +1376,8 @@ class _VideoThumbnailState extends State<_VideoThumbnail> {
       await c.play();
       setState(() {});
       // 预热磁盘缓存：预览流式播放时后台把整文件写入缓存，
-      // 用户点开灯箱时缓存命中 → 本地播放秒开（服务器带宽小，避免灯箱重新拉 15MB）
-      DefaultCacheManager()
-          .getSingleFile(widget.videoUrl)
-          .then((_) {})
-          .catchError((_) {});
+      // 用户点开灯箱时缓存命中 → 本地播放秒开（服务器带宽小，避免灯箱重新拉大文件）
+      MediaCache.warm(widget.videoUrl);
       return;
     } catch (_) {
       // 网络播放失败：兜底用磁盘缓存文件
@@ -1312,18 +1385,19 @@ class _VideoThumbnailState extends State<_VideoThumbnail> {
       if (_controller == c) _controller = null;
     }
 
-    File? cached;
+    File? fallback;
     try {
-      cached = await DefaultCacheManager().getSingleFile(widget.videoUrl);
+      fallback = await MediaCache.peek(widget.videoUrl) ??
+          await MediaCache.file(widget.videoUrl);
     } catch (_) {
-      cached = null;
+      fallback = null;
     }
     if (!mounted || _disposed) return;
-    if (cached == null || !cached.existsSync()) {
+    if (fallback == null || !fallback.existsSync()) {
       if (mounted) setState(() {});
       return;
     }
-    final cf = VideoPlayerController.file(cached);
+    final cf = VideoPlayerController.file(fallback);
     _controller = cf;
     try {
       await cf.initialize();
@@ -1459,9 +1533,9 @@ class _VideoViewerState extends State<_VideoViewer> {
     if (!mounted) return;
     // 1) 缓存命中：直接播放本地缓存文件（秒开、省流量、离线可用）
     try {
-      final hit = await DefaultCacheManager().getFileFromCache(widget.videoUrl);
-      if (hit != null && hit.file.existsSync() && mounted) {
-        final cf = VideoPlayerController.file(hit.file);
+      final hitFile = await MediaCache.peek(widget.videoUrl);
+      if (hitFile != null && hitFile.existsSync() && mounted) {
+        final cf = VideoPlayerController.file(hitFile);
         _controller = cf;
         cf.addListener(_onControllerUpdate);
         await cf.initialize();
@@ -1495,10 +1569,7 @@ class _VideoViewerState extends State<_VideoViewer> {
       await c.setVolume(0);
       await c.play();
       setState(() {});
-      DefaultCacheManager()
-          .getSingleFile(widget.videoUrl)
-          .then((_) {})
-          .catchError((_) {});
+      MediaCache.warm(widget.videoUrl);
       return;
     } catch (_) {
       if (c != null) c.dispose();
@@ -1553,6 +1624,8 @@ class _VideoViewerState extends State<_VideoViewer> {
                       child: IgnorePointer(
                         child: CachedNetworkImage(
                           imageUrl: poster,
+                          cacheKey: MediaCache.keyOf(poster),
+                          cacheManager: MediaCache.manager,
                           fit: BoxFit.contain,
                           placeholder: (_, __) => const SizedBox.shrink(),
                           errorWidget: (_, __, ___) => const SizedBox.shrink(),
@@ -1608,6 +1681,8 @@ class _VideoViewerState extends State<_VideoViewer> {
                     child: IgnorePointer(
                       child: CachedNetworkImage(
                         imageUrl: poster,
+                        cacheKey: MediaCache.keyOf(poster),
+                        cacheManager: MediaCache.manager,
                         fit: BoxFit.contain,
                         placeholder: (_, __) => const SizedBox.shrink(),
                         errorWidget: (_, __, ___) => const SizedBox.shrink(),
@@ -1644,6 +1719,25 @@ class _GalleryPendingFile {
   File? liveVideo;
   int originalSize = 0;
   String? thumbPath;
+
+  // ── 2.2 压缩上传 ──
+  /// 是否压缩（默认压缩；用户可切「不压缩」）
+  bool compressOn = true;
+  /// 压缩强度 60~95，默认 80（与 Web 端一致）
+  int compressQuality = 80;
+  /// 前端压好的文件（图片）；视频不走这里，交给服务端转码
+  File? compressedFile;
+  /// 预估压缩后体积（仅用于展示）
+  int estimatedBytes = 0;
+
+  static const imageRecommend = 5 * 1024 * 1024;   // 图片建议 5MB
+  static const videoRecommend = 40 * 1024 * 1024;  // 视频建议 40MB
+
+  /// 是否超过建议值（GIF 不参与压缩，保留动画）
+  bool get overRecommend {
+    if (isGif) return false;
+    return isVideo ? originalSize > videoRecommend : originalSize > imageRecommend;
+  }
 
   _GalleryPendingFile({
     required this.file,
@@ -1722,6 +1816,39 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
     if (widget.files.isEmpty) Navigator.pop(context, false);
   }
 
+  /// 图片本地压缩：最长边按强度限制，输出 WebP（安卓 10+ 支持，体积远小于 JPEG）。
+  /// 返回 null 表示压缩失败，调用方回退用原图，不阻断上传。
+  Future<File?> _compressImage(File src, int quality) async {
+    try {
+      final dir = await getTemporaryDirectory();
+      final target =
+          '${dir.path}/lw_cmp_${DateTime.now().microsecondsSinceEpoch}.webp';
+      final maxEdge = quality >= 88 ? 2560 : (quality >= 78 ? 1920 : 1600);
+      final out = await FlutterImageCompress.compressAndGetFile(
+        src.absolute.path,
+        target,
+        quality: quality,
+        minWidth: maxEdge,
+        minHeight: maxEdge,
+        format: CompressFormat.webp,
+      );
+      if (out == null) return null;
+      final f = File(out.path);
+      final outLen = await f.length();
+      final srcLen = await src.length();
+      // 压完更大就别用（罕见，但存在：已高度压缩的小图）
+      if (outLen >= srcLen) {
+        try {
+          await f.delete();
+        } catch (_) {}
+        return null;
+      }
+      return f;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _upload() async {
     if (_preparing || _uploading) return;
     if (_single && _desc.text.trim().isEmpty) {
@@ -1785,20 +1912,38 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
         final base = i / total;
         _uploadLabel.value = '上传中 ${i + 1}/$total：${p.name}';
         _uploadValue.value = base;
+
+        // 2.2：超过建议值的图片先本地压缩（带进度文案），失败静默回退原图
+        File toSend = p.file;
+        if (!p.isVideo && !p.isGif && p.compressOn && p.overRecommend) {
+          _uploadLabel.value = '压缩中 ${i + 1}/$total：${p.name}';
+          final small = await _compressImage(p.file, p.compressQuality);
+          if (small != null) {
+            p.compressedFile = small;
+            toSend = small;
+          }
+        }
+        final sendSize = await toSend.length();
+        // 视频压缩交给服务端转码（H.264），APP 只传意图
+        final askVideoCompress =
+            p.isVideo && p.compressOn && p.overRecommend;
+
         if (p.liveVideo != null) {
           await _api.saveGallery(
             classId,
-            p.file,
+            toSend,
             desc,
             liveVideo: p.liveVideo,
             multi: multi,
           );
-        } else if (p.originalSize > 16 * 1024 * 1024) {
+        } else if (sendSize > 16 * 1024 * 1024) {
           await _api.saveGalleryChunked(
             classId,
-            p.file,
+            toSend,
             desc,
             multi: multi,
+            compress: askVideoCompress,
+            compressQuality: p.compressQuality,
             onProgress: (fraction) {
               if (!mounted) return;
               _uploadValue.value =
@@ -1811,9 +1956,11 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
           _uploadValue.value = ((i + 0.5) / total).clamp(0.0, 1.0).toDouble();
           await _api.saveGallery(
             classId,
-            p.file,
+            toSend,
             desc,
             multi: multi,
+            compress: askVideoCompress,
+            compressQuality: p.compressQuality,
           );
         }
         _uploadValue.value = ((i + 1) / total).clamp(0.0, 1.0).toDouble();
@@ -1894,6 +2041,7 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
                       ),
                     ),
                   ),
+                if (p.overRecommend) _compressPanel(p, index),
               ],
             ),
           ),
@@ -1904,6 +2052,97 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
             icon: const Icon(Icons.close, size: 18),
           ),
         ],
+      ),
+    );
+  }
+
+  /// 压缩控制（超过建议体积时出现）：压缩/不压缩 + 强度 + 预估
+  Widget _compressPanel(_GalleryPendingFile p, int index) {
+    final q = p.compressQuality;
+    final ratio = q >= 88 ? 0.30 : (q >= 78 ? 0.20 : 0.13);
+    final estimate = p.compressedFile != null
+        ? '已压缩 ${_mb(p.compressedFile!.lengthSync())}MB'
+        : (p.isVideo
+            ? '预估约 ${_mb((p.originalSize * ratio).round())}MB（上传后服务器转码为 H.264）'
+            : '预估约 ${_mb((p.originalSize * ratio).round())}MB');
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: AppColors.oldPaper.withValues(alpha: 0.45),
+        border: Border.all(color: AppColors.border, width: 1.5),
+        borderRadius: AppTheme.wobblyRadius,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _miniChoice('压缩', p.compressOn, () {
+                setState(() => p.compressOn = true);
+              }),
+              const SizedBox(width: 6),
+              _miniChoice('不压缩', !p.compressOn, () {
+                setState(() {
+                  p.compressOn = false;
+                  p.compressedFile = null;
+                });
+              }),
+            ],
+          ),
+          if (p.compressOn) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Text('强度',
+                    style: AppTheme.bodyStyle
+                        .copyWith(fontSize: 11, color: AppColors.muted)),
+                Expanded(
+                  child: Slider(
+                    value: q.toDouble(),
+                    min: 60,
+                    max: 95,
+                    divisions: 7,
+                    activeColor: AppColors.blue,
+                    onChanged: _uploading
+                        ? null
+                        : (v) => setState(() => p.compressQuality = v.round()),
+                  ),
+                ),
+                Text('$q%',
+                    style: AppTheme.bodyStyle.copyWith(fontSize: 11)),
+              ],
+            ),
+            Text(
+              estimate,
+              style: AppTheme.bodyStyle.copyWith(
+                fontSize: 11,
+                color: AppColors.blue,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _miniChoice(String label, bool active, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: _uploading ? null : onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: active ? AppColors.pencil : AppColors.white,
+          border: Border.all(color: AppColors.border, width: 1.5),
+          borderRadius: AppTheme.wobblySm,
+        ),
+        child: Text(
+          label,
+          style: AppTheme.bodyStyle.copyWith(
+            fontSize: 11,
+            color: active ? AppColors.white : AppColors.pencil,
+          ),
+        ),
       ),
     );
   }

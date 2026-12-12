@@ -545,7 +545,7 @@ class Database {
     /** @var int 班级图集图片硬上限 (100MB；建议 15MB，前端压缩后通常远小于此值) */
     const GALLERY_IMAGE_MAX_BYTES = 104857600;
     /** @var int 班级图集图片建议大小 (15MB；超过则提示压缩，不强制) */
-    const GALLERY_IMAGE_RECOMMEND_BYTES = 15728640;
+    const GALLERY_IMAGE_RECOMMEND_BYTES = 5242880; // 2.2：建议值 15MB → 5MB（超过即询问是否压缩）
     /** @var int 图片最大像素数 (2500 万) */
     const UPLOAD_MAX_PIXELS = 25000000;
     /** @var int 缩放后最长边像素 */

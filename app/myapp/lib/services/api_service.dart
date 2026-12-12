@@ -502,11 +502,16 @@ class ApiService {
     String description, {
     File? liveVideo,
     bool multi = false,
+    bool compress = false,
+    int compressQuality = 80,
   }) {
     final fields = <String, String>{
       'class_id': classId,
       'description': description,
       if (multi) 'multi': '1',
+      // 视频压缩由服务端转码（H.264），APP 只传意图与强度
+      if (compress) 'compress': '1',
+      if (compress) 'compress_quality': compressQuality.toString(),
     };
     final files = <String, File>{'image': image};
     if (liveVideo != null) {
@@ -523,6 +528,8 @@ class ApiService {
     File file,
     String description, {
     bool multi = false,
+    bool compress = false,
+    int compressQuality = 80,
     void Function(double progress)? onProgress,
   }) async {
     const chunkSize = 8 * 1024 * 1024;
@@ -561,6 +568,8 @@ class ApiService {
       'total': total.toString(),
       'description': description,
       if (multi) 'multi': '1',
+      if (compress) 'compress': '1',
+      if (compress) 'compress_quality': compressQuality.toString(),
     });
   }
 

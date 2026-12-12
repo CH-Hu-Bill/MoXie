@@ -263,8 +263,8 @@ require 'inc/header.php';
 ?>
 <div class="content">
     <div style="text-align:center;margin-bottom:32px;">
-        <h2 style="font-family:var(--font-heading);font-size:28px;color:var(--pencil);margin-bottom:8px;">欢迎来到<?php echo htmlspecialchars($class['name']); ?></h2>
-        <p style="color:#888;font-size:15px;">选择下方功能开始学习</p>
+        <h2 style="font-family:var(--font-heading);font-size:29px;color:var(--pencil);margin-bottom:8px;">欢迎来到<?php echo htmlspecialchars($class['name']); ?></h2>
+        <p style="color:#888;font-size:17px;">选择下方功能开始学习</p>
     </div>
 
     <div style="max-width:600px;margin:0 auto 28px;position:relative;z-index:2001;">
@@ -290,6 +290,12 @@ require 'inc/header.php';
             <div class="icon"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--pencil)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></div>
             <div class="title">默写记录</div>
             <div class="desc">查看历史记录</div>
+        </div>
+        <!-- 2.2 新增：作业展示（班级每天各科作业，同步到展示大屏） -->
+        <div class="card menu-card" onclick="showOkOverlayThen('homework.php?id=<?php echo $classId; ?>')">
+            <div class="icon"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--pencil)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg></div>
+            <div class="title">作业</div>
+            <div class="desc">布置与查看今日作业</div>
         </div>
         <div class="card menu-card <?php echo $weekendCompleted ? 'weekend-completed' : ($weekendClickable ? 'weekend-active' : 'disabled'); ?>" id="weekendCard" onclick="handleWeekendClick()">
             <div class="icon">
@@ -366,8 +372,8 @@ require 'inc/header.php';
         </div>
         <div style="height:2px;background:var(--pencil);opacity:0.15;margin:20px 0;"></div>
         <div style="overflow:hidden;">
-            <div class="quote" id="quoteText" style="text-align:center;font-style:italic;color:#888;font-size:15px;line-height:1.7;overflow-wrap:break-word;word-break:break-word;">"<?php echo htmlspecialchars($randomQuote); ?>" <button class="btn btn-sm" id="translateBtn" onclick="translateQuote()" style="vertical-align:middle;margin-left:8px;white-space:nowrap;">AI 翻译</button></div>
-            <div class="quote-translation" id="quoteTranslation" style="display:none;margin-top:10px;font-style:italic;color:var(--pencil);font-size:14px;text-align:center;overflow-wrap:break-word;"></div>
+            <div class="quote" id="quoteText" style="text-align:center;font-style:italic;color:#888;font-size:17px;line-height:1.7;overflow-wrap:break-word;word-break:break-word;">"<?php echo htmlspecialchars($randomQuote); ?>" <button class="btn btn-sm" id="translateBtn" onclick="translateQuote()" style="vertical-align:middle;margin-left:8px;white-space:nowrap;">AI 翻译</button></div>
+            <div class="quote-translation" id="quoteTranslation" style="display:none;margin-top:10px;font-style:italic;color:var(--pencil);font-size:16px;text-align:center;overflow-wrap:break-word;"></div>
         </div>
     </div>
 </div>
@@ -449,8 +455,8 @@ require 'inc/header.php';
 
         function srWordItemHtml(w) {
             const t = w.type || 'word';
-            const tag = t === 'sentence' ? '<span style="font-size:11px;color:var(--blue);margin-left:6px;">[句]</span>'
-                : (t === 'essay' ? '<span style="font-size:11px;color:var(--red);margin-left:6px;">[文]</span>' : '');
+            const tag = t === 'sentence' ? '<span style="font-size:13px;color:var(--blue);margin-left:6px;">[句]</span>'
+                : (t === 'essay' ? '<span style="font-size:13px;color:var(--red);margin-left:6px;">[文]</span>' : '');
             return '<div class="sr-item" onclick="showOkOverlayThen(\'words.php?id='+classId+'&highlight='+encodeURIComponent(w.id)+'\')"><span><span class="word">'+escHtml2(w.word)+'</span>'+tag+'<span class="meaning">'+escHtml2(w.meaning)+'</span></span><span class="arrow">›</span></div>';
         }
 
@@ -608,7 +614,7 @@ require 'inc/header.php';
             box.style.cssText = 'background:#fff;border-radius:18px;padding:32px 28px;width:90%;max-width:420px;box-shadow:0 10px 40px rgba(0,0,0,.2);text-align:center;position:relative';
             const skip = document.createElement('button');
             skip.textContent = '跳过';
-            skip.style.cssText = 'position:absolute;top:12px;right:16px;background:none;border:none;color:#999;font-size:13px;cursor:pointer';
+            skip.style.cssText = 'position:absolute;top:12px;right:16px;background:none;border:none;color:#999;font-size:15px;cursor:pointer';
             skip.onclick = function() { overlay.remove(); try { localStorage.setItem('guide_done','1'); } catch(e) {} };
             box.appendChild(skip);
             overlay.appendChild(box);
@@ -618,21 +624,21 @@ require 'inc/header.php';
                 box.innerHTML = '';
                 box.appendChild(skip);
                 box.insertAdjacentHTML('beforeend', '<div style="margin-bottom:14px;color:var(--blue)">' + iconSvg(s.icon || 'star', 44) + '</div>');
-                box.insertAdjacentHTML('beforeend', '<h2 style="font-size:22px;color:#333;margin-bottom:10px">' + s.title + '</h2>');
-                box.insertAdjacentHTML('beforeend', '<p style="color:#666;font-size:14px;line-height:1.7;margin-bottom:24px">' + s.desc + '</p>');
+                box.insertAdjacentHTML('beforeend', '<h2 style="font-size:23px;color:#333;margin-bottom:10px">' + s.title + '</h2>');
+                box.insertAdjacentHTML('beforeend', '<p style="color:#666;font-size:16px;line-height:1.7;margin-bottom:24px">' + s.desc + '</p>');
                 box.insertAdjacentHTML('beforeend', '<div style="display:flex;gap:8px;justify-content:center;margin-bottom:10px">' + steps.map(function(_,i){return '<span style="width:8px;height:8px;border-radius:50%;background:'+(i===stepIdx?'var(--blue)':'#ddd')+'"></span>';}).join('') + '</div>');
                 const btnRow = document.createElement('div');
                 btnRow.style.cssText = 'display:flex;gap:10px';
                 if (stepIdx > 0) {
                     const prev = document.createElement('button');
                     prev.textContent = '上一步';
-                    prev.style.cssText = 'flex:1;padding:12px;background:#f0f2f5;color:#666;border:none;border-radius:10px;font-size:15px;cursor:pointer;font-weight:600';
+                    prev.style.cssText = 'flex:1;padding:12px;background:#f0f2f5;color:#666;border:none;border-radius:10px;font-size:17px;cursor:pointer;font-weight:600';
                     prev.onclick = function() { stepIdx--; render(); };
                     btnRow.appendChild(prev);
                 }
                 const next = document.createElement('button');
                 next.textContent = stepIdx < steps.length - 1 ? '下一步' : '开始使用';
-                next.style.cssText = 'flex:1;padding:12px;background:var(--pencil);color:#fff;border:none;border-radius:var(--wobbly-sm);font-size:15px;cursor:pointer;font-weight:600;box-shadow:var(--shadow-md)';
+                next.style.cssText = 'flex:1;padding:12px;background:var(--pencil);color:#fff;border:none;border-radius:var(--wobbly-sm);font-size:17px;cursor:pointer;font-weight:600;box-shadow:var(--shadow-md)';
                 next.onclick = function() {
                     if (stepIdx < steps.length - 1) { stepIdx++; render(); }
                     else { overlay.remove(); localStorage.setItem('guide_done','1'); }
@@ -642,7 +648,7 @@ require 'inc/header.php';
                 if (stepIdx === steps.length - 1) {
                     const helpLink = document.createElement('div');
                     helpLink.style.cssText = 'text-align:center;margin-top:14px';
-                    helpLink.innerHTML = '<a href="help.php" target="_blank" rel="noopener" style="color:var(--blue);font-size:13px;text-decoration:underline;">查看完整使用说明（图文）→</a>';
+                    helpLink.innerHTML = '<a href="help.php" target="_blank" rel="noopener" style="color:var(--blue);font-size:15px;text-decoration:underline;">查看完整使用说明（图文）→</a>';
                     box.appendChild(helpLink);
                 }
             }

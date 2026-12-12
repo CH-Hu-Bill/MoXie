@@ -22,6 +22,8 @@ class StudyScreen extends StatefulWidget {
 class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
   int _mainTab = 0;
   int _taskTab = 0;
+  // 2.2：历史任务改为「先选日期 → 再选任务」。空=未选日期
+  String _historyDate = '';
   int _kbTab = 0;
 
   static const List<String> _kbTypes = ['word', 'sentence', 'essay'];
@@ -1136,13 +1138,97 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
           selectedIndex: _taskTab,
           onTap: (i) => setState(() => _taskTab = i),
         ),
+        // 历史：先选日期（按日期归并，手机窄屏用横向日期条代替桌面日历）
+        if (_taskTab == 1) _buildHistoryDateStrip(),
         Expanded(
           child: _taskTab == 0
               ? _buildTaskList(classId, _pendingTasks, 'pending')
-              : _buildTaskList(classId, _historyTasks, 'history'),
+              : _buildHistoryByDate(classId),
         ),
       ],
     );
+  }
+
+  /// 历史任务涉及的全部日期（倒序）
+  List<String> _historyDates() {
+    final set = <String>{};
+    for (final t in _historyTasks) {
+      if (t.date.isNotEmpty) set.add(t.date);
+    }
+    final list = set.toList()..sort((a, b) => b.compareTo(a));
+    return list;
+  }
+
+  /// 横向日期条：选中某天后，下方才列出该天的任务（与 Web 端一致）
+  Widget _buildHistoryDateStrip() {
+    final dates = _historyDates();
+    if (dates.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      height: 54,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        itemCount: dates.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (ctx, i) {
+          final d = dates[i];
+          final selected = d == _historyDate;
+          final md = d.length >= 10 ? d.substring(5) : d; // 只显示 MM-DD
+          final weekdays = ['一', '二', '三', '四', '五', '六', '日'];
+          String wd = '';
+          try {
+            final dt = DateTime.parse(d);
+            wd = ' 周${weekdays[dt.weekday - 1]}';
+          } catch (_) {}
+          return GestureDetector(
+            onTap: () => setState(() => _historyDate = selected ? '' : d),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: selected ? AppColors.pencil : AppColors.white,
+                border: Border.all(color: AppColors.pencil, width: 2),
+                borderRadius: AppTheme.wobblyRadius,
+                boxShadow: selected
+                    ? null
+                    : const [
+                        BoxShadow(
+                            color: AppColors.pencil,
+                            offset: Offset(2, 2),
+                            blurRadius: 0)
+                      ],
+              ),
+              child: Text(
+                '$md$wd',
+                style: TextStyle(
+                  fontFamily: AppTheme.fontBody,
+                  fontSize: 15,
+                  color: selected ? AppColors.white : AppColors.pencil,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// 历史任务：未选日期时提示先选；选了才列任务
+  Widget _buildHistoryByDate(String classId) {
+    if (_historyTasks.isEmpty) {
+      return const EmptyState(message: '没有历史任务', icon: Icons.task_outlined);
+    }
+    if (_historyDate.isEmpty) {
+      return const EmptyState(
+        message: '先在上方选择日期，再选择任务',
+        icon: Icons.event_outlined,
+      );
+    }
+    final list = _historyTasks.where((t) => t.date == _historyDate).toList();
+    if (list.isEmpty) {
+      return const EmptyState(message: '这一天没有任务', icon: Icons.task_outlined);
+    }
+    return _buildTaskList(classId, list, 'history');
   }
 
   Widget _buildTaskList(String classId, List<Task> tasks, String type) {

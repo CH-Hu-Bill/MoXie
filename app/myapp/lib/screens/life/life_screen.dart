@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../../models/vlog_entry.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/api_service.dart';
+import '../../services/storage_service.dart';
 import '../../config/api_config.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/hand_drawn.dart';
@@ -21,6 +22,8 @@ class LifeScreen extends StatefulWidget {
 }
 
 class LifeScreenState extends State<LifeScreen> {
+  final _storage = StorageService();
+
   void resetToInitial() {
     setState(() {
       _selectedDate = null;
@@ -78,14 +81,42 @@ class LifeScreenState extends State<LifeScreen> {
     final classId = auth.currentClassId;
     if (classId == null || classId.isEmpty) return;
 
-    setState(() => _loading = true);
     final monthStr =
         '${_calendarMonth.year}-${_calendarMonth.month.toString().padLeft(2, '0')}';
+
+    // 先显示缓存（秒开），再后台静默刷新。此前无缓存，每次进入都要等三个接口。
+    final cached = _storage.getCachedHistory(classId, monthStr);
+    if (cached != null) {
+      try {
+        final p = cached['personal'];
+        final c = cached['class'];
+        final v = cached['vlogs'];
+        if (p is Map) {
+          _personalHistory = p.map(
+              (k, val) => MapEntry(k.toString(), VlogEntry.fromJson(k.toString(), val as Map<String, dynamic>)));
+        }
+        if (c is Map) {
+          _classHistory = c.map(
+              (k, val) => MapEntry(k.toString(), VlogEntry.fromJson(k.toString(), val as Map<String, dynamic>)));
+        }
+        if (v is List) _authorizedVlogs = v.cast<Map<String, dynamic>>();
+        setState(() => _loading = false);
+      } catch (_) {
+        setState(() => _loading = true);
+      }
+    } else {
+      setState(() => _loading = true);
+    }
+
+    Map<String, dynamic>? personalRaw;
+    Map<String, dynamic>? classRaw;
+    List<dynamic>? vlogsRaw;
 
     try {
       final personalRes =
           await _api.getPersonalHistory(classId, month: monthStr);
       final personalData = personalRes['data'] as Map<String, dynamic>;
+      personalRaw = personalData;
       _personalHistory = personalData.map((k, v) =>
           MapEntry(k, VlogEntry.fromJson(k, v as Map<String, dynamic>)));
     } catch (_) {}
@@ -93,15 +124,22 @@ class LifeScreenState extends State<LifeScreen> {
     try {
       final classRes = await _api.getClassHistory(classId, month: monthStr);
       final classData = classRes['data'] as Map<String, dynamic>;
+      classRaw = classData;
       _classHistory = classData.map((k, v) =>
           MapEntry(k, VlogEntry.fromJson(k, v as Map<String, dynamic>)));
     } catch (_) {}
 
     try {
       final vlogsRes = await _api.getAuthorizedVlogs(classId, month: monthStr);
-      _authorizedVlogs =
-          (vlogsRes['data'] as List<dynamic>).cast<Map<String, dynamic>>();
+      vlogsRaw = (vlogsRes['data'] as List<dynamic>);
+      _authorizedVlogs = vlogsRaw.cast<Map<String, dynamic>>();
     } catch (_) {}
+
+    // 三个接口都成功才写缓存，避免把「部分失败」的半成品存下来
+    if (personalRaw != null && classRaw != null && vlogsRaw != null) {
+      _storage.cacheHistory(
+          classId, monthStr, personalRaw, classRaw, vlogsRaw);
+    }
 
     setState(() => _loading = false);
   }
@@ -479,6 +517,10 @@ class LifeScreenState extends State<LifeScreen> {
         _isEditing = false;
         _viewMode = true;
       });
+      // 保存后先失效本月缓存，再重新拉取，避免先闪回旧内容
+      final monthStr =
+          '${_calendarMonth.year}-${_calendarMonth.month.toString().padLeft(2, '0')}';
+      await _storage.clearHistoryCache(classId, monthStr);
       _loadData();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

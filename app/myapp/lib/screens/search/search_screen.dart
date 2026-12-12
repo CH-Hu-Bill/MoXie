@@ -6,6 +6,7 @@ import '../../models/gallery_item.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/api_service.dart';
 import '../../services/storage_service.dart';
+import '../../services/media_cache.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/hand_drawn.dart';
 import '../study/task_detail_screen.dart';
@@ -275,6 +276,11 @@ class _SearchScreenState extends State<SearchScreen> {
               child: (g.thumbUrl.isNotEmpty || g.imageUrl.isNotEmpty)
                   ? CachedNetworkImage(
                       imageUrl: g.thumbUrl.isNotEmpty ? g.thumbUrl : g.imageUrl,
+                      // 与图集页共用归一化 key，换访问地址也能命中同一份缓存
+                      cacheKey: MediaCache.keyOf(
+                        g.thumbUrl.isNotEmpty ? g.thumbUrl : g.imageUrl,
+                      ),
+                      cacheManager: MediaCache.manager,
                       fit: BoxFit.cover,
                       placeholder: (_, __) =>
                           Container(color: AppColors.oldPaper),

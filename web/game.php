@@ -45,7 +45,7 @@ $showGuide = ($gameId === 'sudoku');
 $pageTitle = $game['title'];
 $backUrl = 'games.php?id=' . urlencode($classId);
 $className = $class['name'];
-$rightContent = '<span id="gameTimeLabel" style="font-size:12px;font-weight:700;color:var(--red);white-space:nowrap;">' . htmlspecialchars($showGuide ? '开始后计时' : ($remaining === null ? '不限时' : '剩余 ' . game_format_seconds($remaining)), ENT_QUOTES, 'UTF-8') . '</span>';
+$rightContent = '<span id="gameTimeLabel" style="font-size:14px;font-weight:700;color:var(--red);white-space:nowrap;">' . htmlspecialchars($showGuide ? '开始后计时' : ($remaining === null ? '不限时' : '剩余 ' . game_format_seconds($remaining)), ENT_QUOTES, 'UTF-8') . '</span>';
 require 'inc/head.php';
 ?>
 <style>
@@ -55,18 +55,18 @@ html,body{height:100%;overflow:hidden;}
 .game-timeup{display:none;position:absolute;inset:56px 0 0;z-index:50;align-items:center;justify-content:center;background:rgba(250,248,239,.96);padding:24px;}
 .game-timeup.show{display:flex;}
 .game-timeup-card{max-width:460px;width:100%;text-align:center;background:var(--white);border:3px solid var(--pencil);border-radius:var(--wobbly-lg);box-shadow:var(--shadow-lg);padding:28px 24px;}
-.game-timeup-card h2{font-family:var(--font-heading);font-size:28px;color:var(--pencil);margin:0 0 10px;}
-.game-timeup-card p{font-size:14px;line-height:1.8;color:#6f6a63;margin:0 0 18px;}
+.game-timeup-card h2{font-family:var(--font-heading);font-size:29px;color:var(--pencil);margin:0 0 10px;}
+.game-timeup-card p{font-size:16px;line-height:1.8;color:#6f6a63;margin:0 0 18px;}
 .game-guide{display:none;position:absolute;inset:0;z-index:40;align-items:center;justify-content:center;background:rgba(250,248,239,.96);padding:20px;}
 .game-guide.show{display:flex;}
 .game-guide-card{max-width:520px;width:100%;background:var(--white);border:3px solid var(--pencil);border-radius:var(--wobbly-lg);box-shadow:var(--shadow-lg);padding:24px 26px;}
-.game-guide-kicker{font-family:var(--font-mono);font-size:11px;letter-spacing:.12em;color:var(--blue);font-weight:700;margin-bottom:6px;}
-.game-guide-card h2{font-family:var(--font-heading);font-size:26px;color:var(--pencil);margin:0 0 12px;}
-.game-guide-card ul{margin:0 0 18px;padding-left:22px;color:#5f5b55;font-size:14px;line-height:1.9;}
+.game-guide-kicker{font-family:var(--font-mono);font-size:13px;letter-spacing:.12em;color:var(--blue);font-weight:700;margin-bottom:6px;}
+.game-guide-card h2{font-family:var(--font-heading);font-size:27px;color:var(--pencil);margin:0 0 12px;}
+.game-guide-card ul{margin:0 0 18px;padding-left:22px;color:#5f5b55;font-size:16px;line-height:1.9;}
 .game-guide-card li{margin-bottom:4px;}
 .game-guide-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
 .game-guide-actions .btn{text-decoration:none;display:inline-block;}
-@media(max-width:600px){.game-wrap{height:calc(100dvh - 52px)}.game-guide{padding:12px}.game-guide-card{padding:20px 18px}.game-guide-card h2{font-size:23px}}
+@media(max-width:600px){.game-wrap{height:calc(100dvh - 52px)}.game-guide{padding:12px}.game-guide-card{padding:20px 18px}.game-guide-card h2{font-size:24px}}
 </style>
 </head>
 <body>

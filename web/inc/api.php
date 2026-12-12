@@ -97,6 +97,179 @@ class AIClient
         return ['success' => true, 'message' => '连接成功'];
     }
 
+    /* ============================================================
+     * 视觉（多模态）
+     * ============================================================ */
+
+    /**
+     * 组装「图片 + 文字」的多模态 content（按协议区分结构）。
+     *
+     * @param string $provider openai | anthropic
+     * @param string $dataUrl  data:image/png;base64,....
+     * @param string $prompt   附带文字指令
+     * @return array
+     */
+    public static function visionContent($provider, $dataUrl, $prompt)
+    {
+        $dataUrl = (string)$dataUrl;
+        if ($provider === 'anthropic') {
+            $media = 'image/png';
+            $b64 = $dataUrl;
+            if (preg_match('#^data:(image/[a-z0-9.+-]+);base64,(.*)$#is', $dataUrl, $m)) {
+                $media = strtolower($m[1]);
+                $b64 = $m[2];
+            }
+            return [
+                ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => $media, 'data' => $b64]],
+                ['type' => 'text', 'text' => $prompt],
+            ];
+        }
+        return [
+            ['type' => 'text', 'text' => $prompt],
+            ['type' => 'image_url', 'image_url' => ['url' => $dataUrl]],
+        ];
+    }
+
+    /** 用给定配置发一次视觉请求 */
+    public static function callVisionConfig($cfg, $dataUrl, $prompt, $maxTokens = 2048, $timeout = 90)
+    {
+        $content = self::visionContent($cfg['provider'], $dataUrl, $prompt);
+        return self::callConfig($cfg, [
+            ['role' => 'system', 'content' => '你是一个严谨的图文识别助手，只按要求输出内容。'],
+            ['role' => 'user', 'content' => $content],
+        ], $maxTokens, $timeout);
+    }
+
+    /**
+     * 生成一张带已知字符的测试图（GD），用于探测模型是否支持视觉输入。
+     * 不依赖外部文件，避免部署环境缺素材。
+     */
+    public static function visionProbeImage()
+    {
+        if (!function_exists('imagecreatetruecolor')) return null;
+        $w = 320; $h = 120;
+        $im = imagecreatetruecolor($w, $h);
+        $white = imagecolorallocate($im, 255, 255, 255);
+        $black = imagecolorallocate($im, 0, 0, 0);
+        imagefilledrectangle($im, 0, 0, $w, $h, $white);
+        // 内置字体即可：内容固定为 ABC123，识别对错一目了然
+        imagestring($im, 5, 90, 50, 'ABC123', $black);
+        ob_start();
+        imagepng($im);
+        $bin = ob_get_clean();
+        imagedestroy($im);
+        if ($bin === false || $bin === '') return null;
+        return 'data:image/png;base64,' . base64_encode($bin);
+    }
+
+    /**
+     * 探测某配置是否支持视觉（多模态）。
+     * 判定标准：能读出测试图里的 ABC123（大小写/空格不敏感）。
+     *
+     * @return array{success:bool,supported:bool,error?:string,raw?:string}
+     */
+    public static function detectVisionConfig($cfg)
+    {
+        $img = self::visionProbeImage();
+        if ($img === null) {
+            return ['success' => false, 'supported' => false, 'error' => '服务器 GD 不可用，无法生成测试图'];
+        }
+        $r = self::callVisionConfig(
+            $cfg,
+            $img,
+            '图中有 6 个字符（字母与数字）。只输出这 6 个字符，不要任何解释、标点或换行。',
+            64,
+            45
+        );
+        if (empty($r['success'])) {
+            return ['success' => false, 'supported' => false, 'error' => (string)($r['error'] ?? '视觉请求失败')];
+        }
+        $raw = (string)$r['content'];
+        $norm = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $raw));
+        return [
+            'success'   => true,
+            'supported' => str_contains($norm, 'ABC123'),
+            'raw'       => mb_substr($raw, 0, 80),
+        ];
+    }
+
+    /** 探测某班级已保存的 AI 配置是否支持视觉（不写缓存） */
+    public static function detectVision($classId)
+    {
+        $cfg = self::getConfig($classId);
+        if ($cfg === null) {
+            return ['success' => false, 'supported' => false, 'error' => 'AI 配置不完整'];
+        }
+        return self::detectVisionConfig($cfg);
+    }
+
+    /**
+     * 读取缓存的视觉能力标记。
+     * 结构 settings['ai_vision_{classId}'] = ['supported'=>bool,'model'=>string,'checked_at'=>int]
+     * 返回 true / false / null（未检测过）
+     */
+    public static function visionCapability($classId)
+    {
+        $settings = Database::getSettings();
+        $v = $settings['ai_vision_' . $classId] ?? null;
+        if (!is_array($v) || !isset($v['supported'])) return null;
+        // 换了模型就视为未检测
+        $cfg = self::getConfig($classId);
+        if ($cfg !== null && (string)($v['model'] ?? '') !== $cfg['model']) return null;
+        return (bool)$v['supported'];
+    }
+
+    /** 写入视觉能力缓存 */
+    public static function saveVisionCapability($classId, $supported, $model)
+    {
+        $settings = Database::getSettings();
+        $settings['ai_vision_' . $classId] = [
+            'supported'  => (bool)$supported,
+            'model'      => (string)$model,
+            'checked_at' => time(),
+        ];
+        Database::saveSettings($settings);
+    }
+
+    /**
+     * 手写板图片 → 文本。
+     * 提示词要求只返回 JSON，便于前端稳定解析；同时做容错（非 JSON 时退回纯文本）。
+     *
+     * @param string $classId
+     * @param string $dataUrl data:image/png;base64,...
+     * @param string $subject 学科中文名（可选，帮助模型理解语境）
+     * @return array{success:bool,text?:string,error?:string}
+     */
+    public static function recognizeHandwriting($classId, $dataUrl, $subject = '')
+    {
+        $cfg = self::getConfig($classId);
+        if ($cfg === null) return self::unavailableError();
+
+        $hint = $subject !== '' ? "这是「{$subject}」科目的课堂作业板书。" : '';
+        $prompt = "请识别图片中手写的作业内容，转成可编辑文本。{$hint}\n"
+            . "要求：\n"
+            . "1. 只输出 JSON，格式为 {\"text\":\"识别结果\"}，不要代码块、不要解释。\n"
+            . "2. 保留原文换行（用 \\n 表示）与序号（如 1. 2. 3.）。\n"
+            . "3. 不要臆造图片里没有的内容；看不清的字用「□」占位。\n"
+            . "4. 数学公式用常见文本写法（如 x^2、1/2、√3）。";
+
+        $r = self::callVisionConfig($cfg, $dataUrl, $prompt, 2048, 90);
+        if (empty($r['success'])) return $r;
+
+        $raw = trim((string)$r['content']);
+        $text = '';
+        if (preg_match('/\{[\s\S]*\}/', $raw, $m)) {
+            $j = json_decode($m[0], true);
+            if (is_array($j) && isset($j['text'])) $text = (string)$j['text'];
+        }
+        if ($text === '') {
+            // 模型没按 JSON 返回：把裸文本当结果（去掉可能的引号/代码块残留）
+            $text = trim(preg_replace('/^```[a-z]*\s*|\s*```$/i', '', $raw));
+        }
+        if ($text === '') return ['success' => false, 'error' => 'AI 没有识别出内容，请重试或改用文字输入'];
+        return ['success' => true, 'text' => $text];
+    }
+
     /**
      * 生成英文作文的思维导图大纲（Markdown 嵌套无序列表，≤3 层 ≤20 节点）。
      * 失败返回 ''（调用方据此决定是否回退）。

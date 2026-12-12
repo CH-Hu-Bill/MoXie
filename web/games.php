@@ -57,9 +57,9 @@ require 'inc/head.php';
 .game-page{max-width:900px;margin:0 auto;padding:20px 18px 40px;}
 .game-hero{text-align:center;margin:8px 0 24px;}
 .game-hero h1{font-family:var(--font-heading);font-size:clamp(30px,5vw,44px);color:var(--pencil);margin:0 0 8px;}
-.game-hero p{color:#6f6a63;font-size:15px;line-height:1.8;margin:0;}
-.game-time{display:inline-flex;align-items:center;gap:8px;margin-top:14px;padding:8px 16px;background:var(--post-it);border:2px dashed var(--pencil);border-radius:var(--wobbly-sm);font-size:14px;color:var(--pencil);}
-.game-time b{font-size:20px;color:var(--red);}
+.game-hero p{color:#6f6a63;font-size:17px;line-height:1.8;margin:0;}
+.game-time{display:inline-flex;align-items:center;gap:8px;margin-top:14px;padding:8px 16px;background:var(--post-it);border:2px dashed var(--pencil);border-radius:var(--wobbly-sm);font-size:16px;color:var(--pencil);}
+.game-time b{font-size:21px;color:var(--red);}
 .game-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;}
 .game-tile{display:block;position:relative;background:var(--white);border:2px solid var(--pencil);border-radius:var(--wobbly);padding:20px;box-shadow:var(--shadow-md);text-decoration:none;color:inherit;transition:transform .15s,box-shadow .15s;}
 .game-tile:hover{transform:translateY(-2px) rotate(-.2deg);box-shadow:var(--shadow-lg);}
@@ -67,7 +67,7 @@ require 'inc/head.php';
 .game-tile.disabled:hover{transform:none;box-shadow:var(--shadow-md);}
 .game-icon{font-size:34px;line-height:1;margin-bottom:10px;}
 .game-icon-2048{width:76px;height:76px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:4px;padding:6px;background:#faf8ef;border:2px solid var(--pencil);border-radius:14px 8px 16px 8px;box-shadow:3px 3px 0 var(--pencil);transform:rotate(-2deg);}
-.game-icon-2048 span{display:flex;align-items:center;justify-content:center;border-radius:6px;background:#edc22e;color:#fff;font-family:var(--font-heading);font-size:20px;font-weight:700;line-height:1;box-shadow:inset 0 -2px 0 rgba(0,0,0,.12);}
+.game-icon-2048 span{display:flex;align-items:center;justify-content:center;border-radius:6px;background:#edc22e;color:#fff;font-family:var(--font-heading);font-size:21px;font-weight:700;line-height:1;box-shadow:inset 0 -2px 0 rgba(0,0,0,.12);}
 .game-icon-2048 span:nth-child(2){background:#f2b179;}
 .game-icon-2048 span:nth-child(3){background:#f59563;}
 .game-icon-2048 span:nth-child(4){background:#f67c5f;}
@@ -79,31 +79,31 @@ require 'inc/head.php';
 .game-icon-white span{display:block;border-radius:4px;background:#f2f0eb;border:1.5px solid #d8d4cc;}
 .game-icon-white span.on{background:#242424;border-color:#242424;}
 .game-icon-kof{width:76px;height:76px;display:flex;align-items:center;justify-content:center;gap:2px;background:#181820;border:2px solid var(--pencil);border-radius:16px 9px 18px 9px;box-shadow:3px 3px 0 var(--pencil);transform:rotate(-2deg);font-family:var(--font-mono);}
-.game-icon-kof span{font-size:13px;font-weight:800;color:#fff;background:#3f86e0;border-radius:7px;padding:4px 3px;line-height:1;}
+.game-icon-kof span{font-size:15px;font-weight:800;color:#fff;background:#3f86e0;border-radius:7px;padding:4px 3px;line-height:1;}
 .game-icon-kof span:last-child{background:#d95043;}
-.game-icon-kof b{font-size:9px;color:#e9c84a;letter-spacing:.04em;}
-.game-icon-life{width:76px;height:76px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#fff4de;border:2px solid var(--pencil);border-radius:16px 10px 15px 9px;box-shadow:3px 3px 0 var(--pencil);transform:rotate(1.5deg);font-family:var(--font-heading);font-weight:700;color:#9b5a2e;line-height:1;font-size:26px;}
+.game-icon-kof b{font-size:11px;color:#e9c84a;letter-spacing:.04em;}
+.game-icon-life{width:76px;height:76px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#fff4de;border:2px solid var(--pencil);border-radius:16px 10px 15px 9px;box-shadow:3px 3px 0 var(--pencil);transform:rotate(1.5deg);font-family:var(--font-heading);font-weight:700;color:#9b5a2e;line-height:1;font-size:27px;}
 .game-icon-life span:last-child{margin-top:3px;color:#c9783f;}
-.game-tile h2{font-family:var(--font-heading);font-size:24px;color:var(--pencil);margin:0 0 6px;}
-.game-tile p{font-size:13px;color:#777;line-height:1.7;margin:0 0 14px;}
-.game-meta{font-size:12px;color:#8a857e;border-top:1.5px dashed var(--old-paper);padding-top:10px;}
-.game-play{display:inline-block;margin-top:10px;padding:6px 14px;background:var(--blue);color:var(--white);border-radius:var(--wobbly-sm);font-size:13px;font-weight:700;}
+.game-tile h2{font-family:var(--font-heading);font-size:25px;color:var(--pencil);margin:0 0 6px;}
+.game-tile p{font-size:15px;color:#777;line-height:1.7;margin:0 0 14px;}
+.game-meta{font-size:14px;color:#8a857e;border-top:1.5px dashed var(--old-paper);padding-top:10px;}
+.game-play{display:inline-block;margin-top:10px;padding:6px 14px;background:var(--blue);color:var(--white);border-radius:var(--wobbly-sm);font-size:15px;font-weight:700;}
 .game-chart{position:relative;background:var(--white);border:2px solid var(--pencil);border-radius:var(--wobbly);box-shadow:var(--shadow-md);padding:16px 18px 6px;margin:0 0 22px;overflow:hidden;}
 .game-chart::before{content:"";position:absolute;width:88px;height:22px;left:50%;top:-11px;transform:translateX(-50%) rotate(-1.5deg);background:rgba(255,232,150,.78);border-left:1px dashed rgba(120,100,40,.24);border-right:1px dashed rgba(120,100,40,.24);pointer-events:none;}
 .game-chart-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin-bottom:2px;}
-.game-chart-kicker{display:block;font-family:var(--font-mono);font-size:10px;letter-spacing:.14em;color:var(--blue);font-weight:700;margin-bottom:3px;}
-.game-chart-head h2{font-family:var(--font-heading);font-size:21px;line-height:1.2;color:var(--pencil);margin:0;}
+.game-chart-kicker{display:block;font-family:var(--font-mono);font-size:12px;letter-spacing:.14em;color:var(--blue);font-weight:700;margin-bottom:3px;}
+.game-chart-head h2{font-family:var(--font-heading);font-size:22px;line-height:1.2;color:var(--pencil);margin:0;}
 .game-chart-total{text-align:right;flex:0 0 auto;}
-.game-chart-total b{display:block;font-family:var(--font-heading);font-size:19px;line-height:1.2;color:var(--red);}
-.game-chart-total span{font-size:10px;color:#8a857e;}
+.game-chart-total b{display:block;font-family:var(--font-heading);font-size:21px;line-height:1.2;color:var(--red);}
+.game-chart-total span{font-size:12px;color:#8a857e;}
 .game-chart-body{position:relative;margin-top:2px;}
 .game-chart svg{display:block;width:100%;height:auto;overflow:visible;}
-.game-chart-day{font-family:var(--font-heading);font-size:16px;font-weight:700;}
-.game-chart-weekday{font-family:var(--font-heading);font-size:12px;}
-.game-chart-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;color:#9b958c;pointer-events:none;background:rgba(255,255,255,.38);}
-.game-chart-foot{display:flex;justify-content:space-between;gap:8px;font-size:10px;color:#9a948b;padding:0 2px 4px;}
-@media(max-width:600px){.game-chart{padding:14px 12px 4px;margin-bottom:18px}.game-chart-head h2{font-size:18px}.game-chart-total b{font-size:16px}.game-chart-total span{font-size:9px}.game-chart-day{font-size:19px}.game-chart-weekday{display:none}.game-chart-foot{font-size:9px}}
-.game-note{margin-top:24px;text-align:center;font-size:12px;color:#999;line-height:1.8;}
+.game-chart-day{font-family:var(--font-heading);font-size:18px;font-weight:700;}
+.game-chart-weekday{font-family:var(--font-heading);font-size:14px;}
+.game-chart-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;color:#9b958c;pointer-events:none;background:rgba(255,255,255,.38);}
+.game-chart-foot{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#9a948b;padding:0 2px 4px;}
+@media(max-width:600px){.game-chart{padding:14px 12px 4px;margin-bottom:18px}.game-chart-head h2{font-size:20px}.game-chart-total b{font-size:18px}.game-chart-total span{font-size:11px}.game-chart-day{font-size:21px}.game-chart-weekday{display:none}.game-chart-foot{font-size:11px}}
+.game-note{margin-top:24px;text-align:center;font-size:14px;color:#999;line-height:1.8;}
 </style>
 </head>
 <body>

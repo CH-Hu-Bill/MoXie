@@ -50,8 +50,12 @@ class StorageService {
 
   // ── Cache ──
 
-  // 缓存有效期：5 分钟内进入直接显示缓存（避免重复拉取），进入时仍会后台静默刷新兜底
-  static const _cacheTtl = Duration(minutes: 5);
+  // 缓存有效期（P0 修复，原为 5 分钟）。
+  // 5 分钟太短：每次冷启动几乎必然过期 → 用户感知为「缓存根本没生效」，
+  // 每次进入都等网络。改为 7 天，并配合「先显示缓存、再后台静默刷新」
+  // 的策略（gallery/words 已是这个模式），既秒开又能拿到最新数据。
+  // 数据一致性由显式失效兜底：删除/修改后调用 clearClassCaches()。
+  static const _cacheTtl = Duration(days: 7);
 
   /// 清理某个班级的全部列表缓存（单词/错题本/图集）。
   /// 删除单词/图片/错题后调用，避免下次进入仍显示已删除的项。
@@ -65,6 +69,16 @@ class StorageService {
       'cache_gallery_ts_$classId',
     ]) {
       await _p.remove(key);
+    }
+    // 史记/个人列传缓存按「班级 + 月份」分片，需按前缀批量清
+    final all = _p.getKeys();
+    for (final k in all) {
+      if (k.startsWith('cache_history_${classId}_') ||
+          k.startsWith('cache_history_ts_${classId}_') ||
+          k.startsWith('cache_vlog_${classId}_') ||
+          k.startsWith('cache_vlog_ts_${classId}_')) {
+        await _p.remove(k);
+      }
     }
   }
 
@@ -141,6 +155,51 @@ class StorageService {
       }
     }
     return null;
+  }
+
+  // ── 班级史记 / 个人列传 / 授权 vlog 列表缓存 ──
+  // 此前史记与个人 vlog 完全没有缓存，每次进入都要等三个接口返回，
+  // 表现为「班级史记、个人vlog 缓存没生效」。这里按「班级 + 月份」分片缓存。
+
+  Future<void> cacheHistory(
+    String classId,
+    String month,
+    Map<String, dynamic> personal,
+    Map<String, dynamic> classHistory,
+    List<dynamic> vlogs,
+  ) async {
+    final payload = {
+      'personal': personal,
+      'class': classHistory,
+      'vlogs': vlogs,
+    };
+    await _p.setString('cache_history_${classId}_$month', jsonEncode(payload));
+    await _p.setInt('cache_history_ts_${classId}_$month',
+        DateTime.now().millisecondsSinceEpoch);
+  }
+
+  /// 读取某月史记缓存；过期/损坏返回 null。
+  Map<String, dynamic>? getCachedHistory(String classId, String month) {
+    final ts = _p.getInt('cache_history_ts_${classId}_$month');
+    if (ts == null ||
+        DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(ts)) >
+            _cacheTtl) {
+      return null;
+    }
+    final raw = _p.getString('cache_history_${classId}_$month');
+    if (raw == null) return null;
+    try {
+      final d = jsonDecode(raw);
+      return d is Map<String, dynamic> ? d : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 保存史记后清掉该月缓存，避免刷新时先闪回旧内容。
+  Future<void> clearHistoryCache(String classId, String month) async {
+    await _p.remove('cache_history_${classId}_$month');
+    await _p.remove('cache_history_ts_${classId}_$month');
   }
 
   // ── Consent ──

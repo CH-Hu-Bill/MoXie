@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart';
-import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:just_audio/just_audio.dart';
@@ -10,6 +9,7 @@ import '../services/tts_service.dart';
 import '../services/storage_service.dart';
 import '../services/api_service.dart';
 import '../config/api_config.dart';
+import '../services/media_cache.dart';
 
 /// 手绘风弹窗：纸张背景 + wobbly 边框 + 硬偏移阴影；内容整体可滚动。
 /// 键盘弹出时由 [Dialog] 自身的 viewInsets 处理，配合滚动可避免遮挡。
@@ -1049,7 +1049,7 @@ class _PronSheetState extends State<_PronSheet> {
     setState(() => _playingIndex = i);
     try {
       // 音频缓存：首次下载落盘，之后秒开
-      final f = await DefaultCacheManager().getSingleFile(url);
+      final f = await MediaCache.file(url);
       await _player.stop();
       await _player.setFilePath(f.path);
       await _player.play();

@@ -209,8 +209,8 @@ require 'inc/head.php';
                 <?php foreach ($classes as $id => $class): ?>
                     <div class="card" style="margin-bottom:8px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:14px 18px;"
                          onclick="selectClass('<?php echo $id; ?>')">
-                        <span style="font-family:var(--font-heading);font-size:17px;"><?php echo htmlspecialchars($class['name']); ?></span>
-                        <span style="color:var(--old-paper);font-size:20px;font-weight:700;">→</span>
+                        <span style="font-family:var(--font-heading);font-size:19px;"><?php echo htmlspecialchars($class['name']); ?></span>
+                        <span style="color:var(--old-paper);font-size:21px;font-weight:700;">→</span>
                     </div>
                 <?php endforeach; ?>
             <?php endif; ?>
@@ -225,7 +225,7 @@ require 'inc/head.php';
         <div class="modal-content">
             <div class="modal-title">创建新班级</div>
             <?php if (!empty($createError)): ?>
-                <div style="color:var(--red);text-align:center;margin-bottom:12px;font-size:14px;"><?php echo htmlspecialchars($createError); ?></div>
+                <div style="color:var(--red);text-align:center;margin-bottom:12px;font-size:16px;"><?php echo htmlspecialchars($createError); ?></div>
             <?php endif; ?>
             <form method="post">
                 <input type="hidden" name="action" value="create_class">
@@ -245,14 +245,14 @@ require 'inc/head.php';
     <div class="modal" id="importModal">
         <div class="modal-content">
             <div class="modal-title">导入班级</div>
-            <div style="font-size:12px;color:#888;line-height:1.7;margin-bottom:12px;">
+            <div style="font-size:14px;color:#888;line-height:1.7;margin-bottom:12px;">
                 选择之前「超级导出」的 zip 文件。导入后需在 APP 重新注册账号（导出文件不含任何用户信息）。
             </div>
             <form id="importForm">
                 <div class="form-group"><input type="file" name="zip_file" accept=".zip" class="input" style="width:100%;"></div>
                 <input type="text" id="importClassName" class="input" placeholder="新班级名称" maxlength="30" style="margin-bottom:14px;">
                 <input type="password" id="importClassPw" class="input" placeholder="设置班级口令（至少4位字母或数字）" minlength="4" pattern="[a-zA-Z0-9]+" style="margin-bottom:14px;">
-                <div style="color:var(--red);font-size:13px;text-align:center;min-height:18px;" id="importError"></div>
+                <div style="color:var(--red);font-size:15px;text-align:center;min-height:18px;" id="importError"></div>
                 <div class="modal-btns">
                     <button type="button" class="cancel" onclick="document.getElementById('importModal').classList.remove('active')">取消</button>
                     <button type="button" class="submit" onclick="importClass()">导入</button>
@@ -266,7 +266,7 @@ require 'inc/head.php';
             <div class="modal-title" id="pwModalTitle">班级口令</div>
             <p style="text-align:center;color:var(--pencil);margin-bottom:12px;opacity:0.7;" id="pwClassName"></p>
             <input type="password" id="pwInput" class="input" placeholder="请输入班级口令" autocomplete="current-password" onkeydown="if(event.key==='Enter')submitPassword()" style="margin-bottom:8px;">
-            <div style="color:var(--red);font-size:13px;text-align:center;margin-top:8px;min-height:18px;" id="pwError"></div>
+            <div style="color:var(--red);font-size:15px;text-align:center;margin-top:8px;min-height:18px;" id="pwError"></div>
             <div class="modal-btns">
                 <button type="button" class="cancel" onclick="document.getElementById('pwModal').classList.remove('active');document.getElementById('pwInput').value='';document.getElementById('pwError').textContent='';">取消</button>
                 <button type="button" class="submit" onclick="submitPassword()">确认</button>

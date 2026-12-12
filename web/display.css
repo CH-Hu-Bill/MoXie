@@ -210,13 +210,18 @@ body {
 
 /* ---- 单词区 ---- */
 .d-words {
-  flex: 2;
+  /* 原为 flex:2（与底部 motto 2:1 分高）；motto 移除后独占剩余高度 */
+  flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
   overflow: hidden;
 }
+/* 自动无感刷新：内容变化时先淡出再替换，避免硬切换白闪 */
+.d-words { transition: opacity 0.13s ease; }
+.d-words.is-refreshing { opacity: 0; }
+
 .d-words-header {
   display: flex;
   align-items: center;
@@ -476,6 +481,107 @@ body {
   color: var(--blue);
   text-shadow: 3px 3px 0 rgba(45, 93, 161, 0.15);
 }
+/* ---- 顶部右侧切换栏（最近任务 / 作业）---- */
+.d-switch {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  flex-shrink: 0;
+  background: var(--white);
+  border: 2px solid var(--pencil);
+  border-radius: var(--wobbly-sm);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+.d-switch-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--pencil);
+  font-family: var(--font-heading);
+  font-size: 17px;
+  line-height: 1;
+  padding: 9px 16px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+}
+.d-switch-btn + .d-switch-btn { border-left: 2px dashed var(--old-paper); }
+.d-switch-btn.is-active {
+  background: var(--pencil);
+  color: var(--white);
+}
+.d-switch-btn:not(.is-active):hover { background: var(--post-it); }
+
+/* ---- 作业视图 ---- */
+.d-homework {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+}
+.d-homework-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.d-homework-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+}
+/* 每条作业占满一行，学科标签固定在左，内容区可跑马灯 */
+.d-hw-row {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  background: var(--white);
+  border: 3px solid var(--pencil);
+  border-radius: var(--wobbly);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+.d-hw-subject {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 132px;
+  padding: 0 18px;
+  background: var(--post-it);
+  border-right: 2px dashed var(--pencil);
+  font-family: var(--font-heading);
+  font-size: clamp(24px, 3.2cqi, 46px);
+  line-height: 1.1;
+  color: var(--pencil);
+}
+.d-hw-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  padding: 6px 20px;
+  overflow: hidden;
+  /* 左右渐隐：跑马灯滚到边界时不硬切，观感更柔和（与单词卡一致） */
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 2.5%, #000 97.5%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 2.5%, #000 97.5%, transparent 100%);
+  font-family: var(--font-heading);
+  /* 后排可读：按容器宽度自适应，下限 30px */
+  font-size: clamp(30px, 4.4cqi, 66px);
+  line-height: 1.25;
+  color: var(--pencil);
+  white-space: nowrap;
+}
+.d-hw-content .d-hw-scroll { display: inline-block; white-space: nowrap; }
+
 /* motto 模式下隐藏轮播图区 */
 .display-root[data-gallery-mode="motto"] .d-gallery { display: none; }
 .display-root[data-gallery-mode="motto"] .d-motto { display: flex; }

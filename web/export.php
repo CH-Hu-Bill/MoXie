@@ -150,10 +150,10 @@ if (isset($_POST['action']) && $_POST['action'] === 'export_zip') {
     ?>
     <div class="content">
         <div class="card mb-3" style="max-width:640px;margin:0 auto;">
-            <div style="font-size:16px;font-weight:bold;color:var(--pencil);margin-bottom:12px;padding-bottom:8px;border-bottom:2px solid var(--old-paper);">
+            <div style="font-size:18px;font-weight:bold;color:var(--pencil);margin-bottom:12px;padding-bottom:8px;border-bottom:2px solid var(--old-paper);">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--pencil)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>超级导出
             </div>
-            <div style="font-size:13px;color:#666;line-height:1.7;margin-bottom:14px;">
+            <div style="font-size:15px;color:#666;line-height:1.7;margin-bottom:14px;">
                 选择要打包的数据，导出为 zip。可用于备份，或在「选择班级」页导入以创建新班级。<br>
                 <span style="color:var(--red);">隐私说明：</span>不会导出用户名、密码、个人列传（vlog）等用户隐私数据；错题仅导出聚合计数，不含用户标识。
             </div>
@@ -171,7 +171,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'export_zip') {
                     'pron'     => '全球发音录音',
                 ];
                 foreach ($opts as $key => $label): ?>
-                <label style="display:flex;align-items:center;gap:10px;padding:8px 4px;cursor:pointer;font-size:14px;color:var(--pencil);border-bottom:1px dashed var(--old-paper);">
+                <label style="display:flex;align-items:center;gap:10px;padding:8px 4px;cursor:pointer;font-size:16px;color:var(--pencil);border-bottom:1px dashed var(--old-paper);">
                     <input type="checkbox" name="groups[]" value="<?php echo $key; ?>" checked style="width:18px;height:18px;accent-color:var(--blue);">
                     <span><?php echo htmlspecialchars($label); ?></span>
                 </label>

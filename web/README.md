@@ -33,7 +33,8 @@
 | **默写记录** (`history.php`) | 历史任务列表（按日期倒序）、单词详情、一键重新创建任务 |
 | **周末大礼包** | 周末从本周已完成默写中随机抽最多 20 个单词组成加练任务；本周没有完成单词时显示「真懒」，每周只创建一次 |
 | **班级史记** (`history_book.php`) | Vlog 风格日记，Quill 富文本编辑器 + 月历导航；仅今日可编辑（带时钟容差，详见下文）；个人列传（需授权）；**手写板嵌入「快捷白板 8.2.5 / ParkerStudio」的笔迹与分页引擎**（Pointer Events 统一鼠标/触摸/笔，笔压/速度模拟，白底黑色画笔，支持多页、图形、撤销/清屏；弹窗内嵌，插入时按页生成图片并依次放入 Quill；移除原版菜单、保存/加载、更多工具、板中板、插件等无关入口）；**编辑器支持拖拽图片直接上传插入**（配合原有 Ctrl+V 粘贴，绕开 Windows 触屏设备文件选择对话框卡死问题） |
-| **班级图集** (`gallery.php` / `gallery_api.php`) | 图片/GIF/MP4/实况照片上传 + 瀑布流展示；图片建议 15MB/硬上限 100MB，视频建议 50MB/硬上限 1GB（8MB 分片，无时长限制），GIF 16MB；**单/多文件上传弹窗（底部描述在左、上传/取消在右）**；MP4 自动生成首帧缩略图；**描述搜索已并入主页全局搜索**，搜索结果点击跳转图集并保持高亮；标题显示「班级图集 · N 张」，排序按钮为右下角上传键上方的点击切换按钮；卡片显示上传者；删除进 7 天回收站（仅管理员可见/恢复/彻底删除）；**灯箱布局为「左媒体 + 右描述整列」**，描述过长自动滚动；**灯箱层级高于悬浮键，打开时隐藏悬浮键**；**打开详情时暂停网格所有预览视频/GIF**；提供公开随机 API（同一设备连续两次不重复）。压缩功能已暂停，上传保留原文件 |
+| **作业** (`homework.php`) | 每天各科作业（语数英物化生 + 其他），供教室大屏展示。落地页左「历史」右「And now」；当天视图为科目卡片网格（自适应拉伸填满），右下角悬浮添加；历史视图左日历选日期、右看当天内容。编辑弹窗上下 6:4：上为手写板（笔/橡皮/撤回、单指书写双指缩放），右下角「AI 转文本」；下为文字输入。**每天每科一条**，全班同学可编辑，数据存 `classes/{cid}/homework.json` |
+| **班级图集** (`gallery.php` / `gallery_api.php`) | 图片/GIF/MP4/实况照片上传 + 瀑布流展示；图片建议 **5MB**/硬上限 100MB，视频建议 **40MB**/硬上限 1GB（8MB 分片，无时长限制），GIF 16MB；超过建议值会询问是否压缩（前端压图 / 服务端视频转码 H.264）；**单/多文件上传弹窗（底部描述在左、上传/取消在右）**；MP4 自动生成首帧缩略图；**描述搜索已并入主页全局搜索**，搜索结果点击跳转图集并保持高亮；标题显示「班级图集 · N 张」，排序按钮为右下角上传键上方的点击切换按钮；卡片显示上传者；删除进 7 天回收站（仅管理员可见/恢复/彻底删除）；**灯箱布局为「左媒体 + 右描述整列」**，描述过长自动滚动；**灯箱层级高于悬浮键，打开时隐藏悬浮键**；**打开详情时暂停网格所有预览视频/GIF**；提供公开随机 API（同一设备连续两次不重复）；**压缩上传**（图片 5MB / 视频 40MB 触发，原文件保留） |
 | **展示大屏** (`display.php`) | 壁纸投屏页（用于 Lively Wallpaper / 希沃大屏）：顶部公告跑马灯 + **最近任务（单词 / 句子 / 作文）** + **「好好学习 天天向上」标语**；图集轮播已移除，不再加载图集媒体；班级鉴权状态机自动处理口令重置 / 班级删除 / cookie 失效；60s 轮询，性能友好 |
 | **小游戏** (`games.php` / `game.php`) | 内置 2048、别踩白块、拳皇（双人同屏触屏键）、人生重开模拟器、数独工坊；小游戏页顶部有**近 7 天游玩时长曲线**（SVG，班级维度）；班级统一每日时长，管理员在后台按班设置上限（0/空 = 不限时），每天 0 点重置；只托管内置 HTML 游戏，不接外站 iframe；数据存 `classes/{classId}/game_time.json` |
 | **设置** (`settings.php`) | 听写 / 朗读 / 跟读参数（跟读停顿 = 单词音频实际时长 + 缓冲时间，长词停得久、短词停得短；缓冲 **-0.5~5 秒**，负数让停顿比音频短、节奏更紧凑，实际停顿不低于 0）、图集公开 API 密钥保护、展示大屏 token、**英文字体切换（仅影响英文，可选 Andika 教学字体）**、**作文默写方式（思维导图 / 中文）**、**内网主网址展示**，均按班级隔离存储 |
@@ -65,7 +66,7 @@
 | 外部服务 | [DeepSeek API](https://platform.deepseek.com)（AI 导入单词、名言翻译；可选，不配置则相关功能不可用） |
 | 视频首帧缩略图（可选） | **系统 ffmpeg 4.x**（`/usr/bin/ffmpeg` + `/usr/bin/ffprobe`）+ composer 包 [php-ffmpeg/php-ffmpeg](https://github.com/PHP-FFMpeg/PHP-FFMpeg) `^1.4`（`web/composer.json`）。用于 MP4 图集卡片/APP 端首帧预览图；**未安装时优雅降级**（视频卡片直接播放，不影响上传） |
 
-> 核心业务零第三方 PHP 依赖（`require_once` 手动加载）。视频首帧缩略图直接调用系统/便携 ffmpeg（可选）。图片/视频压缩功能已暂停，上传保留原文件。
+> 核心业务零第三方 PHP 依赖（`require_once` 手动加载）。视频首帧缩略图与视频压缩均调用系统/便携 ffmpeg（可选，缺失时优雅降级）。
 
 ### 视频首帧缩略图依赖（Composer + ffmpeg）
 
@@ -95,6 +96,16 @@ composer require php-ffmpeg/php-ffmpeg:^1.4
   * * * * * /usr/bin/php /www/wwwroot/你的站点/cron_gallery_thumbs.php >> /tmp/gallery_thumbs_cron.log 2>&1
   ```
   `cron_gallery_thumbs.php` 每分钟扫描各班级 MP4，缺缩略图即生成（幂等；`/tmp` 锁防重叠；单次 50s 时间预算，内层循环同样检查）。上传新视频后最长 1 分钟内补齐。**仅允许 CLI 运行**（Web 请求一律 404，防止匿名触发全量扫描/生成）；生成失败写 `thumbs/{stem}.failed` 标记，**1 小时内不再重试**（防损坏/超大文件每轮拖满 ffmpeg 超时）。
+
+**视频压缩 worker（2.2）**：上传时只把条目标记为 `compression_status=pending` 并尝试后台唤醒，
+真正转码由 `bin/compress_gallery.php` 完成。PHP-FPM 环境（`proc_open` 被禁）**必须**加计划任务兜底：
+
+```bash
+* * * * * /usr/bin/php /www/wwwroot/你的站点/bin/compress_gallery.php >> /tmp/lw_compress.log 2>&1
+```
+
+worker 带单实例文件锁、单次 20 分钟预算；输出统一 H.264 + AAC，编码器按本机可得性自动降级
+（libx264 → libopenh264 → h264_v4l2m2m → mpeg4）；压缩后体积未缩小 2% 以上则丢弃压缩件保留原视频。
 - **`open_basedir` 仅放行项目目录与 `/tmp`**：php-ffmpeg 的 BinaryDriver 会用 `file_exists()` 探测二进制，直接指向 `/usr/bin/ffmpeg` 会被拦截。因此使用 `bin/ffmpeg`、`bin/ffprobe` 两个**项目内包装脚本**（`exec /usr/bin/ffmpeg "$@"`，`exec` 不受 open_basedir 限制），`generateVideoThumb()` 已配置指向它们。
 - **不要**在服务器上执行 `composer install/require`（避免改动已装包）；部署代码时 `composer.json` 一并上传，`vendor/` 保持服务器现状即可。
 - 缩略图存放于 `data/classes/{classId}/thumbs/`（`data/` 受保护），文件名仍为 32 位 hex，`video_thumb.php` 输出 `Cache-Control: immutable` 长缓存。
@@ -112,6 +123,9 @@ composer require php-ffmpeg/php-ffmpeg:^1.4
 ├── history.php            # 默写记录
 ├── history_book.php       # 班级史记（Vlog 日记 + 导出）
 ├── gallery.php            # 班级图集（上传 / 画廊）
+├── homework.php           # 作业展示（落地/当天/历史 + 手写板 + AI 转文本）
+├── homework.css / homework.js # 作业页样式与逻辑
+├── lib/homework_pad.js    # 作业手写板（笔/橡皮/撤回/双指缩放）
 ├── gallery_api.php        # 图集公开 API
 ├── display.php            # 展示大屏（壁纸投屏页）
 ├── display.css            # 展示大屏样式（独立，仅该页加载）
@@ -122,6 +136,8 @@ composer require php-ffmpeg/php-ffmpeg:^1.4
 ├── upload.php             # 图片上传 / 查看（GD 安全处理）
 ├── video_thumb.php        # MP4 首帧缩略图（ffmpeg 生成 + 长缓存，供图集卡片/APP 用）
 ├── cron_gallery_thumbs.php # CLI 计划任务：每分钟为 MP4 图集生成缺失首帧缩略图（FPM 无法 exec；仅 CLI 可运行，Web 请求 404）
+├── inc/gallery_compress.php # 视频压缩（ffmpeg → H.264，编码器自动降级）
+├── bin/compress_gallery.php # 视频压缩 worker（CLI；cron 每分钟跑一次兜底）
 ├── bin/                   # ffmpeg/ffprobe 包装脚本（绕过 open_basedir 对 /usr/bin 的探测，须 LF）
 ├── download.php           # 导出文件下载（token + 自动 GC）
 ├── common.css             # 公共样式（CSS 变量设计令牌、组件系统、Hand-Drawn 风格）

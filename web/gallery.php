@@ -5,6 +5,7 @@
  */
 require_once 'inc/db.php';
 require_once 'inc/security.php';
+require_once 'inc/gallery_compress.php';
 require_once 'inc/history.php';
 require_once 'inc/motion_photo.php';
 require_once 'inc/gallery_trash.php';
@@ -136,9 +137,17 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_gallery') {
     // 首帧缩略图由 CLI 计划任务 cron_gallery_thumbs.php 生成（FPM 禁用了 exec/proc_open，
     // 这里不再内联调用，避免在请求路径加载 composer/php-ffmpeg 引发偶发超时或 PHP 警告污染 JSON）
 
+    // 2.2：用户选择压缩的视频，上传成功后入队转码（异步，不阻塞本次请求）
+    $compressRequested = reqPost('compress') === '1';
+    $compressQuality = (int)reqPost('compress_quality', '80');
+    $compressFields = [];
+    if ($isMp4 && !$liveFile && $compressRequested) {
+        $compressFields = galleryCompressAfterUpload($classId, $filename, (int)($image['size'] ?? 0), $compressQuality);
+    }
+
     $id = bin2hex(random_bytes(16));
     try {
-        $result = Database::updateClassData($classId, 'gallery', function($latest) use ($id, $filename, $desc, $liveFile, $isMp4, $galleryW, $galleryH) {
+        $result = Database::updateClassData($classId, 'gallery', function($latest) use ($id, $filename, $desc, $liveFile, $isMp4, $galleryW, $galleryH, $compressFields) {
             if (!is_array($latest)) $latest = [];
             $item = [
                 'id' => $id,
@@ -151,6 +160,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_gallery') {
                 'uploader_name' => '网页',
             ];
             if ($liveFile) $item['live_video'] = $liveFile;
+            if (!empty($compressFields)) $item = array_merge($item, $compressFields);
             array_unshift($latest, $item);
             return $latest;
         });
@@ -259,18 +269,26 @@ if (isset($_POST['action']) && $_POST['action'] === 'upload_finish') {
     }
     galleryChunkCleanup($classId, $uid);
 
+    // 2.2：分片上传（大视频）同样支持压缩入队
+    $compressFields = [];
+    if (reqPost('compress') === '1') {
+        $compressFields = galleryCompressAfterUpload($classId, $filename, (int)$size, (int)reqPost('compress_quality', '80'));
+    }
+
     $id = bin2hex(random_bytes(16));
     try {
-        $result = Database::updateClassData($classId, 'gallery', function($latest) use ($id, $filename, $desc) {
+        $result = Database::updateClassData($classId, 'gallery', function($latest) use ($id, $filename, $desc, $compressFields) {
             if (!is_array($latest)) $latest = [];
-            array_unshift($latest, [
+            $item = [
                 'id' => $id,
                 'image' => $filename,
                 'description' => $desc,
                 'uploaded_at' => date('Y-m-d H:i:s'),
                 'type' => 'video',
                 'uploader_name' => '网页',
-            ]);
+            ];
+            if (!empty($compressFields)) $item = array_merge($item, $compressFields);
+            array_unshift($latest, $item);
             return $latest;
         });
         if ($result === false) throw new RuntimeException('数据保存失败');
@@ -356,13 +374,77 @@ require 'inc/header.php';
 }
 body.lb-open #uploadFab,
 body.lb-open #galSortBtn { display: none !important; }
+
+/* ===== 2.2 压缩上传卡片（左 6 : 右 4） ===== */
+.cmp-card {
+    display: grid;
+    grid-template-columns: 6fr 4fr;
+    gap: 12px;
+    padding: 12px;
+    background: var(--paper);
+    border: 2.5px solid var(--pencil);
+    border-radius: var(--wobbly);
+    box-shadow: var(--shadow-sm);
+}
+.cmp-left { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; min-width: 0; }
+.cmp-thumb {
+    position: relative;
+    height: 108px;
+    border: 2px solid var(--pencil);
+    border-radius: var(--wobbly-sm);
+    overflow: hidden;
+    background: var(--old-paper);
+}
+.cmp-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cmp-thumb-empty { display: flex; align-items: center; justify-content: center; }
+.cmp-ph { font-size: 13px; color: #8f887e; text-align: center; line-height: 1.5; padding: 0 6px; }
+.cmp-tag {
+    position: absolute; left: 6px; bottom: 6px;
+    font-size: 11px; padding: 1px 7px; border-radius: 999px;
+    background: rgba(0,0,0,.6); color: #fff;
+}
+.cmp-spin {
+    display: inline-block; width: 12px; height: 12px; margin-right: 4px;
+    border: 2px solid #c9c2b6; border-top-color: var(--pencil);
+    border-radius: 50%; vertical-align: -2px;
+    animation: cmpSpin .8s linear infinite;
+}
+@keyframes cmpSpin { to { transform: rotate(360deg); } }
+.cmp-right { display: flex; flex-direction: column; gap: 8px; min-width: 0; justify-content: center; }
+.cmp-seg { display: flex; border: 2px solid var(--pencil); border-radius: var(--wobbly-sm); overflow: hidden; }
+.cmp-seg button {
+    flex: 1; appearance: none; border: 0; background: var(--white);
+    font-family: var(--font-heading); font-size: 15px; color: var(--pencil);
+    padding: 7px 0; cursor: pointer;
+}
+.cmp-seg button.is-active { background: var(--pencil); color: var(--white); }
+.cmp-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #7b746b; }
+.cmp-row input[type=range] { flex: 1; min-width: 0; accent-color: var(--blue); }
+.cmp-lb { flex-shrink: 0; }
+.cmp-qv { flex-shrink: 0; font-family: var(--font-mono); font-size: 12px; color: var(--pencil); width: 38px; text-align: right; }
+.cmp-est { font-size: 13px; color: var(--blue); }
+.cmp-note { font-size: 12px; color: #9a938a; line-height: 1.5; }
+.cmp-err { font-size: 12px; color: var(--red); }
+.cmp-preview-btn {
+    appearance: none; align-self: flex-start;
+    padding: 7px 14px; background: var(--white);
+    border: 2px solid var(--pencil); border-radius: var(--wobbly-sm);
+    font-family: var(--font-body); font-size: 14px; color: var(--pencil);
+    cursor: pointer; box-shadow: 2px 2px 0 var(--pencil);
+}
+.cmp-preview-btn:hover:not(:disabled) { background: var(--post-it); }
+.cmp-preview-btn:disabled { opacity: .6; cursor: progress; }
+@media (max-width: 620px) {
+    .cmp-card { grid-template-columns: 1fr; }
+    .cmp-thumb { height: 92px; }
+}
 </style>
 <div class="content">
     <!-- 上传弹窗（S6）：右下角 + 打开，支持单文件/多文件 -->
     <div id="uploadModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:6200;align-items:center;justify-content:center;padding:20px;">
         <div class="card" style="width:100%;max-width:680px;max-height:86vh;overflow:hidden;padding:20px;display:flex;flex-direction:column;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex:0 0 auto;">
-                <h3 style="font-family:var(--font-heading);font-size:17px;margin:0;">上传到图集</h3>
+                <h3 style="font-family:var(--font-heading);font-size:19px;margin:0;">上传到图集</h3>
             </div>
             <label class="input upload-file-btn" for="galleryImage" style="display:flex;align-items:center;gap:8px;cursor:pointer;border-style:dashed;justify-content:center;padding:14px;flex:0 0 auto;">
                 <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg> 点击选择 / 拖拽 / Ctrl+V 粘贴（可多选）</span>
@@ -373,8 +455,8 @@ body.lb-open #galSortBtn { display: none !important; }
                 <div style="flex:1;min-width:0;">
                     <input type="text" class="input" id="galleryDesc" placeholder="写一段关于这张图片/视频的话…" maxlength="500" oninput="updateDescCount()">
                     <div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px;">
-                        <span id="uploadDescHint" style="font-size:12px;color:#999;"></span>
-                        <span id="descCount" style="font-size:12px;color:#999;white-space:nowrap;">0/500</span>
+                        <span id="uploadDescHint" style="font-size:14px;color:#999;"></span>
+                        <span id="descCount" style="font-size:14px;color:#999;white-space:nowrap;">0/500</span>
                     </div>
                 </div>
                 <div style="display:flex;flex-direction:column;gap:8px;flex:0 0 92px;">
@@ -382,7 +464,7 @@ body.lb-open #galSortBtn { display: none !important; }
                     <button type="button" class="btn" onclick="closeUpload()" style="width:100%;">取消</button>
                 </div>
             </div>
-            <div id="uploadHint" style="font-size:13px;color:var(--red);min-height:18px;margin-top:6px;flex:0 0 auto;"></div>
+            <div id="uploadHint" style="font-size:15px;color:var(--red);min-height:18px;margin-top:6px;flex:0 0 auto;"></div>
         </div>
     </div>
 
@@ -391,7 +473,7 @@ body.lb-open #galSortBtn { display: none !important; }
 
     <!-- 排序悬浮在右下角上传键上方（点击直接切换，不弹出浏览器选择框） -->
     <button type="button" id="galSortBtn" onclick="toggleGallerySort()"
-            style="position:fixed;right:22px;bottom:94px;z-index:6000;min-width:108px;padding:8px 12px;font-size:13px;font-family:var(--font-body);color:var(--pencil);border:2px solid var(--pencil);border-radius:var(--wobbly-sm);box-shadow:4px 4px 0 var(--pencil);background:var(--white);cursor:pointer;">最新在前 ↓</button>
+            style="position:fixed;right:22px;bottom:94px;z-index:6000;min-width:120px;padding:8px 14px;font-size:15px;font-family:var(--font-body);color:var(--pencil);border:2px solid var(--pencil);border-radius:var(--wobbly-sm);box-shadow:4px 4px 0 var(--pencil);background:var(--white);cursor:pointer;white-space:nowrap;">最新在前 ↓</button>
 
     <div class="gallery-grid" id="galleryGrid" style="display:block;columns:280px;column-gap:20px;"></div>
     <div class="empty-state" id="emptyState" style="display:none"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-8px;"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg><p>还没有图片，上传第一张吧</p></div>
@@ -399,21 +481,32 @@ body.lb-open #galSortBtn { display: none !important; }
 
 <!-- Lightbox：左侧媒体 + 右侧描述整列。display 由 .lightbox/.lightbox.active 控制（勿内联 display:flex，否则常显关不掉）；固定定位/背景/层级必须内联补齐 -->
 <div class="lightbox" id="lightbox" onclick="closeLightbox()" style="position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:6500;align-items:center;justify-content:center;gap:26px;padding:5vh 3vw;box-sizing:border-box;">
-    <button class="btn" onclick="closeLightbox()" style="position:fixed;top:18px;right:18px;width:44px;height:44px;border-radius:50%;font-size:20px;z-index:2;display:flex;align-items:center;justify-content:center;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    <button class="btn" onclick="closeLightbox()" style="position:fixed;top:18px;right:18px;width:44px;height:44px;border-radius:50%;font-size:21px;z-index:2;display:flex;align-items:center;justify-content:center;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
     <div id="lbMedia" onclick="event.stopPropagation()" style="flex:1 1 58%;min-width:0;height:100%;display:flex;align-items:center;justify-content:center;position:relative;">
         <img id="lbImg" src="" alt="" style="display:none;max-width:100%;max-height:100%;border:3px solid var(--pencil);border-radius:var(--wobbly);box-shadow:var(--shadow-lg);object-fit:contain;">
         <video id="lbVideo" style="display:none;max-width:100%;max-height:100%;border:3px solid var(--pencil);border-radius:var(--wobbly);box-shadow:var(--shadow-lg);background:#000;" controls playsinline preload="auto"></video>
-        <div id="lbLoadTip" style="display:none;position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:3;padding:6px 16px;background:rgba(0,0,0,.65);color:#fff;border:1.5px solid rgba(255,255,255,.5);border-radius:999px;font-size:13px;pointer-events:none;white-space:nowrap;">正在加载…</div>
+        <div id="lbLoadTip" style="display:none;position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:3;padding:6px 16px;background:rgba(0,0,0,.65);color:#fff;border:1.5px solid rgba(255,255,255,.5);border-radius:999px;font-size:15px;pointer-events:none;white-space:nowrap;">正在加载…</div>
+        <!-- 播放失败降级：浏览器解码不了的视频（典型是 H.265/HEVC、4K60）或超大动图，
+             元数据能读（进度条有总时长）但画面出不来。这里给明确原因 + 下载出口。 -->
+        <div id="lbFallback" style="display:none;position:absolute;inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4;max-width:min(520px,88%);padding:26px 28px;background:var(--paper);border:3px solid var(--pencil);border-radius:var(--wobbly);box-shadow:8px 8px 0 rgba(0,0,0,.5);text-align:center;">
+            <div style="font-size:20px;font-weight:700;font-family:var(--font-heading);color:var(--pencil);margin-bottom:10px;">当前浏览器无法播放这个文件</div>
+            <div id="lbFallbackReason" style="font-size:16px;line-height:1.7;color:#555;margin-bottom:18px;">可能是视频编码为 H.265（HEVC），Edge / Chrome 需要系统级硬件解码支持，部分电脑不支持。</div>
+            <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+                <a id="lbFallbackDownload" class="btn btn-primary" href="#" download style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;">下载后用本地播放器看</a>
+                <button type="button" class="btn btn-secondary" onclick="closeLightbox()">关闭</button>
+            </div>
+            <div style="font-size:13px;color:#999;margin-top:14px;line-height:1.6;">如果视频已上传且其他设备能正常播放，说明是本机解码器限制，文件本身没有问题。</div>
+        </div>
     </div>
-    <div id="lbDesc" onclick="event.stopPropagation()" style="flex:0 0 34%;max-width:34%;align-self:stretch;box-sizing:border-box;display:flex;flex-direction:column;min-width:0;padding:14px 18px;background:rgba(0,0,0,0.5);border:2px solid var(--pencil);border-radius:var(--wobbly-sm);color:var(--white);font-size:15px;text-align:center;line-height:1.7;">
-        <div style="font-size:12px;opacity:.65;padding-bottom:10px;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg> 描述</div>
+    <div id="lbDesc" onclick="event.stopPropagation()" style="flex:0 0 34%;max-width:34%;align-self:stretch;box-sizing:border-box;display:flex;flex-direction:column;min-width:0;padding:14px 18px;background:rgba(0,0,0,0.5);border:2px solid var(--pencil);border-radius:var(--wobbly-sm);color:var(--white);font-size:17px;text-align:center;line-height:1.7;">
+        <div style="font-size:14px;opacity:.65;padding-bottom:10px;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg> 描述</div>
         <div id="lbDescScroll" style="flex:1;min-height:0;overflow:hidden;"><span id="lbDescText"></span></div>
     </div>
 </div>
 
 <!-- 压缩前后对比：左右各一个播放器/图片 -->
 <div id="compareModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:6600;align-items:center;justify-content:center;padding:4vh 3vw;box-sizing:border-box;">
-    <button class="btn" onclick="closeCompare()" style="position:fixed;top:18px;right:18px;width:44px;height:44px;border-radius:50%;font-size:20px;z-index:2;">×</button>
+    <button class="btn" onclick="closeCompare()" style="position:fixed;top:18px;right:18px;width:44px;height:44px;border-radius:50%;font-size:21px;z-index:2;">×</button>
     <div id="comparePanels" style="display:flex;gap:16px;width:100%;height:100%;align-items:stretch;"></div>
 </div>
 
@@ -427,7 +520,8 @@ var LW_LIMITS = <?php echo json_encode([
     'gif' => Database::GIF_MAX_BYTES,
     'image' => Database::GALLERY_IMAGE_MAX_BYTES,
     'imageRecommend' => Database::GALLERY_IMAGE_RECOMMEND_BYTES,
-    'mp4Recommend' => 52428800,
+    // 2.2：视频建议值 50MB → 40MB（超过即询问是否压缩）
+    'mp4Recommend' => 41943040,
 ]); ?>;
 var LW_LIMIT_LABEL = {
     mp4: Math.round(LW_LIMITS.mp4 / 1048576) + 'MB',
@@ -504,7 +598,7 @@ function renderGallery() {
         } : null;
         var media;
         // 占位层 z-index:2 位于媒体之上；媒体加载完成后由 hideGalleryPlaceholder 隐藏
-        var placeholder = '<div class="gallery-placeholder" style="position:absolute;top:0;left:0;right:0;bottom:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#c9c2b6;font-size:28px;pointer-events:none;"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg><span style="font-size:11px;color:#bbb;margin-top:4px;">加载中…</span></div>';
+        var placeholder = '<div class="gallery-placeholder" style="position:absolute;top:0;left:0;right:0;bottom:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#c9c2b6;font-size:29px;pointer-events:none;"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg><span style="font-size:13px;color:#bbb;margin-top:4px;">加载中…</span></div>';
         if (isMp4) {
             // 视频卡片：首帧缩略图（ffmpeg）+ 原生 poster 双保险。
             // - 首帧图先加载并显示（onload 隐藏占位）——先加载首帧，用户立刻看到预览；
@@ -532,12 +626,18 @@ function renderGallery() {
             + (isGif ? '<span class="gif-badge">GIF</span>' : '')
             + (isMp4 ? '<span class="gif-badge mp4-badge">MP4</span>' : '')
             + (isLive ? '<span class="gif-badge" style="background:var(--blue);">实况</span>' : '')
-            + (item.compressed_image ? '<span class="gif-badge" style="background:#2d7a46;">已压缩</span>' : '')
+            + (item.compressed_image
+                ? '<span class="gif-badge" style="background:#2d7a46;">已压缩</span>'
+                : ((item.compression_status === 'pending' || item.compression_status === 'processing')
+                    ? '<span class="gif-badge" style="background:#b87500;">压缩中</span>'
+                    : (item.compression_status === 'failed'
+                        ? '<span class="gif-badge" style="background:#c0392b;">压缩失败</span>'
+                        : '')))
             + '</div>'
             + '<div class="info" style="padding:14px 16px;">'
-            + '<div class="desc" style="font-size:14px;line-height:1.6;color:var(--pencil);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;">' + (item.description ? escapeHtml(item.description) : '<span style="color:#bbb;">未填写描述</span>') + '</div>'
-            + (item.uploader_name ? '<div style="font-size:11px;color:#999;margin-top:5px;">上传者：' + escapeHtml(item.uploader_name) + '</div>' : '')
-            + '<div class="meta" style="font-size:12px;color:#888;margin-top:8px;display:flex;justify-content:space-between;align-items:center;"><span class="date"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg> ' + dateText + '</span>'
+            + '<div class="desc" style="font-size:16px;line-height:1.6;color:var(--pencil);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;">' + (item.description ? escapeHtml(item.description) : '<span style="color:#bbb;">未填写描述</span>') + '</div>'
+            + (item.uploader_name ? '<div style="font-size:13px;color:#999;margin-top:5px;">上传者：' + escapeHtml(item.uploader_name) + '</div>' : '')
+            + '<div class="meta" style="font-size:14px;color:#888;margin-top:8px;display:flex;justify-content:space-between;align-items:center;"><span class="date"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg> ' + dateText + '</span>'
             + '<span style="display:flex;gap:6px;">'
             + (item.compressed_image ? '<button class="btn btn-sm" onclick="event.stopPropagation();openCompare(\'' + item.id + '\')" style="padding:2px 8px;">对比</button>' : '')
             + '<button class="btn btn-sm" onclick="event.stopPropagation();editGallery(\'' + item.id + '\')" style="padding:2px 10px;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><path d="M17 3a2.828 2.828 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg></button>'
@@ -573,7 +673,7 @@ function markGalleryError(el) {
     if (!p) return;
     var ph = p.querySelector('.gallery-placeholder');
     if (ph) {
-        ph.innerHTML = '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><path d="M12 9v4M12 17h.01"/></svg><span style="font-size:11px;color:#bbb;margin-top:4px;">媒体已失效</span>';
+        ph.innerHTML = '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><path d="M12 9v4M12 17h.01"/></svg><span style="font-size:13px;color:#bbb;margin-top:4px;">媒体已失效</span>';
         ph.style.display = 'flex';
     }
 }
@@ -586,6 +686,24 @@ function galleryVideoError(el) {
         try {
             if (el.readyState >= 2 || el.currentTime > 0) return;
         } catch (e) {}
+        // 视频解不出画面（如 H.265 无硬解）时，不要用「媒体已失效」盖住首帧图——
+        // 首帧 poster 本身是好的，用户仍能看清内容；只叠一个「无法预览」小角标。
+        var wrap = el.parentNode;
+        if (wrap) {
+            var poster = wrap.querySelector('.video-poster');
+            var ph = wrap.querySelector('.gallery-placeholder');
+            if (poster && poster.complete && poster.naturalWidth > 0) {
+                if (ph) ph.style.display = 'none';
+                if (!wrap.querySelector('.no-preview-badge')) {
+                    var badge = document.createElement('span');
+                    badge.className = 'gif-badge no-preview-badge';
+                    badge.style.cssText = 'background:rgba(0,0,0,.62);color:#fff;left:8px;right:auto;';
+                    badge.textContent = '无法预览';
+                    wrap.appendChild(badge);
+                }
+                return;
+            }
+        }
         markGalleryError(el);
     }, 1200);
 }
@@ -614,6 +732,19 @@ function formatDate(s) {
 
 var lbResumeVideos = [];  // 打开灯箱前正在播放的网格视频（关闭时只恢复这些）
 var lbToken = 0;          // 世代号：快速切换灯箱内容时，旧媒体的回调不再生效
+var lbDecodeTimer = null; // 「元数据已就绪但迟迟解不出画面」的判定计时器
+
+/// 显示灯箱「无法播放」降级层（原因可定制），并收起加载提示
+function showVideoFallback(reason) {
+    var fb = document.getElementById('lbFallback');
+    var fbReason = document.getElementById('lbFallbackReason');
+    if (!fb) return;
+    if (fbReason && reason) fbReason.textContent = reason;
+    fb.style.display = 'block';
+    var tip = document.getElementById('lbLoadTip');
+    if (tip) tip.style.display = 'none';
+    try { document.getElementById('lbVideo').pause(); } catch (e) {}
+}
 function openLightbox(url, id, isMp4, thumbUrl) {
     document.getElementById('lightbox').classList.add('active');
     // 打开详情：暂停网格里所有预览视频/GIF（多解码器并发是点开视频卡顿的根源），关闭后恢复
@@ -627,6 +758,17 @@ function openLightbox(url, id, isMp4, thumbUrl) {
     var img = document.getElementById('lbImg');
     var video = document.getElementById('lbVideo');
     var descText = document.getElementById('lbDescText');
+
+    // 每次打开先重置「播放失败」降级层与超时计时器
+    var fb = document.getElementById('lbFallback');
+    var fbReason = document.getElementById('lbFallbackReason');
+    var fbDl = document.getElementById('lbFallbackDownload');
+    if (fb) fb.style.display = 'none';
+    if (lbDecodeTimer) { clearTimeout(lbDecodeTimer); lbDecodeTimer = null; }
+    if (fbDl) {
+        // 下载链接：带上 download=1 让服务端返回 attachment
+        fbDl.href = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'download=1';
+    }
     descText.textContent = galleryDescMap[id] || '';
     // 描述过长：右列内来回自动滚动；用户鼠标悬停/触摸可暂停，离开 2 秒后恢复
     setTimeout(function() { lbDescScroll(); }, 0);
@@ -658,14 +800,46 @@ function openLightbox(url, id, isMp4, thumbUrl) {
                 }
             } catch (e) {}
         };
-        video.oncanplay = lbHideLoad;
-        video.onplaying = lbHideLoad;
+        video.oncanplay = function() {
+            lbHideLoad();
+            if (lbDecodeTimer) { clearTimeout(lbDecodeTimer); lbDecodeTimer = null; }
+            if (fb) fb.style.display = 'none';
+        };
+        video.onplaying = function() {
+            lbHideLoad();
+            if (lbDecodeTimer) { clearTimeout(lbDecodeTimer); lbDecodeTimer = null; }
+            if (fb) fb.style.display = 'none';
+        };
         video.onloadedmetadata = function() {
             if (myToken !== lbToken) return; // 已切到其他项，忽略过期回调
             sizeDescForMedia(video.videoWidth, video.videoHeight);
             setTimeout(lbDescScroll, 0); // 布局变化后重测溢出
+            // 关键：H.265/HEVC 等「能读元数据但解不出画面」的情况，
+            // onerror 往往不触发（进度条甚至能显示总时长）。
+            // 元数据就绪后仍迟迟不能 canplay，就判定为本机解码能力不足。
+            if (lbDecodeTimer) clearTimeout(lbDecodeTimer);
+            lbDecodeTimer = setTimeout(function() {
+                if (myToken !== lbToken) return;
+                try {
+                    if (video.readyState >= 3 || video.currentTime > 0.05) return;
+                } catch (e) {}
+                showVideoFallback('可能是视频编码为 H.265（HEVC）或分辨率过高（如 4K60），当前浏览器/本机缺少对应硬件解码能力。');
+            }, 8000);
         };
-        video.onerror = function() { if (myToken === lbToken) { lbHideLoad(); showToast('媒体已失效', 'error'); } };
+        video.onerror = function() {
+            if (myToken !== lbToken) return;
+            lbHideLoad();
+            // 根据 MediaError 区分原因，给用户可执行的提示
+            var code = 0;
+            try { code = video.error ? video.error.code : 0; } catch (e) {}
+            if (code === 4) {
+                showVideoFallback('浏览器不支持这个视频的格式或编码（常见于 H.265 / HEVC）。');
+            } else if (code === 3) {
+                showVideoFallback('视频解码失败，可能是编码不受支持或文件已损坏。');
+            } else {
+                showVideoFallback('视频加载失败，请检查网络后重试；也可以先下载再观看。');
+            }
+        };
         // 首帧图作 poster：缓冲/加载时显示预览，不黑屏
         video.poster = thumbUrl || '';
         video.src = url;
@@ -682,13 +856,26 @@ function openLightbox(url, id, isMp4, thumbUrl) {
             sizeDescForMedia(img.naturalWidth, img.naturalHeight);
             setTimeout(lbDescScroll, 0);
         };
-        img.onerror = function() { if (myToken === lbToken) showToast('媒体已失效', 'error'); };
+        img.onerror = function() {
+            if (myToken !== lbToken) return;
+            // 动图（GIF）在部分浏览器上会因体积/帧数过大而解码失败（Edge 尤其明显）
+            var isGif = /\.gif(\?|$)/i.test(url) || url.toLowerCase().indexOf('.gif') >= 0;
+            if (isGif) {
+                showVideoFallback('这张动图可能帧数或尺寸过大，当前浏览器解码失败。可以下载后用图片查看器打开。');
+            } else {
+                showVideoFallback('图片加载失败，可能已被删除或网络异常。');
+            }
+        };
         img.src = url;
     }
 }
 function closeLightbox() {
     lbDescStop();
     document.getElementById('lightbox').classList.remove('active');
+    // 关闭时清掉解码判定计时器与降级层，避免下次打开闪一下旧提示
+    if (lbDecodeTimer) { clearTimeout(lbDecodeTimer); lbDecodeTimer = null; }
+    var fbEl = document.getElementById('lbFallback');
+    if (fbEl) fbEl.style.display = 'none';
     // 关闭详情：只恢复打开前正在播放的网格视频（不再无条件全量 play()）
     document.body.classList.remove('lb-open');
     lbResumeVideos.forEach(function(v) {
@@ -712,7 +899,7 @@ function comparePanel(label, url, isVideo, thumb) {
         ? '<video src="' + url + '" controls playsinline preload="metadata"' + (thumb ? ' poster="' + thumb + '"' : '') + ' style="width:100%;height:calc(100% - 34px);background:#000;border:2px solid var(--pencil);border-radius:var(--wobbly-sm);"></video>'
         : '<img src="' + url + '" alt="" style="width:100%;height:calc(100% - 34px);object-fit:contain;background:#111;border:2px solid var(--pencil);border-radius:var(--wobbly-sm);">';
     return '<div style="flex:1;min-width:0;height:100%;display:flex;flex-direction:column;gap:8px;">'
-        + '<div style="color:#fff;text-align:center;font-size:14px;">' + label + '</div>'
+        + '<div style="color:#fff;text-align:center;font-size:16px;">' + label + '</div>'
         + media
         + '</div>';
 }
@@ -940,6 +1127,31 @@ async function compressImageFile(file, quality) {
     var name = file.name.replace(/\.[^.]+$/, '') + ext;
     return new File([blob], name, { type: blob.type || 'image/webp' });
 }
+/** 图片预估：把图缩到最长边 480 实测编码，再按面积比外推（比固定比例准得多） */
+async function estimateImageSize(file, quality) {
+    try {
+        var loaded = await loadImageElement(file);
+        var img = loaded.img;
+        var fullW = img.naturalWidth || img.width || 1;
+        var fullH = img.naturalHeight || img.height || 1;
+        var longEdge = Math.max(fullW, fullH);
+        var scale = Math.min(1, 480 / longEdge);
+        var w = Math.max(1, Math.round(fullW * scale));
+        var h = Math.max(1, Math.round(fullH * scale));
+        var c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(loaded.url);
+        var blob = await new Promise(function (res) { c.toBlob(res, 'image/webp', quality / 100); });
+        if (!blob) return 0;
+        // 面积比 = 缩略图面积 / 原图面积；缩略图丢细节 → 实际略大，用 1.2 系数补偿
+        var ratio = (w * h) / Math.max(1, fullW * fullH);
+        return Math.max(1, Math.round(blob.size / ratio * 1.2));
+    } catch (e) {
+        return 0;
+    }
+}
+
 async function compressAll() {
     var toggle = document.getElementById('compressToggle');
     if (!toggle || !toggle.checked) return;
@@ -978,6 +1190,131 @@ function previewThumb(p, url) {
         + '<img src="' + url + '" alt="" style="width:100%;height:74px;object-fit:cover;display:block;border-radius:5px;">'
         + '</div>';
 }
+/* ===== 2.2 压缩上传：每张超出建议值的图片/视频单独一张卡片（左 6 原图+预览，右 4 控制） ===== */
+var COMPRESS_DEFAULT_Q = 80;
+function compressRatio(q) { return q >= 88 ? 0.30 : (q >= 78 ? 0.20 : 0.13); }
+function fmtMB(b) { return (b / 1048576).toFixed(1) + 'MB'; }
+function ensureCompressState(p) {
+    if (typeof p.compressOn === 'undefined') p.compressOn = true; // 默认压缩
+    if (!p.compressQuality) p.compressQuality = COMPRESS_DEFAULT_Q;
+    if (typeof p.previewWanted === 'undefined') p.previewWanted = false;
+}
+
+/** 压缩卡片：左 6（原图 | 预览图），右 4（压缩/不压缩 + 强度 + 预估 + 预览键） */
+function compressCardHtml(p, i) {
+    ensureCompressState(p);
+    var isMp4 = isVideoFile(p.file);
+    var f = p.file;
+    var q = p.compressQuality;
+    // 视频：浏览器没法可靠地边压边预览，按需求只做占位，不放预览键
+    var previewSlot = isMp4
+        ? '<div class="cmp-thumb cmp-thumb-empty"><span class="cmp-ph">视频无法预览压缩效果</span></div>'
+        : (p.compressedUrl
+            ? '<div class="cmp-thumb"><img src="' + p.compressedUrl + '" alt="压缩预览"><span class="cmp-tag">预览</span></div>'
+            : '<div class="cmp-thumb cmp-thumb-empty">'
+                + (p.compressing
+                    ? '<span class="cmp-ph"><span class="cmp-spin"></span> 正在压缩…</span>'
+                    : '<span class="cmp-ph">点击右侧「预览」查看</span>')
+                + '</div>');
+    var origSlot = isMp4
+        ? '<div class="cmp-thumb cmp-thumb-empty"><span class="cmp-ph">🎬 原视频 ' + fmtMB(f.size) + '</span></div>'
+        : '<div class="cmp-thumb"><img src="' + p.url + '" alt="原图"><span class="cmp-tag">原图</span></div>';
+
+    var estimate = p.compressedFile
+        ? '压缩后 ' + fmtMB(p.compressedFile.size) + '（实测）'
+        : (p.estimateBytes
+            ? '预估约 ' + fmtMB(p.estimateBytes) + '（原 ' + fmtMB(f.size) + '）'
+            : '预估约 ' + fmtMB(Math.round(f.size * compressRatio(q))) + '（原 ' + fmtMB(f.size) + '）');
+
+    return '<div class="cmp-card" data-idx="' + i + '">'
+        + '<div class="cmp-left">' + origSlot + previewSlot + '</div>'
+        + '<div class="cmp-right">'
+        + '  <div class="cmp-seg">'
+        + '    <button type="button" class="' + (p.compressOn ? 'is-active' : '') + '" onclick="setCompressOn(' + i + ',1)">压缩</button>'
+        + '    <button type="button" class="' + (!p.compressOn ? 'is-active' : '') + '" onclick="setCompressOn(' + i + ',0)">不压缩</button>'
+        + '  </div>'
+        + (p.compressOn ? (
+            '  <div class="cmp-row"><span class="cmp-lb">压缩强度</span><input type="range" min="60" max="95" step="1" value="' + q + '" oninput="onQualityInput(' + i + ',this.value)"><span class="cmp-qv">' + q + '%</span></div>'
+            + '  <div class="cmp-est" id="cmpEst' + i + '">' + estimate + '</div>'
+            + (isMp4
+                ? '  <div class="cmp-note">视频将在上传后由服务器转码为 H.264（兼容性最好），完成后自动生效</div>'
+                : '  <button type="button" class="cmp-preview-btn" onclick="previewCompress(' + i + ')"' + (p.compressing ? ' disabled' : '') + '>'
+                    + (p.compressedUrl ? '重新生成预览' : '预览压缩效果') + '</button>')
+        ) : '  <div class="cmp-est">将上传原始文件（' + fmtMB(f.size) + '）</div>')
+        + (p.compressError ? '<div class="cmp-err">' + escapeHtml(p.compressError) + '</div>' : '')
+        + '</div></div>';
+}
+
+/** 异步算一次预估并只更新该卡片文字（不重绘，避免打断滑块） */
+async function updateEstimate(i) {
+    var p = pendingFiles[i];
+    if (!p || isVideoFile(p.file) || !p.compressOn || p.compressedFile) return;
+    var q = p.compressQuality;
+    if (p.estimateFor === q) return;
+    p.estimateFor = q;
+    var bytes = await estimateImageSize(p.file, q);
+    if (!pendingFiles[i] || pendingFiles[i].compressQuality !== q || !bytes) return;
+    pendingFiles[i].estimateBytes = bytes;
+    var card = document.querySelector('.cmp-card[data-idx="' + i + '"]');
+    var est = card && card.querySelector('.cmp-est');
+    if (est && !pendingFiles[i].compressedFile) {
+        est.textContent = '预估约 ' + fmtMB(bytes) + '（原 ' + fmtMB(pendingFiles[i].file.size) + '）';
+    }
+}
+
+function setCompressOn(i, on) {
+    var p = pendingFiles[i];
+    if (!p) return;
+    ensureCompressState(p);
+    p.compressOn = !!on;
+    if (!p.compressOn) {
+        if (p.compressedUrl) { try { URL.revokeObjectURL(p.compressedUrl); } catch (e) {} }
+        p.compressedUrl = ''; p.compressedFile = null; p.compressError = '';
+    }
+    renderPending();
+}
+
+function onQualityInput(i, val) {
+    var p = pendingFiles[i];
+    if (!p) return;
+    p.compressQuality = parseInt(val, 10) || COMPRESS_DEFAULT_Q;
+    // 只更新数值与预估，避免整表重绘打断拖动
+    var card = document.querySelector('.cmp-card[data-idx="' + i + '"]');
+    if (!card) return;
+    var qv = card.querySelector('.cmp-qv');
+    if (qv) qv.textContent = p.compressQuality + '%';
+    var est = card.querySelector('.cmp-est');
+    if (est && !p.compressedFile) {
+        est.textContent = '预估约 ' + fmtMB(Math.round(p.file.size * compressRatio(p.compressQuality))) + '（原 ' + fmtMB(p.file.size) + '）';
+    }
+}
+
+/** 点「预览」才真正压缩（图片）；视频不支持预览 */
+async function previewCompress(i) {
+    var p = pendingFiles[i];
+    if (!p || isVideoFile(p.file)) return;
+    ensureCompressState(p);
+    p.compressing = true; p.compressError = '';
+    renderPending();
+    var seq = ++_compressSeq;
+    try {
+        var out = await compressImageFile(p.file, p.compressQuality);
+        if (seq !== _compressSeq) return;
+        if (out) {
+            if (p.compressedUrl) { try { URL.revokeObjectURL(p.compressedUrl); } catch (e) {} }
+            p.compressedFile = out;
+            p.compressedUrl = URL.createObjectURL(out);
+        } else {
+            p.compressedFile = null; p.compressedUrl = '';
+            p.compressError = '已是最优，压缩后反而更大，将上传原图';
+        }
+    } catch (e) {
+        if (seq === _compressSeq) p.compressError = e.message || '压缩失败';
+    } finally {
+        if (seq === _compressSeq) { p.compressing = false; renderPending(); }
+    }
+}
+
 function renderPending() {
     var box = document.getElementById('uploadPreviewList');
     if (!box) return;
@@ -999,25 +1336,31 @@ function renderPending() {
         var isGif = isGifFile(f);
         var maxBytes = isMp4 ? LW_LIMITS.mp4 : (isGif ? LW_LIMITS.gif : LW_LIMITS.image);
         var tooBig = f.size > maxBytes;
-        var rec = false;
+        var rec = overRecommend(p);
         var effective = p.compressedFile || f;
         var effectiveSize = effective.size;
         var border = tooBig ? 'var(--red)' : 'var(--pencil)';
         var media;
         if (isMp4) {
-            media = '<div style="width:100%;height:88px;display:flex;align-items:center;justify-content:center;background:#f0f0f0;font-size:12px;color:#888;">🎬 视频</div>';
+            media = '<div style="width:100%;height:88px;display:flex;align-items:center;justify-content:center;background:#f0f0f0;font-size:14px;color:#888;">🎬 视频</div>';
         } else {
             media = '<img src="' + p.url + '" alt="" style="width:100%;height:88px;object-fit:cover;">';
         }
-        return '<div style="position:relative;border:2px solid ' + border + ';border-radius:8px;overflow:hidden;background:#fff;">'
+        var tile = '<div style="position:relative;border:2px solid ' + border + ';border-radius:8px;overflow:hidden;background:#fff;">'
             + media
             + '<button type="button" onclick="removePending(' + i + ')" title="移除" style="position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;border:none;background:rgba(0,0,0,.55);color:#fff;cursor:pointer;line-height:1;">×</button>'
-            + '<div style="padding:5px 7px;font-size:11px;line-height:1.35;">'
+            + '<div style="padding:5px 7px;font-size:13px;line-height:1.35;">'
             + '<div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + escapeHtml(f.name) + '">' + escapeHtml(f.name) + '</div>'
             + '<div style="color:' + (tooBig ? 'var(--red)' : (rec ? '#b87500' : '#999')) + ';">'
-            + (p.compressedFile ? '原 ' + (f.size / 1048576).toFixed(1) + 'MB → ' + (effectiveSize / 1048576).toFixed(1) + 'MB' : (f.size / 1048576).toFixed(1) + 'MB' + (tooBig ? ' 超出上限' : (rec ? ' 建议压缩' : '')))
+            + (p.compressedFile ? '原 ' + fmtMB(f.size) + ' → ' + fmtMB(effectiveSize) : fmtMB(f.size) + (tooBig ? ' 超出上限' : (rec ? ' 建议压缩' : '')))
             + '</div></div></div>';
+        // 超过建议值：紧跟一张压缩卡片（单提一行，占满整行）
+        return rec
+            ? tile + '<div style="grid-column:1/-1;">' + compressCardHtml(p, i) + '</div>'
+            : tile;
     }).join('');
+    // 图片卡片：异步补齐更准的预估
+    pendingFiles.forEach(function (pp, ii) { if (overRecommend(pp)) updateEstimate(ii); });
 }
 
 function uploadOneFile(file, desc, multi, compress, quality) {
@@ -1078,18 +1421,29 @@ async function uploadGallery() {
 
     var multi = pendingFiles.length > 1 ? '1' : '0';
     var okCount = 0, failCount = 0;
-    var compressToggle = document.getElementById('compressToggle');
-    var compressQuality = parseInt((document.getElementById('compressQuality') || {}).value || '80', 10);
-    var compressVideos = !!(compressToggle && compressToggle.checked);
     btn.disabled = true;
     try {
         for (var j = 0; j < pendingFiles.length; j++) {
             var item = pendingFiles[j];
+            ensureCompressState(item);
+            var mp42 = isVideoFile(item.file);
+            // 图片：若选了压缩但还没点过「预览」，上传前先压一次（带进度提示）
+            if (!mp42 && item.compressOn && overRecommend(item) && !item.compressedFile) {
+                btn.textContent = '压缩中 ' + (j + 1) + '/' + pendingFiles.length + '…';
+                if (hint) hint.textContent = '正在压缩「' + item.file.name + '」…';
+                try {
+                    var outC = await compressImageFile(item.file, item.compressQuality);
+                    if (outC) { item.compressedFile = outC; item.compressedUrl = ''; }
+                } catch (eC) {
+                    item.compressError = eC.message || '压缩失败';
+                }
+                if (hint) hint.textContent = '';
+            }
             var file = item.compressedFile || item.file;
             btn.textContent = '上传中 ' + (j + 1) + '/' + pendingFiles.length;
-            var e2 = fileExt(file);
-            var mp42 = e2 === 'mp4' || e2 === 'mov';
-            var wantCompress = mp42 && compressVideos && overRecommend(item);
+            var compressQuality = item.compressQuality || COMPRESS_DEFAULT_Q;
+            // 视频的 wantCompress 交给服务端转码；图片已经在前端压好，无需再传给服务端
+            var wantCompress = mp42 && item.compressOn && overRecommend(item);
             try {
                 var result;
                 if (mp42 && file.size > 16 * 1048576) {

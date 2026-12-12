@@ -498,29 +498,29 @@ PROMPT;
     .word-card { contain: layout paint; }
     @keyframes spin { to { transform: rotate(360deg); } }
     .word-card .corner-tl { position: absolute; top: 8px; left: 8px; display: flex; align-items: center; gap: 4px; z-index: 2; }
-    .word-card .number { background: var(--old-paper); color: #777; font-size: 12px; padding: 2px 8px; border: 1.5px solid var(--pencil); border-radius: var(--wobbly-sm); font-family: var(--font-heading); }
+    .word-card .number { background: var(--old-paper); color: #777; font-size: 14px; padding: 2px 8px; border: 1.5px solid var(--pencil); border-radius: var(--wobbly-sm); font-family: var(--font-heading); }
     .word-card .pending-mark { width: 9px; height: 9px; background: #ff9800; border-radius: 50%; border: 1px solid var(--pencil); }
     .word-card .corner-tr { position: absolute; top: 8px; right: 8px; z-index: 2; }
-    .word-card .checkbox { width: 22px; height: 22px; border: 2px solid var(--pencil); border-radius: var(--wobbly-sm); display: flex; align-items: center; justify-content: center; font-size: 13px; background: var(--white); transition: all 0.15s; position: relative; }
+    .word-card .checkbox { width: 22px; height: 22px; border: 2px solid var(--pencil); border-radius: var(--wobbly-sm); display: flex; align-items: center; justify-content: center; font-size: 15px; background: var(--white); transition: all 0.15s; position: relative; }
     .word-card .checkbox::after { content: ''; position: absolute; top: -11px; left: -11px; width: 44px; height: 44px; }
     .word-card.selected .checkbox { background: var(--blue); border-color: var(--blue); color: var(--white); }
     .word-card .corner-bl { position: absolute; bottom: 8px; left: 8px; z-index: 2; }
     .word-card .corner-br { position: absolute; bottom: 8px; right: 8px; display: flex; align-items: center; gap: 4px; z-index: 2; }
-    .word-card .completed-mark { width: 20px; height: 20px; background: var(--blue); border-radius: 50%; border: 1.5px solid var(--pencil); display: flex; align-items: center; justify-content: center; color: var(--white); font-size: 11px; flex-shrink: 0; }
+    .word-card .completed-mark { width: 20px; height: 20px; background: var(--blue); border-radius: 50%; border: 1.5px solid var(--pencil); display: flex; align-items: center; justify-content: center; color: var(--white); font-size: 13px; flex-shrink: 0; }
     .word-card .completed-mark svg { display: block; }
-    .word-card .edit-btn { width: 24px; height: 24px; background: rgba(0,0,0,0.05); border: 1.5px solid var(--pencil); border-radius: var(--wobbly-sm); cursor: pointer; font-size: 11px; display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity 0.15s; }
+    .word-card .edit-btn { width: 24px; height: 24px; background: rgba(0,0,0,0.05); border: 1.5px solid var(--pencil); border-radius: var(--wobbly-sm); cursor: pointer; font-size: 13px; display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity 0.15s; }
     .word-card:hover .edit-btn { opacity: 0.7; }
     @media (hover: none) { .word-card .edit-btn { opacity: 0.5; } }
     .toolbar { display: flex; gap: 10px; align-items: center; flex-shrink: 0; width: 100%; padding: 8px 16px; border-bottom: 2px solid var(--pencil); }
-    .selection-info { margin-left: auto; font-family: var(--font-heading); font-size: 14px; font-weight: 700; color: var(--blue); }
-    .fab { position: fixed; bottom: 24px; right: 24px; width: 52px; height: 52px; border: 2px solid var(--pencil); border-radius: var(--wobbly); font-size: 26px; cursor: pointer; z-index: 500; display: flex; align-items: center; justify-content: center; background: var(--pencil); color: var(--white); box-shadow: var(--shadow-md); transition: transform 0.1s, box-shadow 0.1s; }
+    .selection-info { margin-left: auto; font-family: var(--font-heading); font-size: 16px; font-weight: 700; color: var(--blue); }
+    .fab { position: fixed; bottom: 24px; right: 24px; width: 52px; height: 52px; border: 2px solid var(--pencil); border-radius: var(--wobbly); font-size: 27px; cursor: pointer; z-index: 500; display: flex; align-items: center; justify-content: center; background: var(--pencil); color: var(--white); box-shadow: var(--shadow-md); transition: transform 0.1s, box-shadow 0.1s; }
     .fab:active { transform: translate(3px, 3px); box-shadow: none; }
-    .csv-hint { background: var(--paper); border: 2px solid var(--pencil); border-radius: var(--wobbly-sm); padding: 12px; margin-bottom: 12px; font-size: 13px; color: var(--pencil); line-height: 1.6; }
-    .csv-hint code { background: var(--old-paper); padding: 1px 6px; border-radius: var(--wobbly-sm); font-size: 13px; color: var(--pencil); font-family: var(--font-mono); }
+    .csv-hint { background: var(--paper); border: 2px solid var(--pencil); border-radius: var(--wobbly-sm); padding: 12px; margin-bottom: 12px; font-size: 15px; color: var(--pencil); line-height: 1.6; }
+    .csv-hint code { background: var(--old-paper); padding: 1px 6px; border-radius: var(--wobbly-sm); font-size: 15px; color: var(--pencil); font-family: var(--font-mono); }
     .file-input-wrapper { position: relative; overflow: hidden; display: inline-block; width: 100%; }
     .file-input-wrapper input[type="file"] { position: absolute; left: 0; top: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
-    .file-input-label { display: block; padding: 10px; background: var(--white); border: 2px dashed var(--pencil); border-radius: var(--wobbly-sm); text-align: center; color: var(--pencil); cursor: pointer; font-size: 14px; font-family: var(--font-heading); }
-    .preview-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1.5px solid var(--old-paper); font-size: 14px; }
+    .file-input-label { display: block; padding: 10px; background: var(--white); border: 2px dashed var(--pencil); border-radius: var(--wobbly-sm); text-align: center; color: var(--pencil); cursor: pointer; font-size: 16px; font-family: var(--font-heading); }
+    .preview-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1.5px solid var(--old-paper); font-size: 16px; }
     .preview-row.duplicate { background: var(--old-paper); color: #bbb; text-decoration: line-through; }
     .preview-row.duplicate input, .preview-row.duplicate .prev-word { pointer-events: none; color: #bbb !important; }
     .preview-row.uncertain .prev-word { color: var(--red); font-weight: bold; }
@@ -529,10 +529,10 @@ PROMPT;
     .prev-meaning { flex: 1; min-width: 80px; }
     .prev-pos { width: 80px; }
     .prev-actions { width: 50px; text-align: right; }
-    .mini-btn { width: 24px; height: 24px; border: 1.5px solid var(--pencil); border-radius: var(--wobbly-sm); cursor: pointer; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; margin-left: 2px; }
+    .mini-btn { width: 24px; height: 24px; border: 1.5px solid var(--pencil); border-radius: var(--wobbly-sm); cursor: pointer; font-size: 15px; display: inline-flex; align-items: center; justify-content: center; margin-left: 2px; }
     .mini-btn.warn { background: var(--post-it); color: var(--pencil); }
     .mini-btn.del { background: #ffebee; color: var(--red); border-color: var(--red); }
-    .mini-btn.ai-fill { background: #e8f0fb; color: var(--blue); font-size: 14px; width: auto; padding: 0 6px; }
+    .mini-btn.ai-fill { background: #e8f0fb; color: var(--blue); font-size: 16px; width: auto; padding: 0 6px; }
     .mini-btn.ai-fill:hover { background: #d0e3f7; }
     .prev-col.prev-word { position: relative; display: flex; align-items: center; gap: 4px; width: 120px; }
     .prev-col.prev-word input { width: 80px; flex-shrink: 1; }
@@ -543,9 +543,9 @@ PROMPT;
     .icon-btn { display: inline-flex; align-items: center; gap: 5px; }
     .icon-btn svg { display: block; }
     .kb-tabs { display: flex; align-items: center; gap: 6px; padding: 8px 16px; border-bottom: 2px dashed var(--old-paper); flex-shrink: 0; overflow-x: auto; }
-    .kb-tab { font-family: var(--font-heading); font-size: 16px; color: var(--pencil); background: transparent; border: none; padding: 6px 10px; cursor: pointer; border-radius: var(--wobbly-sm); opacity: 0.6; white-space: nowrap; }
+    .kb-tab { font-family: var(--font-heading); font-size: 18px; color: var(--pencil); background: transparent; border: none; padding: 6px 10px; cursor: pointer; border-radius: var(--wobbly-sm); opacity: 0.6; white-space: nowrap; }
     .kb-tab.active { opacity: 1; background: var(--post-it); box-shadow: var(--shadow-sm); }
-    .kb-count { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 3px; font-size: 13px; background: var(--blue); color: #fff; border-radius: 999px; font-family: var(--font-body); }
+    .kb-count { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 3px; font-size: 15px; background: var(--blue); color: #fff; border-radius: 999px; font-family: var(--font-body); }
     .kb-tab.active .kb-count { background: var(--red); }
     .kb-follow { margin-left: auto; white-space: nowrap; }
     .kb-panel { padding-bottom: 90px; }
@@ -553,26 +553,26 @@ PROMPT;
     .kb-card { position: relative; background: var(--white); border: 2.5px solid var(--pencil); border-radius: var(--wobbly); box-shadow: 3px 3px 0 rgba(45,45,45,0.1); padding: 14px 16px; display: flex; gap: 12px; align-items: flex-start; }
     .kb-card.selected { border-color: var(--blue); background: #e8f0fb; box-shadow: 0 0 0 2px rgba(45,93,161,0.25); }
     .kb-head { display: flex; flex-direction: column; align-items: center; gap: 8px; flex-shrink: 0; }
-    .kb-num { background: var(--old-paper); color: #777; font-size: 12px; padding: 2px 8px; border: 1.5px solid var(--pencil); border-radius: var(--wobbly-sm); font-family: var(--font-heading); }
+    .kb-num { background: var(--old-paper); color: #777; font-size: 14px; padding: 2px 8px; border: 1.5px solid var(--pencil); border-radius: var(--wobbly-sm); font-family: var(--font-heading); }
     .kb-card .checkbox { width: 22px; height: 22px; border: 2px solid var(--pencil); border-radius: var(--wobbly-sm); display: flex; align-items: center; justify-content: center; background: var(--white); position: relative; cursor: pointer; }
     .kb-card.selected .checkbox { background: var(--blue); border-color: var(--blue); }
     .kb-card.selected .checkbox::after { content: ''; width: 6px; height: 11px; border: solid #fff; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg) translate(-1px,-1px); }
     .kb-body { flex: 1; min-width: 0; cursor: pointer; }
-    .kb-en { font-family: var(--font-heading); font-size: 24px; color: var(--pencil); line-height: 1.4; overflow: hidden; white-space: nowrap; }
+    .kb-en { font-family: var(--font-heading); font-size: 25px; color: var(--pencil); line-height: 1.4; overflow: hidden; white-space: nowrap; }
     .kb-en.scrollable { -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%); mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%); }
     .kb-en.scrollable span { display: inline-block; white-space: nowrap; will-change: transform; }
-    .kb-zh { font-family: var(--font-body); font-size: 19px; color: #555; margin-top: 4px; line-height: 1.5; overflow: hidden; white-space: nowrap; }
+    .kb-zh { font-family: var(--font-body); font-size: 21px; color: #555; margin-top: 4px; line-height: 1.5; overflow: hidden; white-space: nowrap; }
     .kb-zh.scrollable { -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%); mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%); }
     .kb-zh.scrollable span { display: inline-block; white-space: nowrap; will-change: transform; }
-    .kb-title { font-family: var(--font-heading); font-size: 21px; color: var(--blue); margin-bottom: 6px; }
+    .kb-title { font-family: var(--font-heading); font-size: 22px; color: var(--blue); margin-bottom: 6px; }
     .kb-clamp { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
     .kb-clamp-dim { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: #888; white-space: pre-wrap; }
-    .kb-more { font-size: 13px; color: var(--red); margin-top: 6px; }
+    .kb-more { font-size: 15px; color: var(--red); margin-top: 6px; }
     .kb-actions { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
     .kb-actions .edit-btn { width: 26px; height: 26px; background: rgba(0,0,0,0.05); border: 1.5px solid var(--pencil); border-radius: var(--wobbly-sm); cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: 0.6; }
     .kb-actions .edit-btn:hover { opacity: 1; }
-    .kb-detail-en { font-size: 19px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; font-family: var(--font-heading); color: var(--pencil); }
-    .kb-detail-zh { font-size: 18px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; font-family: var(--font-body); color: #555; margin-top: 12px; padding-top: 12px; border-top: 1.5px dashed var(--old-paper); }
+    .kb-detail-en { font-size: 21px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; font-family: var(--font-heading); color: var(--pencil); }
+    .kb-detail-zh { font-size: 20px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; font-family: var(--font-body); color: #555; margin-top: 12px; padding-top: 12px; border-top: 1.5px dashed var(--old-paper); }
 </style>
 </head>
 <body>
@@ -718,7 +718,7 @@ PROMPT;
                 <input type="hidden" name="type" id="editType">
                 <div class="form-group" id="editTitleGroup" style="display:none;"><label>标题（作文，可选）</label><input type="text" name="title" id="editTitle" maxlength="200"></div>
                 <div class="form-group" id="editMindmapNote" style="display:none;">
-                    <div style="font-size:12px;color:#777;line-height:1.6;background:var(--post-it);border:2px dashed var(--old-paper);border-radius:var(--wobbly-sm);padding:8px 10px;">该作文已有思维导图；若修改了英文或标题，保存后会<b>自动重新生成</b>（需 AI 可用；若 AI 不可用则保留原导图并提示）。</div>
+                    <div style="font-size:14px;color:#777;line-height:1.6;background:var(--post-it);border:2px dashed var(--old-paper);border-radius:var(--wobbly-sm);padding:8px 10px;">该作文已有思维导图；若修改了英文或标题，保存后会<b>自动重新生成</b>（需 AI 可用；若 AI 不可用则保留原导图并提示）。</div>
                 </div>
                 <div class="form-group"><label id="editWordLabel">单词</label><input type="text" name="word" id="editWord" required></div>
                 <div class="form-group"><label id="editMeaningLabel">释义</label><textarea name="meaning" id="editMeaning" required rows="4" class="textarea"></textarea></div>
@@ -817,7 +817,7 @@ PROMPT;
                 <button type="button" class="submit" id="batchSubmitBtn" onclick="submitBatchPreview()">AI 智能补全</button>
             </div>
             <div style="text-align:center;margin-top:8px;">
-                <a href="javascript:void(0)" onclick="closeModal('batchModal');showAddModal();" style="color:#999;font-size:13px;">逐个添加单词</a>
+                <a href="javascript:void(0)" onclick="closeModal('batchModal');showAddModal();" style="color:#999;font-size:15px;">逐个添加单词</a>
             </div>
         </div>
     </div>
@@ -827,7 +827,7 @@ PROMPT;
         <div class="modal-content" style="max-width:600px;max-height:85vh;">
             <div class="modal-title">预览与确认 (<span id="previewCount">0</span> 个单词)</div>
             <div id="previewList" style="max-height:50vh;overflow-y:auto;margin-bottom:12px;"></div>
-            <div style="color:#999;font-size:12px;margin-bottom:8px;">
+            <div style="color:#999;font-size:14px;margin-bottom:8px;">
                 <span style="color:var(--red);">■</span> 不确定的单词 &nbsp;
                 <span style="color:#bbb;text-decoration:line-through;">灰色删除线</span> 已存在 &nbsp;
                 <span>✨</span> 修改英文后点击可AI补全
@@ -877,8 +877,8 @@ PROMPT;
         <div style="background:var(--white);border:2px solid var(--blue);border-radius:var(--wobbly);padding:14px 18px;box-shadow:var(--shadow-md);">
             <div style="display:flex;align-items:center;gap:14px;">
                 <div style="flex:1;min-width:0;">
-                    <div style="font-size:11px;color:#999;margin-bottom:2px;">跟读中 <span id="followProgress">0/0</span></div>
-                    <div id="followWordDisplay" style="font-size:20px;font-weight:bold;color:var(--blue);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">准备中...</div>
+                    <div style="font-size:13px;color:#999;margin-bottom:2px;">跟读中 <span id="followProgress">0/0</span></div>
+                    <div id="followWordDisplay" style="font-size:21px;font-weight:bold;color:var(--blue);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">准备中...</div>
                 </div>
                 <div style="display:flex;gap:8px;flex-shrink:0;">
                     <button id="followPauseBtn" onclick="toggleFollowPause()" class="btn btn-sm" style="background:#ff9800;color:var(--white);border-color:#ff9800;">
@@ -1187,7 +1187,7 @@ PROMPT;
                 // Word: editable input + AI button
                 html += '<div class="prev-col prev-word">';
                 if (!isDuplicate) {
-                    html += '<input type="text" id="prevWord' + idx + '" value="' + escHtml(item.word) + '" onchange="previewData[' + idx + '].word=this.value" style="width:100%;padding:4px 6px;border:1.5px solid var(--pencil);border-radius:var(--wobbly-sm);font-size:13px;' + (isUncertain ? 'border-color:var(--red);' : '') + '">';
+                    html += '<input type="text" id="prevWord' + idx + '" value="' + escHtml(item.word) + '" onchange="previewData[' + idx + '].word=this.value" style="width:100%;padding:4px 6px;border:1.5px solid var(--pencil);border-radius:var(--wobbly-sm);font-size:15px;' + (isUncertain ? 'border-color:var(--red);' : '') + '">';
                     html += '<button class="mini-btn ai-fill" id="aiBtn' + idx + '" onclick="aiFillWord(' + idx + ')" title="AI 补全释义和词性">✨</button>';
                 } else {
                     html += '<span style="color:#999;">' + escHtml(item.word) + '</span>';
@@ -1195,14 +1195,14 @@ PROMPT;
                 html += '</div>';
                 html += '<div class="prev-col prev-meaning">';
                 if (!isDuplicate) {
-                    html += '<input type="text" id="prevMeaning' + idx + '" value="' + escHtml(item.meaning) + '" onchange="previewData[' + idx + '].meaning=this.value" style="width:100%;padding:4px 6px;border:1.5px solid var(--pencil);border-radius:var(--wobbly-sm);font-size:13px;">';
+                    html += '<input type="text" id="prevMeaning' + idx + '" value="' + escHtml(item.meaning) + '" onchange="previewData[' + idx + '].meaning=this.value" style="width:100%;padding:4px 6px;border:1.5px solid var(--pencil);border-radius:var(--wobbly-sm);font-size:15px;">';
                 } else {
                     html += '<span style="color:#999;">' + escHtml(item.meaning) + '</span>';
                 }
                 html += '</div>';
                 html += '<div class="prev-col prev-pos">';
                 if (!isDuplicate) {
-                    html += '<input type="text" id="prevPos' + idx + '" value="' + escHtml(item.pos) + '" onchange="previewData[' + idx + '].pos=this.value" style="width:100%;padding:4px 6px;border:1.5px solid var(--pencil);border-radius:var(--wobbly-sm);font-size:13px;">';
+                    html += '<input type="text" id="prevPos' + idx + '" value="' + escHtml(item.pos) + '" onchange="previewData[' + idx + '].pos=this.value" style="width:100%;padding:4px 6px;border:1.5px solid var(--pencil);border-radius:var(--wobbly-sm);font-size:15px;">';
                 } else {
                     html += '<span style="color:#999;">' + escHtml(item.pos) + '</span>';
                 }
@@ -1307,7 +1307,7 @@ PROMPT;
                 return (w.word || '').toLowerCase().includes(q) || (w.meaning || '').toLowerCase().includes(q);
             });
             if (searchQuery) {
-                html += '<div style="padding:10px 14px;background:var(--white);border:2px solid var(--pencil);border-radius:var(--wobbly-sm);margin-bottom:10px;font-size:14px;color:var(--blue);">搜索 "' + escHtml(searchQuery) + '" 匹配 ' + list.length + ' 个单词 <a href="words.php?id=' + classId + '" style="color:var(--red);margin-left:8px;text-decoration:none;">×清除</a></div>';
+                html += '<div style="padding:10px 14px;background:var(--white);border:2px solid var(--pencil);border-radius:var(--wobbly-sm);margin-bottom:10px;font-size:16px;color:var(--blue);">搜索 "' + escHtml(searchQuery) + '" 匹配 ' + list.length + ' 个单词 <a href="words.php?id=' + classId + '" style="color:var(--red);margin-left:8px;text-decoration:none;">×清除</a></div>';
             }
             list.forEach((w, idx) => {
                 const wid = w['id'];

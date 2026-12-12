@@ -74,6 +74,34 @@ usort($completedTasks, function($a, $b) { return $b['date'] <=> $a['date']; });
 $selectedTaskId = reqGet('task_id');
 $selectedTask = null;
 if ($selectedTaskId && isset($tasks[$selectedTaskId])) { $selectedTask = $tasks[$selectedTaskId]; }
+
+// ===== 2.2：任务查看改为「日历选日期 → 选任务 → 看内容」 =====
+// 按日期分组（同一日期可能有多个任务：不同标签 / 已完成或已取消）
+$tasksByDate = [];
+foreach ($completedTasks as $t) {
+    $d = (string)($t['date'] ?? '');
+    if ($d === '') continue;
+    $tasksByDate[$d][] = $t;
+}
+krsort($tasksByDate);
+
+// 当前选中日期：优先 ?date=，其次由 ?task_id= 反推（兼容旧链接）
+$selectedDate = reqGet('date');
+if (!preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $selectedDate)) $selectedDate = '';
+if ($selectedDate === '' && $selectedTask !== null) $selectedDate = (string)($selectedTask['date'] ?? '');
+
+// 日历所在月份：?month=YYYY-MM，否则跟随选中日期 / 当月
+$calMonth = reqGet('month');
+if (!preg_match('/\A\d{4}-\d{2}\z/', $calMonth)) {
+    $calMonth = $selectedDate !== '' ? substr($selectedDate, 0, 7) : date('Y-m');
+}
+$calFirst = strtotime($calMonth . '-01');
+if ($calFirst === false) { $calMonth = date('Y-m'); $calFirst = strtotime($calMonth . '-01'); }
+$calDaysInMonth = (int)date('t', $calFirst);
+$calLead = ((int)date('w', $calFirst) + 6) % 7; // 周一为第一列
+$calPrev = date('Y-m', strtotime($calMonth . '-01 -1 month'));
+$calNext = date('Y-m', strtotime($calMonth . '-01 +1 month'));
+$dayTasks = $selectedDate !== '' ? ($tasksByDate[$selectedDate] ?? []) : [];
 $wordMap = [];
 foreach ($words as $w) { $wordMap[$w['id']] = $w; }
 
@@ -100,26 +128,122 @@ if ($selectedTask) {
     $pageTitle = '默写记录';
     require 'inc/header.php';
     ?>
+    <style>
+        /* ===== 2.2：任务查看页的日历（复用史记月历的视觉语言） ===== */
+        .hist-side { width: 300px; display: flex; flex-direction: column; }
+        .hist-cal { padding: 12px 12px 10px; border-bottom: 2px solid var(--pencil); flex-shrink: 0; }
+        .hist-cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+        .hist-cal-title { font-family: var(--font-heading); font-size: 17px; color: var(--pencil); }
+        .hist-cal-nav {
+            width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center;
+            border: 2px solid var(--pencil); border-radius: var(--wobbly-sm); background: var(--white);
+            color: var(--pencil); text-decoration: none; font-size: 19px; line-height: 1; flex-shrink: 0;
+        }
+        .hist-cal-nav:hover { background: var(--post-it); }
+        .hist-cal-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin-bottom: 3px; }
+        .hist-cal-week span { text-align: center; font-size: 12px; color: #a49d94; }
+        .hist-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+        .hist-day {
+            position: relative; aspect-ratio: 1 / 1;
+            display: flex; align-items: center; justify-content: center;
+            font-family: var(--font-body); font-size: 15px; color: var(--pencil);
+            border: 1.5px solid transparent; border-radius: var(--wobbly-sm);
+            text-decoration: none; cursor: default;
+        }
+        .hist-day.is-blank { visibility: hidden; }
+        a.hist-day:hover { background: var(--old-paper); }
+        .hist-day.has-task { cursor: pointer; }
+        .hist-day.has-task::after {
+            content: ''; position: absolute; bottom: 3px; left: 50%; transform: translateX(-50%);
+            width: 4px; height: 4px; border-radius: 50%; background: var(--red);
+        }
+        .hist-day.is-today { border-color: var(--blue); color: var(--blue); font-weight: 700; }
+        .hist-day.is-future { color: #cdc7bf; }
+        .hist-day.is-selected { background: var(--pencil); color: var(--white); border-color: var(--pencil); }
+        .hist-day.is-selected.has-task::after { background: var(--post-it); }
+        .hist-cal-legend {
+            display: flex; align-items: center; gap: 6px; margin-top: 8px;
+            font-size: 12px; color: #a49d94;
+        }
+        .hist-cal-legend .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--red); }
+        .hist-task-head { border-top: none; }
+        /* 窄屏：恢复为整列竖排（公共样式把 sidebar 变成了横向滚动条，会压扁日历） */
+        @media (max-width: 720px) {
+            .hist-side { width: 100%; max-height: none; display: flex; flex-direction: column; overflow: visible; border-right: none; border-bottom: 2px solid var(--pencil); }
+            .hist-side .sidebar-header { display: block; }
+            .hist-cal { padding: 10px 12px; }
+            .hist-cal-grid { gap: 1px; }
+        }
+    </style>
     <div class="content content-split">
         <?php if ($searchQ !== ''): ?>
-        <div class="card-post-it mb-2" style="font-size:14px;">搜索 "<?php echo htmlspecialchars($searchQ); ?>" 的历史记录 <a href="history.php?id=<?php echo $classId; ?>" style="color:var(--red);text-decoration:none;margin-left:8px;">×清除</a></div>
+        <div class="card-post-it mb-2" style="font-size:16px;">搜索 "<?php echo htmlspecialchars($searchQ); ?>" 的历史记录 <a href="history.php?id=<?php echo $classId; ?>" style="color:var(--red);text-decoration:none;margin-left:8px;">×清除</a></div>
         <?php endif; ?>
-        <div class="sidebar">
-            <div class="sidebar-header">历史记录 (<?php echo count($completedTasks); ?>条)</div>
-            <?php if (empty($completedTasks)): ?>
-                <div class="empty-state" style="padding:40px;"><div>暂无记录</div></div>
+        <div class="sidebar hist-side">
+            <!-- 2.2：先用日历选日期，再在下面选当天的任务 -->
+            <div class="hist-cal">
+                <div class="hist-cal-head">
+                    <a class="hist-cal-nav" href="history.php?id=<?php echo $classId; ?>&month=<?php echo $calPrev; ?><?php echo $selectedDate !== '' ? '&date=' . $selectedDate : ''; ?>" aria-label="上个月">‹</a>
+                    <span class="hist-cal-title"><?php echo (int)substr($calMonth, 0, 4); ?> 年 <?php echo (int)substr($calMonth, 5, 2); ?> 月</span>
+                    <a class="hist-cal-nav" href="history.php?id=<?php echo $classId; ?>&month=<?php echo $calNext; ?><?php echo $selectedDate !== '' ? '&date=' . $selectedDate : ''; ?>" aria-label="下个月">›</a>
+                </div>
+                <div class="hist-cal-week"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+                <div class="hist-cal-grid">
+                    <?php for ($i = 0; $i < $calLead; $i++): ?><span class="hist-day is-blank"></span><?php endfor; ?>
+                    <?php for ($d = 1; $d <= $calDaysInMonth; $d++):
+                        $ds = $calMonth . '-' . str_pad((string)$d, 2, '0', STR_PAD_LEFT);
+                        $has = isset($tasksByDate[$ds]);
+                        $cls = 'hist-day' . ($has ? ' has-task' : '') . ($ds === $selectedDate ? ' is-selected' : '') . ($ds === $today ? ' is-today' : '');
+                        if ($ds > $today) $cls .= ' is-future';
+                    ?>
+                        <?php if ($has): ?>
+                            <a class="<?php echo $cls; ?>" href="history.php?id=<?php echo $classId; ?>&month=<?php echo $calMonth; ?>&date=<?php echo $ds; ?>"><?php echo $d; ?></a>
+                        <?php else: ?>
+                            <span class="<?php echo $cls; ?>"><?php echo $d; ?></span>
+                        <?php endif; ?>
+                    <?php endfor; ?>
+                </div>
+                <div class="hist-cal-legend"><span class="dot"></span>有记录</div>
+            </div>
+
+            <div class="sidebar-header hist-task-head">
+                <?php if ($selectedDate !== ''): ?>
+                    <?php echo $selectedDate; ?> · <?php echo count($dayTasks); ?> 个任务
+                <?php else: ?>
+                    历史记录（<?php echo count($completedTasks); ?> 条）
+                <?php endif; ?>
+            </div>
+
+            <?php if ($selectedDate !== ''): ?>
+                <?php if (empty($dayTasks)): ?>
+                    <div class="empty-state" style="padding:26px;"><div>这一天没有任务</div></div>
+                <?php else: ?>
+                    <?php foreach ($dayTasks as $task): ?>
+                        <div class="task-item <?php echo $task['status']; ?> <?php echo $selectedTaskId === $task['id'] ? 'active' : ''; ?>" onclick="showOkOverlayThen('history.php?id=<?php echo $classId; ?>&date=<?php echo $selectedDate; ?>&task_id=<?php echo $task['id']; ?>')">
+                            <div class="date"><?php if (!empty($task['label'])): ?><span class="label-tag"><?php echo htmlspecialchars($task['label']); ?></span><?php else: ?>任务<?php endif; ?> <span style="font-size:12px;color:#999;"><?php echo htmlspecialchars(substr((string)($task['created_at'] ?? ''), 11, 5)); ?></span></div>
+                            <div class="status <?php echo $task['status']; ?>"><?php echo $task['status'] === 'completed' ? '已完成' : '已取消'; ?></div>
+                        </div>
+                    <?php endforeach; ?>
+                <?php endif; ?>
             <?php else: ?>
-                <?php foreach ($completedTasks as $task): ?>
-                    <div class="task-item <?php echo $task['status']; ?> <?php echo $selectedTaskId === $task['id'] ? 'active' : ''; ?>" onclick="showOkOverlayThen('history.php?id=<?php echo $classId; ?>&task_id=<?php echo $task['id']; ?>')">
-                        <div class="date"><?php echo $task['date']; ?><?php if (!empty($task['label'])): ?> <span class="label-tag"><?php echo htmlspecialchars($task['label']); ?></span><?php endif; ?></div>
-                        <div class="status <?php echo $task['status']; ?>"><?php echo $task['status'] === 'completed' ? '已完成' : '已取消'; ?></div>
-                    </div>
-                <?php endforeach; ?>
+                <?php if (empty($completedTasks)): ?>
+                    <div class="empty-state" style="padding:40px;"><div>暂无记录</div></div>
+                <?php else: ?>
+                    <div class="sidebar-header" style="border-top:2px solid var(--old-paper);">全部记录</div>
+                    <?php foreach (array_slice($completedTasks, 0, 40) as $task): ?>
+                        <div class="task-item <?php echo $task['status']; ?>" onclick="showOkOverlayThen('history.php?id=<?php echo $classId; ?>&task_id=<?php echo $task['id']; ?>')">
+                            <div class="date"><?php echo $task['date']; ?><?php if (!empty($task['label'])): ?> <span class="label-tag"><?php echo htmlspecialchars($task['label']); ?></span><?php endif; ?></div>
+                            <div class="status <?php echo $task['status']; ?>"><?php echo $task['status'] === 'completed' ? '已完成' : '已取消'; ?></div>
+                        </div>
+                    <?php endforeach; ?>
+                <?php endif; ?>
             <?php endif; ?>
         </div>
         <div class="main-panel" id="mainPanel">
             <?php if (!$selectedTask): ?>
-                <div class="empty-state"><div class="icon"><svg width="50" height="50" viewBox="0 0 24 24" fill="none" stroke="#ccc" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></div><div>选择一个记录查看详情</div></div>
+                <div class="empty-state"><div class="icon"><svg width="50" height="50" viewBox="0 0 24 24" fill="none" stroke="#ccc" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></div><div><?php echo $selectedDate !== ''
+                    ? '请选择 ' . htmlspecialchars($selectedDate) . ' 的任务'
+                    : '先在左边选择日期，再选择任务'; ?></div></div>
             <?php else: ?>
                 <div class="task-header">
                     <div class="date"><?php echo $selectedTask['date']; ?><?php if (!empty($selectedTask['label'])): ?> <span class="tag"><?php echo htmlspecialchars($selectedTask['label']); ?></span><?php endif; ?></div>

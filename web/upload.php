@@ -23,14 +23,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' || $_SERVER['REQUEST_METHOD'] === 'HEAD
     $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
     $types = ['jpg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'gif' => 'image/gif', 'mp4' => 'video/mp4'];
     $mime = $types[$ext] ?? 'application/octet-stream';
+    // ?download=1：强制下载（浏览器无法解码的 H.265 / 超大动图，提供「下载后本地看」的出口）
+    $isDownload = reqGet('download') === '1';
     header('Content-Type: ' . $mime);
-    header('Content-Disposition: inline; filename="' . $filename . '"');
+    header('Content-Disposition: ' . ($isDownload ? 'attachment' : 'inline') . '; filename="' . $filename . '"');
     header('X-Content-Type-Options: nosniff');
     header('Accept-Ranges: bytes');
     // 文件名含随机数，删除后 URL 即失效（不会命中旧缓存），可放心长缓存
     header('Cache-Control: private, max-age=31536000, immutable'); // 1 年 + immutable（文件名随机不可变）
 
     $fileSize = filesize($path);
+    // ETag / Last-Modified：文件名随机即内容不可变，用文件名+大小+mtime 生成强校验器。
+    // 作用是让浏览器重复请求走 304（无 body），而不是重新下载整段媒体；
+    // 视频的 Range 请求配合 If-Range 也能在文件未变时安全复用已下载分片。
+    $etag = '"' . substr(md5($filename . '|' . $fileSize . '|' . filemtime($path)), 0, 24) . '"';
+    header('ETag: ' . $etag);
+    header('Last-Modified: ' . gmdate('D, d M Y H:i:s', filemtime($path)) . ' GMT');
+
+    // 注意：只在「非 Range 请求」时返回 304。播放器发 Range 时若回 304，
+    // 会拿不到分片数据而卡在首帧/黑屏，因此 Range 请求一律走 206 正常输出。
+    $hasRange = isset($_SERVER['HTTP_RANGE']);
+    $ifNoneMatch = trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
+    $ifModifiedSince = trim((string)($_SERVER['HTTP_IF_MODIFIED_SINCE'] ?? ''));
+    if (!$hasRange && $ifNoneMatch !== '' && ($ifNoneMatch === $etag || $ifNoneMatch === '*')) {
+        header('HTTP/1.1 304 Not Modified');
+        header('Content-Length: 0');
+        exit;
+    }
+    if (!$hasRange && $ifNoneMatch === '' && $ifModifiedSince !== '') {
+        $since = strtotime($ifModifiedSince);
+        if ($since !== false && $since >= filemtime($path)) {
+            header('HTTP/1.1 304 Not Modified');
+            header('Content-Length: 0');
+            exit;
+        }
+    }
+
     $start = 0;
     $end = $fileSize - 1;
     $status = 200;

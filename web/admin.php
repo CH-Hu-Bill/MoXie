@@ -423,15 +423,15 @@ $versionHistory = array_reverse($versionData['history'] ?? []);
     border-radius: var(--wobbly); box-shadow: var(--shadow-sm); padding: 14px 10px;
 }
 .admin-side-brand {
-    font-family: var(--font-heading); font-size: 15px; padding: 0 8px 10px;
+    font-family: var(--font-heading); font-size: 17px; padding: 0 8px 10px;
     border-bottom: 2px dashed var(--old-paper); margin-bottom: 6px;
 }
 .admin-side-group {
-    font-size: 11px; letter-spacing: 0.08em; color: #9a9a9a; padding: 10px 8px 4px;
+    font-size: 13px; letter-spacing: 0.08em; color: #9a9a9a; padding: 10px 8px 4px;
 }
 .admin-side-link {
     display: block; padding: 7px 10px; border-radius: var(--wobbly-sm);
-    color: var(--pencil); text-decoration: none; font-size: 14px;
+    color: var(--pencil); text-decoration: none; font-size: 16px;
     border: 2px solid transparent; transition: background 0.12s, border-color 0.12s;
 }
 .admin-side-link:hover { background: var(--old-paper); }
@@ -442,7 +442,7 @@ $versionHistory = array_reverse($versionData['history'] ?? []);
     display: flex; align-items: center; justify-content: space-between;
 }
 .admin-side-details > summary::-webkit-details-marker { display: none; }
-.admin-side-details > summary::after { content: '▾'; font-size: 12px; opacity: .65; }
+.admin-side-details > summary::after { content: '▾'; font-size: 14px; opacity: .65; }
 .admin-side-details:not([open]) > summary::after { content: '▸'; }
 .admin-side-children { padding-left: 6px; }
 .admin-side-foot { margin-top: 12px; padding-top: 10px; border-top: 2px dashed var(--old-paper); }
@@ -467,24 +467,24 @@ $versionHistory = array_reverse($versionData['history'] ?? []);
 
 <?php if (!$isAuthed): ?>
 <div class="card" style="text-align:center;padding:32px 28px;max-width:400px;margin:40px auto;">
-    <h2 style="font-family:var(--font-heading);margin-bottom:18px;font-size:20px;">管理员登录</h2>
+    <h2 style="font-family:var(--font-heading);margin-bottom:18px;font-size:21px;">管理员登录</h2>
     <form method="post">
         <input type="hidden" name="action" value="admin_login">
         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
         <input type="password" name="password" class="input" placeholder="请输入管理员密码" autofocus style="text-align:center;margin-bottom:16px;">
         <button type="submit" class="btn btn-primary" style="width:100%;">登录</button>
-        <?php if (isset($loginError)): ?><div style="color:var(--red);margin-top:8px;font-size:14px;"><?php echo $loginError; ?></div><?php endif; ?>
+        <?php if (isset($loginError)): ?><div style="color:var(--red);margin-top:8px;font-size:16px;"><?php echo $loginError; ?></div><?php endif; ?>
     </form>
 </div>
 <?php else: ?>
 
 <?php if (!isHttpsRequest()): ?>
-<div class="card" style="padding:12px 18px;margin-bottom:12px;border-color:var(--red);background:#fff2f2;color:var(--red);font-size:14px;line-height:1.7;">
+<div class="card" style="padding:12px 18px;margin-bottom:12px;border-color:var(--red);background:#fff2f2;color:var(--red);font-size:16px;line-height:1.7;">
     <strong>当前通过 HTTP 访问</strong>：管理员密码、班级口令和 APP token 会在链路上明文传输。公网使用请尽量配置 HTTPS 隧道/反向代理；当前仅建议在可信网络中使用。
 </div>
 <?php endif; ?>
 
-<?php if ($msg): ?><div class="card <?php echo strpos($msg,'已')!==false||strpos($msg,'成功')!==false||strpos($msg,'发布')!==false?'card-post-it':''; ?>" style="padding:10px 18px;margin-bottom:12px;font-size:14px;<?php echo strpos($msg,'已')!==false||strpos($msg,'成功')!==false||strpos($msg,'发布')!==false?'':'color:var(--red);'; ?>"><?php echo htmlspecialchars($msg); ?></div><?php endif; ?>
+<?php if ($msg): ?><div class="card <?php echo strpos($msg,'已')!==false||strpos($msg,'成功')!==false||strpos($msg,'发布')!==false?'card-post-it':''; ?>" style="padding:10px 18px;margin-bottom:12px;font-size:16px;<?php echo strpos($msg,'已')!==false||strpos($msg,'成功')!==false||strpos($msg,'发布')!==false?'':'color:var(--red);'; ?>"><?php echo htmlspecialchars($msg); ?></div><?php endif; ?>
 
 <!-- S4：左侧导航 + 右侧内容。链接仍是 #sec-* 锚点，原有深链继续可用 -->
 <div class="admin-shell">
@@ -513,7 +513,7 @@ $versionHistory = array_reverse($versionData['history'] ?? []);
         </details>
     </nav>
     <div class="admin-side-foot">
-        <div style="font-size:12px;opacity:0.55;padding:0 8px 8px;">Web v<?php echo htmlspecialchars(LW_WEB_VERSION, ENT_QUOTES, 'UTF-8'); ?></div>
+        <div style="font-size:14px;opacity:0.55;padding:0 8px 8px;">Web v<?php echo htmlspecialchars(LW_WEB_VERSION, ENT_QUOTES, 'UTF-8'); ?></div>
         <form method="post" style="margin:0;">
             <input type="hidden" name="action" value="logout">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
@@ -530,14 +530,14 @@ $ovAnn = Database::getAnnouncements();
 $ovUsers = Database::getAllUserIds();
 $ovStat = function ($label, $value, $hint = '') {
     echo '<div style="border:2px solid var(--pencil);border-radius:var(--wobbly-sm);padding:10px 12px;background:var(--white);box-shadow:var(--shadow-sm);">';
-    echo '<div style="font-size:11px;color:#999;margin-bottom:4px;">' . htmlspecialchars($label) . '</div>';
-    echo '<div style="font-family:var(--font-heading);font-size:20px;">' . htmlspecialchars((string)$value) . '</div>';
-    if ($hint !== '') echo '<div style="font-size:11px;color:#999;margin-top:2px;">' . htmlspecialchars($hint) . '</div>';
+    echo '<div style="font-size:13px;color:#999;margin-bottom:4px;">' . htmlspecialchars($label) . '</div>';
+    echo '<div style="font-family:var(--font-heading);font-size:21px;">' . htmlspecialchars((string)$value) . '</div>';
+    if ($hint !== '') echo '<div style="font-size:13px;color:#999;margin-top:2px;">' . htmlspecialchars($hint) . '</div>';
     echo '</div>';
 };
 ?>
 <div class="card" id="sec-overview" style="margin-bottom:16px;scroll-margin-top:16px;">
-    <h2 style="font-family:var(--font-heading);font-size:18px;margin-bottom:10px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">📊 概览</h2>
+    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:10px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">📊 概览</h2>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;">
         <?php
         $ovStat('班级', count(is_array($ovClasses) ? $ovClasses : []));
@@ -551,13 +551,13 @@ $ovStat = function ($label, $value, $hint = '') {
 </div>
 
 <div class="card" id="sec-update" style="margin-bottom:16px;scroll-margin-top:60px;">
-    <h2 style="font-family:var(--font-heading);font-size:18px;margin-bottom:10px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">🔄 系统更新</h2>
-    <div style="font-size:14px;line-height:1.8;">
+    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:10px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">🔄 系统更新</h2>
+    <div style="font-size:16px;line-height:1.8;">
         当前 Web 版本：<b>v<?php echo htmlspecialchars(LW_WEB_VERSION, ENT_QUOTES, 'UTF-8'); ?></b>
         · <a href="https://github.com/CH-Hu-Bill/MoXie/releases" target="_blank" rel="noopener" style="color:var(--blue);">GitHub Releases</a>
     </div>
     <?php if (lwInMaintenance()): ?>
-        <div style="margin-top:10px;padding:10px 12px;border:2px solid var(--red);background:#fff2f2;color:var(--red);border-radius:var(--wobbly-sm);font-size:14px;">
+        <div style="margin-top:10px;padding:10px 12px;border:2px solid var(--red);background:#fff2f2;color:var(--red);border-radius:var(--wobbly-sm);font-size:16px;">
             当前处于维护模式。普通页面会返回 503；更新完成后会自动退出，也可手动退出。
         </div>
     <?php endif; ?>
@@ -565,7 +565,7 @@ $ovStat = function ($label, $value, $hint = '') {
         <button type="button" class="btn btn-primary" onclick="checkWebUpdate()">检查更新</button>
         <button type="button" class="btn btn-sm" onclick="exitMaintenance()">退出维护模式</button>
     </div>
-    <div id="updateBox" style="margin-top:10px;font-size:14px;line-height:1.8;color:var(--pencil);"></div>
+    <div id="updateBox" style="margin-top:10px;font-size:16px;line-height:1.8;color:var(--pencil);"></div>
 </div>
 
 <script>
@@ -637,13 +637,13 @@ async function exitMaintenance() {
 </script>
 
 <div class="card" id="sec-classes" style="margin-bottom:16px;scroll-margin-top:60px;">
-    <h2 style="font-family:var(--font-heading);font-size:18px;margin-bottom:16px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">班级列表 (<?php echo count($classes); ?>个)</h2>
+    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:16px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">班级列表 (<?php echo count($classes); ?>个)</h2>
     <?php if (empty($classes)): ?>
         <div class="empty-state"><p>暂无班级</p></div>
     <?php else: ?>
         <?php foreach ($classes as $id => $c): ?>
         <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:2px solid var(--old-paper);">
-            <span style="font-weight:700;font-size:15px;font-family:var(--font-heading);"><?php echo htmlspecialchars($c['name']); ?><?php if (!empty($c['password_hash'])) echo ' 🔒'; ?></span>
+            <span style="font-weight:700;font-size:17px;font-family:var(--font-heading);"><?php echo htmlspecialchars($c['name']); ?><?php if (!empty($c['password_hash'])) echo ' 🔒'; ?></span>
             <div style="display:flex;gap:8px;">
                 <button type="button" class="btn btn-secondary btn-sm" onclick="showResetPw('<?php echo $id; ?>','<?php echo htmlspecialchars(addslashes($c['name'])); ?>')">重置口令</button>
                 <button type="button" class="btn btn-danger btn-sm" onclick="showDelete('<?php echo $id; ?>','<?php echo htmlspecialchars(addslashes($c['name'])); ?>')">删除</button>
@@ -654,8 +654,8 @@ async function exitMaintenance() {
 </div>
 
 <div class="card" id="sec-games" style="margin-bottom:16px;scroll-margin-top:60px;">
-    <h2 style="font-family:var(--font-heading);font-size:18px;margin-bottom:16px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">🎮 小游戏时长</h2>
-    <p style="font-size:13px;color:var(--pencil);opacity:0.75;line-height:1.7;margin-bottom:12px;">
+    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:16px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">🎮 小游戏时长</h2>
+    <p style="font-size:15px;color:var(--pencil);opacity:0.75;line-height:1.7;margin-bottom:12px;">
         按班级设置每日上限，单位分钟。留空或填 0 = 不限时。每天 0 点自动重置，周末同样限制。
     </p>
     <?php if (empty($classes)): ?>
@@ -665,7 +665,7 @@ async function exitMaintenance() {
         <input type="hidden" name="action" value="save_game_limits">
         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
         <div style="overflow-x:auto;">
-            <table style="width:100%;border-collapse:collapse;font-size:13px;">
+            <table style="width:100%;border-collapse:collapse;font-size:15px;">
                 <thead><tr style="background:var(--old-paper);color:var(--pencil);">
                     <th style="text-align:left;padding:8px;">班级</th>
                     <th style="text-align:left;padding:8px;">今日已玩</th>
@@ -700,71 +700,71 @@ async function exitMaintenance() {
 </div>
 
 <div class="card" id="sec-app" style="margin-bottom:16px;scroll-margin-top:60px;">
-    <h2 style="font-family:var(--font-heading);font-size:18px;margin-bottom:16px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">📱 APP 版本发布</h2>
+    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:16px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">📱 APP 版本发布</h2>
     <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:14px;padding:12px;background:var(--post-it);border:2px solid var(--pencil);border-radius:var(--wobbly-sm);">
-        <div><span style="display:block;font-size:11px;color:var(--pencil);margin-bottom:2px;opacity:0.7;">当前线上版本</span><b style="font-size:14px;"><?php echo htmlspecialchars((string)($versionData['latest'] ?? '1.0')); ?></b></div>
-        <div><span style="display:block;font-size:11px;color:var(--pencil);margin-bottom:2px;opacity:0.7;">发布记录</span><b style="font-size:14px;"><?php echo count($versionHistory); ?> 条</b></div>
-        <div><span style="display:block;font-size:11px;color:var(--pencil);margin-bottom:2px;opacity:0.7;">服务时间</span><b style="font-size:14px;"><?php echo date('Y-m-d H:i:s'); ?></b></div>
+        <div><span style="display:block;font-size:13px;color:var(--pencil);margin-bottom:2px;opacity:0.7;">当前线上版本</span><b style="font-size:16px;"><?php echo htmlspecialchars((string)($versionData['latest'] ?? '1.0')); ?></b></div>
+        <div><span style="display:block;font-size:13px;color:var(--pencil);margin-bottom:2px;opacity:0.7;">发布记录</span><b style="font-size:16px;"><?php echo count($versionHistory); ?> 条</b></div>
+        <div><span style="display:block;font-size:13px;color:var(--pencil);margin-bottom:2px;opacity:0.7;">服务时间</span><b style="font-size:16px;"><?php echo date('Y-m-d H:i:s'); ?></b></div>
     </div>
     <form method="post">
         <input type="hidden" name="action" value="publish_version">
         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
             <div>
-                <label style="font-size:12px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">版本号 *</label>
+                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">版本号 *</label>
                 <input type="text" name="version" class="input" placeholder="1.1.0" style="width:110px" required pattern="\d+\.\d+(\.\d+)?$" title="例如 1.1 或 1.1.0">
             </div>
             <div>
-                <label style="font-size:12px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">发布通道</label>
-                <select name="channel" style="padding:10px;border:2px solid var(--pencil);border-radius:var(--wobbly-sm);font-size:14px;font-family:var(--font-body);background:var(--white);">
+                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">发布通道</label>
+                <select name="channel" style="padding:10px;border:2px solid var(--pencil);border-radius:var(--wobbly-sm);font-size:16px;font-family:var(--font-body);background:var(--white);">
                     <option value="stable">stable（正式）</option>
                     <option value="beta">beta（测试）</option>
                 </select>
             </div>
             <div style="flex:1;min-width:200px">
-                <label style="font-size:12px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">更新说明 / Release Notes</label>
+                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">更新说明 / Release Notes</label>
                 <input type="text" name="notes" class="input" placeholder="例如：修复登录闪退；优化错题本导出" style="width:100%" maxlength="500">
             </div>
             <button type="submit" class="btn btn-primary" style="white-space:nowrap;">发布新版本</button>
         </div>
-        <p style="margin-top:10px;font-size:12px;color:var(--pencil);opacity:0.7;line-height:1.5;">发布后 APP 端 <code style="background:var(--old-paper);padding:1px 6px;border-radius:var(--wobbly-sm);">check_version</code> 将与当前客户端版本比较；用户可稍后更新（非强更）。</p>
+        <p style="margin-top:10px;font-size:14px;color:var(--pencil);opacity:0.7;line-height:1.5;">发布后 APP 端 <code style="background:var(--old-paper);padding:1px 6px;border-radius:var(--wobbly-sm);">check_version</code> 将与当前客户端版本比较；用户可稍后更新（非强更）。</p>
     </form>
 
     <?php $apkInfo = $versionData['apk'] ?? null; ?>
     <div style="margin-top:14px;padding:12px;background:var(--post-it);border:2px solid var(--pencil);border-radius:var(--wobbly-sm);">
-        <div style="font-family:var(--font-heading);font-size:14px;margin-bottom:8px;">⬇️ 上传安装包（只保留最新一版）</div>
+        <div style="font-family:var(--font-heading);font-size:16px;margin-bottom:8px;">⬇️ 上传安装包（只保留最新一版）</div>
         <?php if ($apkInfo): ?>
-        <div style="font-size:12px;color:var(--pencil);line-height:1.8;margin-bottom:8px;">
+        <div style="font-size:14px;color:var(--pencil);line-height:1.8;margin-bottom:8px;">
             <b>当前已上架：</b>v<?php echo htmlspecialchars((string)($apkInfo['version'] ?? '')); ?>
             · <?php echo htmlspecialchars((string)($apkInfo['size_human'] ?? '?')); ?>
             · <?php echo htmlspecialchars((string)($apkInfo['uploaded_at'] ?? '')); ?>
             <?php if (!empty($apkInfo['notes'])): ?><br><span style="opacity:0.7;">更新说明：<?php echo htmlspecialchars((string)$apkInfo['notes']); ?></span><?php endif; ?>
         </div>
         <?php else: ?>
-        <div style="font-size:12px;color:var(--pencil);opacity:0.6;margin-bottom:8px;">尚未上传过安装包。上传后自动关联「最新发布版本」的版本号与更新日志，生成「下载 APP」页面。</div>
+        <div style="font-size:14px;color:var(--pencil);opacity:0.6;margin-bottom:8px;">尚未上传过安装包。上传后自动关联「最新发布版本」的版本号与更新日志，生成「下载 APP」页面。</div>
         <?php endif; ?>
         <form method="post" enctype="multipart/form-data">
             <input type="hidden" name="action" value="upload_apk">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                 <div style="flex:1;min-width:200px">
-                    <label style="font-size:12px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">APK 文件 *（.apk，仅保留最新一版）</label>
-                    <input type="file" name="apk_file" accept=".apk" required style="font-size:12px;">
+                    <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">APK 文件 *（.apk，仅保留最新一版）</label>
+                    <input type="file" name="apk_file" accept=".apk" required style="font-size:14px;">
                 </div>
                 <button type="submit" class="btn btn-primary" style="white-space:nowrap;">上传</button>
             </div>
-            <div style="margin-top:6px;font-size:12px;color:var(--pencil);opacity:0.7;">
+            <div style="margin-top:6px;font-size:14px;color:var(--pencil);opacity:0.7;">
                 将自动关联「发布新版本」中的最新版本号（<?php echo htmlspecialchars((string)($versionData['latest'] ?? '未发布')); ?>）与其更新日志，无需重复填写。
             </div>
         </form>
     </div>
 
-    <h3 style="font-family:var(--font-heading);font-size:15px;margin:18px 0 10px;color:var(--pencil);">发布日志</h3>
+    <h3 style="font-family:var(--font-heading);font-size:17px;margin:18px 0 10px;color:var(--pencil);">发布日志</h3>
     <?php if (empty($versionHistory)): ?>
-        <p style="color:var(--pencil);font-size:13px;padding:8px 0;opacity:0.7;">暂无发布记录</p>
+        <p style="color:var(--pencil);font-size:15px;padding:8px 0;opacity:0.7;">暂无发布记录</p>
     <?php else: ?>
     <div style="overflow-x:auto;border:2px solid var(--old-paper);border-radius:var(--wobbly-sm);">
-        <table style="width:100%;border-collapse:collapse;font-size:12px;">
+        <table style="width:100%;border-collapse:collapse;font-size:14px;">
             <thead>
                 <tr>
                     <th style="padding:8px 10px;border-bottom:2px solid var(--old-paper);text-align:left;vertical-align:top;background:var(--old-paper);color:var(--pencil);font-weight:700;white-space:nowrap;font-family:var(--font-heading);">时间</th>
@@ -805,8 +805,8 @@ $displaySettings = Database::getSettings();
 $displayBottomMargin = max(0, (int)($displaySettings['display_bottom_margin'] ?? 48));
 ?>
 <div class="card" id="sec-display" style="margin-bottom:16px;scroll-margin-top:60px;">
-    <h2 style="font-family:var(--font-heading);font-size:18px;margin-bottom:16px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">🖥️ 大屏壁纸设置</h2>
-    <p style="font-size:13px;color:var(--pencil);opacity:0.75;margin-bottom:12px;">
+    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:16px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">🖥️ 大屏壁纸设置</h2>
+    <p style="font-size:15px;color:var(--pencil);opacity:0.75;margin-bottom:12px;">
         壁纸展示页 <code style="background:var(--old-paper);padding:1px 6px;border-radius:var(--wobbly-sm);">display.php</code> 的底部避让高度（防止被电脑任务栏遮挡）。内容只占右侧可用区域（左侧快捷方式区通过页面上可拖拽竖线调整）。
     </p>
     <form method="post">
@@ -814,7 +814,7 @@ $displayBottomMargin = max(0, (int)($displaySettings['display_bottom_margin'] ??
         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
             <div>
-                <label style="font-size:12px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">底部避让高度 (px)</label>
+                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">底部避让高度 (px)</label>
                 <input type="number" name="display_bottom_margin" class="input" value="<?php echo (int)$displayBottomMargin; ?>" min="0" max="200" style="width:120px" required>
             </div>
             <button type="submit" class="btn btn-primary">保存设置</button>
@@ -822,8 +822,8 @@ $displayBottomMargin = max(0, (int)($displaySettings['display_bottom_margin'] ??
     </form>
 </div>
 <div class="card" id="sec-trash" style="margin-bottom:16px;scroll-margin-top:16px;">
-    <h2 style="font-family:var(--font-heading);font-size:18px;margin-bottom:10px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">🗑️ 图集回收站</h2>
-    <p style="font-size:13px;color:#888;line-height:1.7;margin-bottom:10px;">
+    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:10px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">🗑️ 图集回收站</h2>
+    <p style="font-size:15px;color:#888;line-height:1.7;margin-bottom:10px;">
         班级里删除的图片 / 视频会在这里保留 7 天（班级端看不到回收站）。到期自动清理，期间可恢复或彻底删除。
     </p>
     <?php
@@ -835,9 +835,9 @@ $displayBottomMargin = max(0, (int)($displaySettings['display_bottom_margin'] ??
         $trashTotal += count($trashItems);
         ?>
         <div style="margin-top:14px;">
-            <div style="font-family:var(--font-heading);font-size:14px;margin-bottom:8px;">
+            <div style="font-family:var(--font-heading);font-size:16px;margin-bottom:8px;">
                 <?php echo htmlspecialchars($c['name']); ?>
-                <span style="font-size:12px;color:#999;font-weight:400;">（<?php echo count($trashItems); ?> 条）</span>
+                <span style="font-size:14px;color:#999;font-weight:400;">（<?php echo count($trashItems); ?> 条）</span>
             </div>
             <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;">
                 <?php foreach ($trashItems as $it):
@@ -851,10 +851,10 @@ $displayBottomMargin = max(0, (int)($displaySettings['display_bottom_margin'] ??
                         <img src="<?php echo htmlspecialchars($tThumb, ENT_QUOTES, 'UTF-8'); ?>" alt=""
                              style="width:100%;height:120px;object-fit:cover;border-radius:6px;border:1.5px solid var(--old-paper);background:#f0f0f0;"
                              onerror="this.style.opacity=0.25;">
-                        <div style="font-size:12px;margin-top:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="<?php echo htmlspecialchars((string)($it['description'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+                        <div style="font-size:14px;margin-top:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="<?php echo htmlspecialchars((string)($it['description'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
                             <?php echo htmlspecialchars((string)($it['description'] ?? '（无描述）')); ?>
                         </div>
-                        <div style="font-size:11px;color:#999;margin-top:2px;">
+                        <div style="font-size:13px;color:#999;margin-top:2px;">
                             <?php echo htmlspecialchars((string)($it['deleted_at'] ?? '')); ?> 删除 · 还剩 <?php echo galleryTrashDaysLeft($it); ?> 天
                         </div>
                         <div style="display:flex;gap:6px;margin-top:8px;">
@@ -881,33 +881,33 @@ $displayBottomMargin = max(0, (int)($displaySettings['display_bottom_margin'] ??
         <?php
     }
     if ($trashTotal === 0) {
-        echo '<div style="color:#888;font-size:13px;">回收站是空的</div>';
+        echo '<div style="color:#888;font-size:15px;">回收站是空的</div>';
     }
     ?>
 </div>
 
 <div class="card" id="sec-announce" style="margin-bottom:16px;scroll-margin-top:60px;">
-    <h2 style="font-family:var(--font-heading);font-size:18px;margin-bottom:16px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 010 14.14M15.54 8.46a5 5 0 010 7.07"/></svg> 全服公告</h2>
+    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:16px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 010 14.14M15.54 8.46a5 5 0 010 7.07"/></svg> 全服公告</h2>
     <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:14px;padding:12px;background:var(--post-it);border:2px solid var(--pencil);border-radius:var(--wobbly-sm);">
-        <div><span style="display:block;font-size:11px;color:var(--pencil);margin-bottom:2px;opacity:0.7;">当前公告</span><b style="font-size:14px;"><?php echo count($announcements); ?> 条</b></div>
-        <div><span style="display:block;font-size:11px;color:var(--red);margin-bottom:2px;font-weight:700;">服务器时间（以此为准）</span><b style="font-size:14px;color:var(--red);"><?php echo date('Y-m-d H:i'); ?></b></div>
+        <div><span style="display:block;font-size:13px;color:var(--pencil);margin-bottom:2px;opacity:0.7;">当前公告</span><b style="font-size:16px;"><?php echo count($announcements); ?> 条</b></div>
+        <div><span style="display:block;font-size:13px;color:var(--red);margin-bottom:2px;font-weight:700;">服务器时间（以此为准）</span><b style="font-size:16px;color:var(--red);"><?php echo date('Y-m-d H:i'); ?></b></div>
     </div>
     <form method="post">
         <input type="hidden" name="action" value="save_announcement">
         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
             <div style="flex:1;min-width:200px">
-                <label style="font-size:12px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">公告内容 *</label>
+                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">公告内容 *</label>
                 <input type="text" name="content" id="annContent" class="input" placeholder="例如：周五下午进行默写测试" style="width:100%" maxlength="200" required>
-                <div style="font-size:11px;color:var(--pencil);opacity:0.6;margin-top:3px;"><span id="annCount">0</span>/<span id="annMax">200</span> 字 <span id="annLimitHint" style="display:none;color:var(--red);"></span></div>
+                <div style="font-size:13px;color:var(--pencil);opacity:0.6;margin-top:3px;"><span id="annCount">0</span>/<span id="annMax">200</span> 字 <span id="annLimitHint" style="display:none;color:var(--red);"></span></div>
             </div>
             <div>
-                <label style="font-size:12px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">颜色</label>
+                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">颜色</label>
                 <input type="color" name="color" value="#ff4d4d" style="width:44px;height:44px;border:2px solid var(--pencil);border-radius:var(--wobbly-sm);cursor:pointer;padding:2px;">
             </div>
             <div>
-                <label style="font-size:12px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">目标班级</label>
-                <select name="target_classes[]" multiple style="height:80px;padding:6px;border:2px solid var(--pencil);border-radius:var(--wobbly-sm);font-size:12px;font-family:var(--font-body);background:var(--white);min-width:120px;">
+                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">目标班级</label>
+                <select name="target_classes[]" multiple style="height:80px;padding:6px;border:2px solid var(--pencil);border-radius:var(--wobbly-sm);font-size:14px;font-family:var(--font-body);background:var(--white);min-width:120px;">
                     <option value="all" selected>全部班级</option>
                     <?php foreach ($allClassIds as $cid): ?>
                     <option value="<?php echo htmlspecialchars($cid); ?>"><?php echo htmlspecialchars($classes[$cid]['name'] ?? $cid); ?></option>
@@ -915,40 +915,40 @@ $displayBottomMargin = max(0, (int)($displaySettings['display_bottom_margin'] ??
                 </select>
             </div>
             <div>
-                <label style="font-size:12px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">投送平台</label>
+                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">投送平台</label>
                 <div style="display:flex;gap:8px;padding:4px 0;">
-                    <label style="font-size:13px;display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" name="target_platforms[]" value="app" checked> APP</label>
-                    <label style="font-size:13px;display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" name="target_platforms[]" value="web" checked> Web</label>
+                    <label style="font-size:15px;display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" name="target_platforms[]" value="app" checked> APP</label>
+                    <label style="font-size:15px;display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" name="target_platforms[]" value="web" checked> Web</label>
                 </div>
             </div>
             <div>
-                <label style="font-size:12px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">提醒类型</label>
+                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">提醒类型</label>
                 <div style="display:flex;gap:8px;padding:4px 0;">
-                    <label style="font-size:13px;display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="radio" name="mode" value="banner" checked onchange="toggleFsSec()"> 顶部横幅</label>
-                    <label style="font-size:13px;display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="radio" name="mode" value="fullscreen" onchange="toggleFsSec()"> 超级霸屏</label>
+                    <label style="font-size:15px;display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="radio" name="mode" value="banner" checked onchange="toggleFsSec()"> 顶部横幅</label>
+                    <label style="font-size:15px;display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="radio" name="mode" value="fullscreen" onchange="toggleFsSec()"> 超级霸屏</label>
                 </div>
             </div>
             <div id="fsSecWrap" style="display:none;">
-                <label style="font-size:12px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">霸屏时长(秒)</label>
+                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">霸屏时长(秒)</label>
                 <input type="number" name="fullscreen_seconds" min="1" max="5" value="1" class="input" style="width:80px;">
             </div>
             <div>
-                <label style="font-size:12px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">允许关闭</label>
+                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">允许关闭</label>
                 <div style="padding:4px 0;">
-                    <label style="font-size:13px;display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" name="allow_close" value="1" checked> 是</label>
+                    <label style="font-size:15px;display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" name="allow_close" value="1" checked> 是</label>
                 </div>
             </div>
             <div>
-                <label style="font-size:12px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">开始时间</label>
+                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">开始时间</label>
                 <input type="datetime-local" name="start_time" class="input" style="width:180px" required value="<?php echo $serverNowInput; ?>">
             </div>
             <div>
-                <label style="font-size:12px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">结束时间</label>
+                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">结束时间</label>
                 <input type="datetime-local" name="end_time" class="input" style="width:180px" required value="<?php echo $serverEndInput; ?>">
             </div>
             <button type="submit" class="btn btn-primary" style="white-space:nowrap;">发布公告</button>
         </div>
-        <p style="margin-top:8px;font-size:12px;color:var(--pencil);opacity:0.7;">已预填服务器当前时间（默认发布后立即生效，可自行改为预约时段）。公告仅在「开始~结束」时间段内显示。同一时间段同类公告只允许一条（顶部横幅与超级霸屏可共存）。</p>
+        <p style="margin-top:8px;font-size:14px;color:var(--pencil);opacity:0.7;">已预填服务器当前时间（默认发布后立即生效，可自行改为预约时段）。公告仅在「开始~结束」时间段内显示。同一时间段同类公告只允许一条（顶部横幅与超级霸屏可共存）。</p>
     </form>
     <script>
     var ANN_FS_LIMIT = 60;
@@ -1006,9 +1006,9 @@ $displayBottomMargin = max(0, (int)($displaySettings['display_bottom_margin'] ??
     </script>
 
     <?php if (count($announcements) > 0): ?>
-    <h3 style="font-family:var(--font-heading);font-size:15px;margin:18px 0 10px;color:var(--pencil);">公告列表</h3>
+    <h3 style="font-family:var(--font-heading);font-size:17px;margin:18px 0 10px;color:var(--pencil);">公告列表</h3>
     <div style="overflow-x:auto;border:2px solid var(--old-paper);border-radius:var(--wobbly-sm);">
-        <table style="width:100%;border-collapse:collapse;font-size:12px;">
+        <table style="width:100%;border-collapse:collapse;font-size:14px;">
             <thead>
                 <tr>
                     <th style="padding:6px 8px;border-bottom:2px solid var(--old-paper);text-align:left;background:var(--old-paper);color:var(--pencil);font-weight:700;font-family:var(--font-heading);">内容</th>
@@ -1049,7 +1049,7 @@ $displayBottomMargin = max(0, (int)($displaySettings['display_bottom_margin'] ??
                             <input type="hidden" name="action" value="delete_announcement">
                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
                             <input type="hidden" name="id" value="<?php echo htmlspecialchars($ann['id']); ?>">
-                            <button type="submit" class="btn btn-danger btn-sm" style="font-size:11px;padding:2px 8px;">删除</button>
+                            <button type="submit" class="btn btn-danger btn-sm" style="font-size:13px;padding:2px 8px;">删除</button>
                         </form>
                     </td>
                 </tr>

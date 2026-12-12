@@ -127,6 +127,50 @@ function displayWeekdayCn($dateStr) {
     return $map[(int)date('w', $ts)];
 }
 
+/** 作业学科固定顺序与中文名（与 homework.php 保持一致） */
+function displayHomeworkSubjects() {
+    return [
+        'chinese'   => '语文',
+        'math'      => '数学',
+        'english'   => '英语',
+        'physics'   => '物理',
+        'chemistry' => '化学',
+        'biology'   => '生物',
+        'other'     => '其他',
+    ];
+}
+
+/**
+ * 取某天的作业，按固定学科顺序返回。
+ * 大屏只显示「当天」的作业；没有则返回空数组（前端显示占位）。
+ */
+function displayHomeworkOfDate($classId, $date) {
+    try {
+        $list = Database::getClassData($classId, 'homework');
+        if (!is_array($list)) return [];
+        $subjects = displayHomeworkSubjects();
+        $bySubject = [];
+        foreach ($list as $item) {
+            if (!is_array($item)) continue;
+            if ((string)($item['date'] ?? '') !== $date) continue;
+            $subject = (string)($item['subject'] ?? 'other');
+            if (!isset($subjects[$subject])) $subject = 'other';
+            $content = trim((string)($item['content'] ?? ''));
+            if ($content === '') continue;
+            // 同科理论上一天只有一条；若历史数据有多条，取最后更新的
+            $bySubject[$subject] = $content;
+        }
+        $out = [];
+        foreach ($subjects as $key => $label) {
+            if (!isset($bySubject[$key])) continue;
+            $out[] = ['subject' => $key, 'label' => $label, 'content' => $bySubject[$key]];
+        }
+        return $out;
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
 $classes = Database::getClasses();
 $settings = Database::getSettings();
 $bottomMargin = max(0, (int)($settings['display_bottom_margin'] ?? 48));
@@ -193,6 +237,10 @@ if (reqGet('json') === '1') {
             'class_name' => (string)($classes[$classId]['name'] ?? ''),
             'announcement' => displayBannerAnnouncement($classId),
             'words' => displayRecentTaskWords($classId),
+            'homework' => [
+                'date' => date('Y-m-d'),
+                'items' => displayHomeworkOfDate($classId, date('Y-m-d')),
+            ],
             'bottom_margin' => $bottomMargin,
         ], JSON_UNESCAPED_UNICODE);
     } catch (Throwable $e) {
@@ -223,6 +271,9 @@ if ($classId !== '' && isset($classes[$classId])) {
 $className = $view === 'content' ? (string)($class['name'] ?? '') : '';
 $banner = $view === 'content' ? displayBannerAnnouncement($classId) : null;
 $wordsData = $view === 'content' ? displayRecentTaskWords($classId) : ['task' => null, 'words' => [], 'sentences' => [], 'essays' => []];
+$homeworkData = $view === 'content'
+    ? ['date' => date('Y-m-d'), 'items' => displayHomeworkOfDate($classId, date('Y-m-d'))]
+    : ['date' => date('Y-m-d'), 'items' => []];
 
 // 班级列表（选择页 + 口令弹窗共用）
 $publicClasses = [];
@@ -247,6 +298,7 @@ var DISPLAY_VIEW='<?php echo $view; ?>';
 var DISPLAY_CID='<?php echo $classId !== '' ? htmlspecialchars($classId, ENT_QUOTES, 'UTF-8') : ''; ?>';
 var DISPLAY_CLASSES=<?php echo json_encode($publicClasses, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 var DISPLAY_WORDS=<?php echo json_encode($wordsData, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+var DISPLAY_HOMEWORK=<?php echo json_encode($homeworkData, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 </script>
 
 <div class="display-root" id="displayRoot" data-view="<?php echo $view; ?>" data-gallery-mode="motto"
@@ -289,6 +341,11 @@ var DISPLAY_WORDS=<?php echo json_encode($wordsData, JSON_UNESCAPED_UNICODE | JS
           </div>
         </div>
         <span class="d-classname" id="dClassName"><?php echo htmlspecialchars($className); ?></span>
+        <!-- 右侧顶部切换栏：最近任务 / 作业（原「好好学习 天天向上」区域改为作业显示） -->
+        <div class="d-switch" id="dSwitch" role="tablist" aria-label="显示内容切换">
+          <button type="button" class="d-switch-btn is-active" data-mode="task" role="tab" aria-selected="true" onclick="switchDisplayMode('task')">最近任务</button>
+          <button type="button" class="d-switch-btn" data-mode="homework" role="tab" aria-selected="false" onclick="switchDisplayMode('homework')">作业</button>
+        </div>
         <button class="d-gear" id="dGear" onclick="openSelect()" title="切换班级" aria-label="切换班级">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
         </button>
@@ -341,10 +398,25 @@ var DISPLAY_WORDS=<?php echo json_encode($wordsData, JSON_UNESCAPED_UNICODE | JS
         <?php endif; ?>
       </div>
 
-      <!-- 展示页只保留文字标语，图集轮播已移除（不再加载图集媒体） -->
-      <div class="d-motto" id="dMotto">
-        <div class="d-motto-line1">好好学习</div>
-        <div class="d-motto-line2">天天向上</div>
+      <!-- 作业视图：当天作业按学科横条展示（原来「好好学习 天天向上」的位置）。
+           与「最近任务」互斥显示，由顶部切换栏控制。 -->
+      <div class="d-homework" id="dHomework" style="display:none;">
+        <div class="d-homework-header">
+          <span class="d-words-title">今日作业</span>
+          <span class="d-words-date" id="dHomeworkDate"><?php echo htmlspecialchars(date('Y-m-d')); ?> 周<?php echo htmlspecialchars(displayWeekdayCn(date('Y-m-d'))); ?></span>
+        </div>
+        <div class="d-homework-list" id="dHomeworkList">
+          <?php if (empty($homeworkData['items'])): ?>
+            <div class="d-placeholder">今天还没有布置作业</div>
+          <?php else: ?>
+            <?php foreach ($homeworkData['items'] as $hw): ?>
+              <div class="d-hw-row">
+                <div class="d-hw-subject"><?php echo htmlspecialchars($hw['label']); ?></div>
+                <div class="d-hw-content"><span class="d-hw-scroll"><?php echo htmlspecialchars($hw['content']); ?></span></div>
+              </div>
+            <?php endforeach; ?>
+          <?php endif; ?>
+        </div>
       </div>
     </div>
   </div>
@@ -357,7 +429,7 @@ var DISPLAY_WORDS=<?php echo json_encode($wordsData, JSON_UNESCAPED_UNICODE | JS
     <p style="text-align:center;color:var(--pencil);margin-bottom:12px;opacity:0.7;" id="pwClassName"></p>
     <input type="password" id="pwInput" class="input" placeholder="请输入班级口令" autocomplete="current-password"
            onkeydown="if(event.key==='Enter')submitPassword()" style="margin-bottom:8px;">
-    <div style="color:var(--red);font-size:13px;text-align:center;margin-top:8px;min-height:18px;" id="pwError"></div>
+    <div style="color:var(--red);font-size:15px;text-align:center;margin-top:8px;min-height:18px;" id="pwError"></div>
     <div class="modal-btns">
       <!-- 壁纸大屏无取消按钮：避免退出后落在空白界面；口令输错需重输或刷新页面重新验证 -->
       <button type="button" class="submit" onclick="submitPassword()" style="width:100%;">确认</button>

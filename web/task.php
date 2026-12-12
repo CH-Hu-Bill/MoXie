@@ -189,8 +189,8 @@ require 'inc/header.php';
     <?php if (empty($pendingTasks)): ?>
         <div class="empty-state" style="padding:80px 20px;">
             <div class="icon"><svg width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="#ccc" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></div>
-            <p style="font-size:15px;color:#999;">暂无待办默写任务</p>
-            <p style="font-size:13px;color:#bbb;">去单词库创建任务吧</p>
+            <p style="font-size:17px;color:#999;">暂无待办默写任务</p>
+            <p style="font-size:15px;color:#bbb;">去单词库创建任务吧</p>
             <button class="btn btn-primary" style="display:block;width:200px;margin:18px auto 0;" onclick="showOkOverlayThen('words.php?id=<?php echo $classId; ?>')">前往单词库</button>
         </div>
     <?php else: ?>
@@ -240,7 +240,7 @@ require 'inc/header.php';
 <?php else: ?>
 <!-- ============== TASK EXECUTION VIEW ============== -->
 <div class="content" id="execView">
-    <div class="task-date" style="text-align:center;font-size:18px;color:var(--pencil);margin-bottom:16px;font-weight:bold;">
+    <div class="task-date" style="text-align:center;font-size:20px;color:var(--pencil);margin-bottom:16px;font-weight:bold;">
         <?php echo $selectedTask['date']; ?>
         <?php if (!empty($selectedTask['label'])): ?>
             <span class="tag" style="margin-left:6px;color:var(--blue);"><?php echo htmlspecialchars($selectedTask['label']); ?></span>
@@ -340,8 +340,8 @@ require 'inc/header.php';
     <div class="card" style="padding:14px 18px;box-shadow:var(--shadow-md);">
 <div style="display:flex;align-items:center;gap:14px;flex:1;min-width:0;">
                 <div style="flex:1;min-width:0;">
-                    <div style="font-size:11px;color:#999;margin-bottom:2px;">跟读中 <span id="taskFollowProgress">0/0</span></div>
-                    <div id="taskFollowWord" style="font-size:20px;font-weight:bold;color:var(--blue);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">--</div>
+                    <div style="font-size:13px;color:#999;margin-bottom:2px;">跟读中 <span id="taskFollowProgress">0/0</span></div>
+                    <div id="taskFollowWord" style="font-size:21px;font-weight:bold;color:var(--blue);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">--</div>
                 </div>
                 <div style="display:flex;gap:8px;flex-shrink:0;">
                     <button id="taskFollowPauseBtn" onclick="toggleTaskFollowPause()" class="btn btn-danger btn-sm" style="background:var(--red);">

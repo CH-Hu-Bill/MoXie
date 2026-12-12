@@ -1,0 +1,233 @@
+<?php
+/**
+ * 图集视频压缩（服务端 ffmpeg，2.2 重新启用）
+ *
+ * 背景：4K/H.265 等原视频在部分浏览器无法播放；且班级图集原文件体积大。
+ * 策略（2.2 与需求确认）：
+ *   - 图片由浏览器本地压缩，服务端不再重复处理；
+ *   - 视频上传后按用户选择的强度转成 **H.264 + AAC**（兼容性优先），
+ *     顺带解决 Edge 播不了 H.265 的问题；
+ *   - 100MB 以内同步压缩（本地 PHP 内置服务器 proc_open 可用），
+ *     更大或 FPM 环境标记 pending，交给 bin/compress_gallery.php 队列；
+ *   - 原始文件保留（compressed_image 单独存放），可对比、可回退。
+ *
+ * 字段：compressed_image / compression_status(done|pending|processing|failed)
+ *      compression_quality / compressed_size / compressed_at / compression_error
+ */
+
+require_once __DIR__ . '/db.php';
+
+const GALLERY_COMPRESS_SYNC_MAX_BYTES = 104857600; // 100MB：同步压缩上限
+
+/** 压缩质量 60~95，默认 80 */
+function galleryCompressQuality($value): int
+{
+    $q = (int)$value;
+    return max(60, min(95, $q ?: 80));
+}
+
+/**
+ * 质量档位 → 编码参数。
+ * 注意：统一输出 H.264，不用 H.265——目标是「任何浏览器都能播」，
+ * 而不是「体积最小」；H.265 正是当前播放失败的主因之一。
+ *
+ * @return array{crf:int,edge:int,abr:string}
+ */
+function galleryCompressProfile(int $quality): array
+{
+    if ($quality >= 88) return ['crf' => 20, 'edge' => 2560, 'abr' => '160k'];
+    if ($quality >= 78) return ['crf' => 26, 'edge' => 1920, 'abr' => '128k'];
+    return ['crf' => 32, 'edge' => 1280, 'abr' => '96k'];
+}
+
+/**
+ * 选择可用的 H.264 编码器。
+ * 不同 ffmpeg 构建差异很大：官方包有 libx264，部分精简构建只有 libopenh264。
+ * 这里探测一次并缓存，避免每次压缩都跑 ffmpeg -encoders。
+ *
+ * @return array{name:string,mode:string} name=编码器 mode=crf|abr
+ */
+function galleryFfmpegVideoCodec(): array
+{
+    static $cached = null;
+    if ($cached !== null) return $cached;
+
+    $ffmpeg = Database::ffmpegBinary();
+    if ($ffmpeg === null) {
+        return $cached = ['name' => 'libx264', 'mode' => 'crf'];
+    }
+    [$ok, $out] = galleryRunCommand(escapeshellarg($ffmpeg) . ' -hide_banner -encoders 2>&1', 20);
+    $list = (string)$out;
+    // 优先 libx264（CRF 质量可控、兼容性最好）
+    if (preg_match('/\blibx264\b/', $list)) return $cached = ['name' => 'libx264', 'mode' => 'crf'];
+    if (preg_match('/\blibopenh264\b/', $list)) return $cached = ['name' => 'libopenh264', 'mode' => 'abr'];
+    if (preg_match('/\bh264_v4l2m2m\b/', $list)) return $cached = ['name' => 'h264_v4l2m2m', 'mode' => 'abr'];
+    // 最后兜底：mpeg4（老但几乎处处可用）
+    return $cached = ['name' => 'mpeg4', 'mode' => 'abr'];
+}
+
+/** 按原文件大小与档位粗估压缩后体积（用于上传前的「预估大小」） */
+function galleryCompressEstimate(int $srcBytes, int $quality): int
+{
+    // 经验比例：高/中/低档分别约为原体积 55% / 38% / 25%（H.264 CRF 20/26/32）
+    $ratio = $quality >= 88 ? 0.55 : ($quality >= 78 ? 0.38 : 0.25);
+    return max(1, (int)round($srcBytes * $ratio));
+}
+
+/**
+ * 压缩一个图集视频；返回需要合并进 gallery item 的字段。
+ *
+ * @throws RuntimeException
+ */
+function galleryCompressVideo(string $classId, array $item, int $quality): array
+{
+    $sourceName = (string)($item['image'] ?? '');
+    $source = Database::getUploadedImagePath($classId, $sourceName);
+    if ($source === null) throw new RuntimeException('原视频文件不存在');
+
+    $ffmpeg = Database::ffmpegBinary();
+    if ($ffmpeg === null) throw new RuntimeException('服务器未找到 ffmpeg，无法压缩');
+
+    $dir = Database::getUploadsDirectory($classId);
+    if (!is_dir($dir) && !mkdir($dir, 0750, true) && !is_dir($dir)) {
+        throw new RuntimeException('上传目录不可用');
+    }
+    $outName = bin2hex(random_bytes(16)) . '.mp4';
+    $outPath = $dir . DIRECTORY_SEPARATOR . $outName;
+    $profile = galleryCompressProfile(galleryCompressQuality($quality));
+    $vf = "scale='min({$profile['edge']},iw)':-2";
+    // 编码器按本机可得性自动选择（libx264 优先，缺失时降级 libopenh264/mpeg4）
+    $codec = galleryFfmpegVideoCodec();
+    $videoArgs = $codec['name'];
+    if ($codec['mode'] === 'crf') {
+        $videoArgs .= ' -preset veryfast -crf ' . (int)$profile['crf'];
+    } else {
+        // 无 CRF 支持时用码率近似：按输出分辨率估目标码率
+        $kbps = $profile['edge'] >= 2560 ? 4500 : ($profile['edge'] >= 1920 ? 2500 : 1200);
+        $videoArgs .= ' -b:v ' . $kbps . 'k';
+    }
+    $cmd = escapeshellarg($ffmpeg)
+        . ' -y -i ' . escapeshellarg($source)
+        . ' -c:v ' . $videoArgs
+        . ' -vf ' . escapeshellarg($vf)
+        . ' -c:a aac -b:a ' . $profile['abr']
+        . ' -movflags +faststart '
+        . escapeshellarg($outPath);
+
+    [$ok, $log] = galleryRunCommand($cmd, 300);
+    if (!$ok || !is_file($outPath) || filesize($outPath) <= 0) {
+        @unlink($outPath);
+        // 只取最后几行有效信息：ffmpeg 前半段是输入流信息，对用户没有意义
+        $lines = array_values(array_filter(array_map('trim', preg_split('/\R/', (string)$log))));
+        $tail = implode(' / ', array_slice($lines, -3));
+        throw new RuntimeException('视频压缩失败' . ($tail !== '' ? '：' . mb_substr($tail, 0, 300) : ''));
+    }
+    @chmod($outPath, 0640);
+    // 无收益（压完反而更大）：丢弃压缩件，继续用原视频，避免白占空间
+    $srcSize = (int)@filesize($source);
+    if ($srcSize > 0 && filesize($outPath) >= $srcSize * 0.98) {
+        @unlink($outPath);
+        return [
+            'compressed_image' => '',
+            'compression_status' => 'done',
+            'compression_quality' => galleryCompressQuality($quality),
+            'compressed_size' => 0,
+            'compressed_at' => date('Y-m-d H:i:s'),
+            'compression_error' => '',
+        ];
+    }
+    return [
+        'compressed_image' => $outName,
+        'compression_status' => 'done',
+        'compression_quality' => galleryCompressQuality($quality),
+        'compressed_size' => (int)filesize($outPath),
+        'compressed_at' => date('Y-m-d H:i:s'),
+        'compression_error' => '',
+    ];
+}
+
+/**
+ * 运行外部命令并等待完成（带超时，输出重定向到临时日志）。
+ *
+ * @return array{0:bool,1:string} [是否成功, 输出]
+ */
+function galleryRunCommand(string $cmd, int $timeoutSec = 300): array
+{
+    if (!function_exists('proc_open')) return [false, 'proc_open 被禁用'];
+    $log = tempnam(sys_get_temp_dir(), 'lwffmpeg');
+    if ($log === false) return [false, '临时文件不可用'];
+    $descriptors = [1 => ['file', $log, 'w'], 2 => ['file', $log, 'a']];
+    $proc = @proc_open($cmd, $descriptors, $pipes);
+    if (!is_resource($proc)) {
+        @unlink($log);
+        return [false, '无法启动 ffmpeg'];
+    }
+    $start = time();
+    $exit = -1;
+    while (true) {
+        $status = proc_get_status($proc);
+        if (!$status['running']) {
+            $exit = (int)($status['exitcode'] ?? -1);
+            break;
+        }
+        if ((time() - $start) > $timeoutSec) {
+            @proc_terminate($proc, 9);
+            $exit = -1;
+            break;
+        }
+        usleep(200000);
+    }
+    $close = @proc_close($proc);
+    if ($exit < 0) $exit = (int)$close;
+    $output = (string)@file_get_contents($log);
+    @unlink($log);
+    return [$exit === 0, $output];
+}
+
+/**
+ * 在后台启动 CLI worker。
+ * FPM 通常禁用 proc_open，此时返回 false，前端保留 pending 状态并由计划任务兜底。
+ */
+function galleryCompressKick(string $classId): bool
+{
+    if (!function_exists('proc_open')) return false;
+    $script = realpath(__DIR__ . '/../bin/compress_gallery.php');
+    if ($script === false) return false;
+    $php = getenv('LISTENWRITE_PHP_CLI');
+    if ($php === false || $php === '') {
+        $candidate = PHP_BINDIR . DIRECTORY_SEPARATOR . (DIRECTORY_SEPARATOR === '\\' ? 'php.exe' : 'php');
+        $php = is_file($candidate) ? $candidate : PHP_BINARY;
+    }
+    if ($php === '' || !is_file($php)) return false;
+    $classArg = '--class=' . escapeshellarg($classId);
+    if (DIRECTORY_SEPARATOR === '\\') {
+        $cmd = 'start /B "" ' . escapeshellarg($php) . ' ' . escapeshellarg($script) . ' ' . $classArg
+            . ' > NUL 2>&1';
+    } else {
+        $cmd = 'nohup ' . escapeshellarg($php) . ' ' . escapeshellarg($script) . ' ' . $classArg
+            . ' > /dev/null 2>&1 &';
+    }
+    $proc = @proc_open($cmd, [], $pipes);
+    if (!is_resource($proc)) return false;
+    @proc_close($proc);
+    return true;
+}
+
+/**
+ * 上传后处理：标记排队并尽力唤醒 worker。
+ *
+ * 一律不阻塞上传请求——4K 视频转码动辄数十秒，同步做会让上传接口超时、
+ * 用户以为失败而重复上传。这里只落库 compression_status=pending，
+ * 真正转码交给 bin/compress_gallery.php（后台进程或 cron）。
+ *
+ * @return array 要合并进 gallery item 的字段
+ */
+function galleryCompressAfterUpload(string $classId, string $fileName, int $size, int $quality): array
+{
+    $quality = galleryCompressQuality($quality);
+    galleryCompressKick($classId);
+    return [
+        'compression_status' => 'pending',
+        'compression_quality' => $quality,
+    ];
+}
