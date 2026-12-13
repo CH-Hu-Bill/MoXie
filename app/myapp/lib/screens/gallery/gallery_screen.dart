@@ -602,17 +602,26 @@ class _GalleryScreenState extends State<GalleryScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       // 逐视口向下推进，直到目标卡片真正挂载再 ensureVisible（不依赖任何行高假设）。
-      final ok = await _scrollToCard(id, alignment: 0.28);
+      // 硬超时：_scrollToCard 内部可能卡在分页加载上，不能让用户干等
+      final ok = await Future.any<bool>([
+        _scrollToCard(id, alignment: 0.28),
+        Future<bool>.delayed(const Duration(milliseconds: 3800), () => false),
+      ]);
       if (!mounted) return;
       if (!ok) {
-        // 2.2.x：定位失败 → 直接打开该图片/视频详情（你提的兜底方案），
-        // 避免「搜到了却什么都没发生」。
-        final item = _items.where((e) => e.id == id).firstOrNull;
+        // 2.3.x：定位失败 → 直接打开该图片/视频详情。
+        // 依次尝试：已加载列表 → 搜索页传来的完整对象（focusItem）。
+        // 这样即使图集有几千条、目标还没分页加载到，也能立刻看到内容。
+        final item = _items.where((e) => e.id == id).firstOrNull ?? widget.focusItem;
+        setState(() => _highlightId = null);
         if (item != null) {
-          setState(() => _highlightId = null);
           _viewImage(item);
-          return;
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('未能定位到这条图集，可能已被删除')),
+          );
         }
+        return;
       }
       Future.delayed(const Duration(seconds: 3), () {
         if (mounted && _highlightId == id) setState(() => _highlightId = null);
@@ -635,7 +644,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
   Future<bool> _scrollToCard(
     String id, {
     double alignment = 0.3,
-    Duration timeout = const Duration(seconds: 8),
+    Duration timeout = const Duration(seconds: 4),
   }) async {
     final deadline = DateTime.now().add(timeout);
     const maxSteps = 120;
@@ -2101,6 +2110,10 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
   }
 
   Widget _fileCard(_GalleryPendingFile p, int index) {
+    // 2.3.x：超过建议大小的文件只渲染一张「整合卡」——文件名 + 原图/预览图 + 压缩选项。
+    // 原先是在小卡下面再叠一张压缩卡（信息重复），且压缩卡被塞在右侧窄列（约 180px），
+    // 内部「左选项 92px + 右内容」只能分到几十像素 → 文字被压成竖排、滑条只剩一个点。
+    if (p.overRecommend) return _compressCard(p, index);
     final type = p.liveVideo != null
         ? '实况照片'
         : (p.isVideo ? '视频' : (p.isGif ? 'GIF' : '图片'));
@@ -2140,7 +2153,6 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
                       ),
                     ),
                   ),
-                if (p.overRecommend) _compressPanel(p, index),
               ],
             ),
           ),
@@ -2159,9 +2171,8 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
   ///   文件名 → 原图 | 预览图（都可点击放大对比）→ 压缩选项区
   ///   选项区左右分割：左「压缩 / 不压缩」；右：不压缩=占位提醒，压缩=强度 + 大小 + 生成预览
   /// 视频压缩较慢、不支持预览 → 预览位做占位说明。
-  Widget _compressPanel(_GalleryPendingFile p, int index) {
+  Widget _compressCard(_GalleryPendingFile p, int index) {
     return Container(
-      margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: AppColors.oldPaper.withValues(alpha: 0.45),
@@ -2171,13 +2182,27 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 文件名
-          Text(
-            '${p.name}  ·  ${_mb(p.originalSize)}MB',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTheme.bodyStyle
-                .copyWith(fontSize: 13, color: AppColors.foreground),
+          // 文件名 + 大小 + 移除（整合卡自带，不再另起一张小卡）
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${p.name}  ·  ${_mb(p.originalSize)}MB',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.bodyStyle
+                      .copyWith(fontSize: 13, color: AppColors.foreground),
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+                tooltip: '移除',
+                onPressed: _uploading ? null : () => _remove(index),
+                icon: const Icon(Icons.close, size: 18),
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           // 原图 | 预览图

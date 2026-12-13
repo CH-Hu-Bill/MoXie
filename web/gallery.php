@@ -646,8 +646,8 @@ body.lb-open #galSortBtn { display: none !important; }
         <img id="lbImg" src="" alt="" style="display:none;max-width:100%;max-height:100%;border:3px solid var(--pencil);border-radius:var(--wobbly);box-shadow:var(--shadow-lg);object-fit:contain;">
         <video id="lbVideo" style="display:none;max-width:100%;max-height:100%;border:3px solid var(--pencil);border-radius:var(--wobbly);box-shadow:var(--shadow-lg);background:#000;" controls playsinline preload="auto"></video>
         <!-- 2.2.x：原图/预览放大对比层 -->
-        <div id="cmpCompareModal" onclick="if(event.target===this)closeCompare()">
-            <button type="button" class="cmp-compare-close" onclick="closeCompare()" aria-label="关闭">×</button>
+        <div id="cmpCompareModal" onclick="if(event.target===this)closeCmpPreview()">
+            <button type="button" class="cmp-compare-close" onclick="closeCmpPreview()" aria-label="关闭">×</button>
             <div class="cmp-compare-box">
                 <div class="cmp-compare-col">
                     <img id="cmpCompareOrig" alt="原图">
@@ -1418,7 +1418,9 @@ function ensureCompressState(p) {
 /** 异步算一次预估并只更新该卡片文字（不重绘，避免打断滑块拖动） */
 async function updateEstimate(i) {
     var p = pendingFiles[i];
-    if (!p || isVideoFile(p.file) || !p.compressOn || p.compressedFile) return;
+    // 2.3.x：压缩进行中不做预估——同一张大图被并发解码两次会让内存翻倍，
+    // 手机/低配电脑上就会「浏览器无法解码这张图片」。
+    if (!p || isVideoFile(p.file) || !p.compressOn || p.compressedFile || p.compressing) return;
     var q = p.compressQuality;
     if (p.estimateFor === q) return;
     p.estimateFor = q;
@@ -1446,7 +1448,7 @@ function compressCardHtml(p, i) {
 
     var origSlot = isMp4
         ? '<div class="cmp-thumb cmp-thumb-empty"><span class="cmp-ph">🎬 视频原片<br>' + fmtMB(f.size) + '</span></div>'
-        : '<div class="cmp-thumb" onclick="openCompare(' + i + ')" title="点击放大查看原图">'
+        : '<div class="cmp-thumb" onclick="openCmpPreview(' + i + ')" title="点击放大查看原图">'
             + '<img src="' + p.url + '" alt="原图">'
             + '<span class="cmp-tag">原图</span>'
             + '<span class="cmp-zoom">🔍</span></div>';
@@ -1455,7 +1457,7 @@ function compressCardHtml(p, i) {
     if (isMp4) {
         prevSlot = '<div class="cmp-thumb cmp-thumb-empty"><span class="cmp-ph">视频压缩较慢<br>不支持预览<br>上传后自动转码</span></div>';
     } else if (p.compressedUrl) {
-        prevSlot = '<div class="cmp-thumb" onclick="openCompare(' + i + ')" title="点击放大对比">'
+        prevSlot = '<div class="cmp-thumb" onclick="openCmpPreview(' + i + ')" title="点击放大对比">'
             + '<img src="' + p.compressedUrl + '" alt="压缩预览">'
             + '<span class="cmp-tag cmp-tag-prev">预览</span>'
             + '<span class="cmp-zoom">🔍</span></div>';
@@ -1504,8 +1506,10 @@ function compressCardHtml(p, i) {
         + '</div>';
 }
 
-/** 点击原图/预览图：放大对比（并排显示，方便看清差异） */
-function openCompare(i) {
+/** 点击原图/预览图：放大对比（并排显示，方便看清差异）。
+ *  注意：函数名不能叫 openCompare —— 图集卡片已有一个 openCompare(id)（对比原片/压缩件），
+ *  同名会互相覆盖，导致两个功能都失效（点了没反应）。 */
+function openCmpPreview(i) {
     var p = pendingFiles[i];
     if (!p || isVideoFile(p.file)) return;
     var modal = document.getElementById('cmpCompareModal');
@@ -1523,7 +1527,7 @@ function openCompare(i) {
     document.getElementById('cmpCompareOrigLabel').textContent = '原图 ' + fmtMB(p.file.size);
     modal.style.display = 'flex';
 }
-function closeCompare() {
+function closeCmpPreview() {
     var modal = document.getElementById('cmpCompareModal');
     if (modal) modal.style.display = 'none';
 }
@@ -1575,7 +1579,13 @@ async function previewCompress(i) {
             p.compressError = '已是最优，压缩后反而更大，将上传原图';
         }
     } catch (e) {
-        if (seq === _compressSeq) p.compressError = e.message || '压缩失败';
+        if (seq === _compressSeq) {
+            // 2.3.x：解码失败不阻断上传。常见于 HEIC 伪装成 .jpg（iPhone 传图）、
+            // 超大图内存不足。自动切「不压缩」，由服务端做安全重编码。
+            var msg = (e && e.message) ? e.message : '压缩失败';
+            p.compressError = msg + '，已自动改为上传原文件（服务端会做安全校验）';
+            p.compressOn = false;
+        }
     } finally {
         if (seq === _compressSeq) { p.compressing = false; renderPending(); }
     }
@@ -1625,8 +1635,11 @@ function renderPending() {
             ? '<div style="grid-column:1/-1;">' + compressCardHtml(p, i) + '</div>'
             : tile;
     }).join('');
-    // 图片卡片：异步补齐更准的预估
-    pendingFiles.forEach(function (pp, ii) { if (overRecommend(pp)) updateEstimate(ii); });
+    // 图片卡片：延后补齐更准的预估（用户往往马上点「生成预览」，
+    // 立即解码会和压缩抢内存；压完就不再需要预估）
+    setTimeout(function () {
+        pendingFiles.forEach(function (pp, ii) { if (overRecommend(pp)) updateEstimate(ii); });
+    }, 400);
 }
 
 function uploadOneFile(file, desc, multi, compress, quality) {
