@@ -51,8 +51,13 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_entry') {
 <script src="lib/quill/quill.min.js"></script>
 <style>
 /* ======== 班级史记布局 (Hand-Drawn) ======== */
-.app { flex:1; width:100%; max-width:1200px; margin:20px auto; display:flex; gap:24px; align-items:flex-start; padding:0 20px 24px; }
-.timeline { width:360px; flex-shrink:0; position:sticky; top:68px; max-height:calc(100vh - 88px); overflow-y:auto; }
+/* 2.2.x：左侧日历/时间线与右侧内容各自独立滚动（原来 timeline 用 sticky，滚的是整个文档） */
+.app {
+  flex:none; width:100%; max-width:1200px; margin:0 auto; display:flex; gap:24px;
+  align-items:stretch; padding:16px 20px 20px; box-sizing:border-box;
+  height:calc(100vh - 52px); max-height:calc(100vh - 52px); overflow:hidden;
+}
+.timeline { width:360px; flex-shrink:0; position:static; height:100%; max-height:100%; overflow-y:auto; padding-right:4px; }
 .timeline::-webkit-scrollbar { width:4px; }
 .timeline::-webkit-scrollbar-thumb { background:var(--old-paper); border-radius:4px; }
 .timeline-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; }
@@ -91,7 +96,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_entry') {
 .user-card .sub{font-size:14px;color:#888;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .user-card .meta{font-size:14px;margin-top:4px;display:flex;gap:6px;align-items:center;color:#888}
 .user-list-empty{font-size:14px;color:#888;padding:8px 0}
-.editor-panel{flex:1;min-height:calc(100vh - 108px);display:flex;flex-direction:column}
+.editor-panel{flex:1;min-width:0;min-height:0;height:100%;overflow-y:auto;display:flex;flex-direction:column;padding-right:4px}
 .meta-bar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--old-paper);margin-bottom:14px}
 .meta-item{display:flex;align-items:center;gap:6px;font-size:16px;color:var(--pencil)}
 .meta-item .icon{font-size:18px}

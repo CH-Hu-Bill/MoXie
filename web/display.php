@@ -368,7 +368,11 @@ var DISPLAY_HOMEWORK=<?php echo json_encode($homeworkData, JSON_UNESCAPED_UNICOD
           <div class="d-word-grid">
             <?php foreach ($wordsData['words'] as $w): ?>
               <div class="d-word">
-                <div class="d-word-main"><span class="d-word-scroll"><?php echo htmlspecialchars($w['word']); ?></span><?php if ($w['pos'] !== ''): ?><span class="d-word-pos"><?php echo htmlspecialchars($w['pos']); ?></span><?php endif; ?></div>
+                <?php /* 2.2.x：词性独立成行，与 display.js 的 renderWords 保持一致。
+                         之前 PHP 首屏把词性塞进 main 内，textContent 变成「单词+词性」，
+                         字号测量与跑马灯检测都被词性污染（表现为单词偏小）。 */ ?>
+                <?php if ($w['pos'] !== ''): ?><div class="d-word-pos-row"><span class="d-word-pos"><?php echo htmlspecialchars($w['pos']); ?></span></div><?php endif; ?>
+                <div class="d-word-main"><span class="d-word-scroll"><?php echo htmlspecialchars($w['word']); ?></span></div>
                 <?php if ($w['meaning'] !== ''): ?><div class="d-word-mean"><span class="d-word-scroll"><?php echo htmlspecialchars($w['meaning']); ?></span></div><?php endif; ?>
               </div>
             <?php endforeach; ?>

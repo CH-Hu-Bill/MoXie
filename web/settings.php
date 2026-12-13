@@ -264,6 +264,26 @@ $classMusicUrl = music_get_class_url($classId);
         .st-nav.is-active::before { content: '▸ '; color: var(--red); }
         .st-side-tip { font-size: 12px; color: #a8a19a; line-height: 1.5; padding: 2px 6px; }
         .st-main { min-width: 0; }
+
+        /* 2.2.x：左菜单与右内容各自独立滚动（原来 sidebar 用 sticky，滚的是整个文档） */
+        .content.is-split {
+            overflow: hidden; flex: none;
+            height: calc(100vh - 52px); max-height: calc(100vh - 52px); min-height: 0;
+            padding: 0;
+        }
+        .content.is-split .st-layout { height: 100%; align-items: stretch; }
+        .content.is-split .st-sidebar {
+            position: static; overflow-y: auto; max-height: 100%;
+            border-radius: 0; border-width: 0 2.5px 0 0; box-shadow: none;
+        }
+        .content.is-split .st-main { overflow-y: auto; max-height: 100%; padding: 16px 18px 28px; }
+        @media (max-width: 880px) {
+            /* 窄屏：菜单在上、内容在下，各自滚动会很难用 → 整页滚动 */
+            .content.is-split { overflow-y: auto; height: auto; max-height: none; flex: 1; padding: 16px 12px; }
+            .content.is-split .st-layout { height: auto; }
+            .content.is-split .st-sidebar, .content.is-split .st-main { overflow: visible; max-height: none; padding: 0; }
+            .content.is-split .st-sidebar { border-width: 2.5px; border-radius: var(--wobbly); box-shadow: var(--shadow-sm); }
+        }
         /* 分组切换：非当前分组隐藏（保留 DOM，保存逻辑不受影响） */
         .st-card.is-hidden { display: none; }
 
@@ -291,7 +311,7 @@ $classMusicUrl = music_get_class_url($classId);
             .st-side-cap, .st-side-tip { display: none; }
         }
     </style>
-    <div class="content">
+    <div class="content is-split">
       <div class="st-layout">
         <aside class="st-sidebar" id="stSidebar" aria-label="设置分区">
           <div class="st-side-cap">设置</div>

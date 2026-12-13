@@ -141,9 +141,21 @@ function initMarquee() {
 // 会导致动画停在起始位置（"跑马灯卡住不动"）。改用 Web Animations API 直接驱动 transform。
 function marqueeSpanOf(el) {
     if (!el) return null;
-    var span = el.querySelector(':scope > span');
+    var span = null;
+    try { span = el.querySelector(':scope > span'); } catch (e) { span = null; }
     if (!span && el.firstElementChild && el.firstElementChild.tagName === 'SPAN') span = el.firstElementChild;
-    return span || null;
+    if (span) return span;
+    // 2.2.x：容器里没有内层 span 时自动包一层。
+    // 此前直接返回 null，导致调用方「静默不滚动」——大屏作业行、单词库句子/作文
+    // 都踩过这个坑（表现：内容溢出却不滚动）。
+    if (el.children.length > 0) return null; // 容器里有其它元素时不强包，避免破坏结构
+    var text = el.textContent;
+    if (!text) return null;
+    el.textContent = '';
+    span = document.createElement('span');
+    span.textContent = text;
+    el.appendChild(span);
+    return span;
 }
 function resetScrollMarquee(el) {
     if (!el) return;

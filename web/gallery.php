@@ -1127,6 +1127,10 @@ function clearPending() {
     renderPending();
 }
 function addFiles(list) {
+    if (uploadingNow) {
+        showToast('正在上传，请等本次上传完成后再添加', 'warn');
+        return;
+    }
     var added = 0;
     Array.prototype.forEach.call(list || [], function (f) {
         if (!f) return;
@@ -1144,8 +1148,6 @@ function addFiles(list) {
     if (!added) return;
     document.getElementById('uploadModal').style.display = 'flex';
     renderPending();
-    updateCompressControls();
-    compressAll();
 }
 function onFilesPicked() {
     var input = document.getElementById('galleryImage');
@@ -1497,7 +1499,21 @@ function uploadOneFile(file, desc, multi, compress, quality) {
     });
 }
 
+// 2.2.x：上传期间禁止继续添加文件（原来只 disable 按钮，文件选择框仍可加且不会被上传）
+var uploadingNow = false;
 async function uploadGallery() {
+    if (uploadingNow) return;
+    uploadingNow = true;
+    var input = document.getElementById('galleryImage');
+    if (input) input.disabled = true;
+    try {
+        await uploadGalleryInner();
+    } finally {
+        uploadingNow = false;
+        if (input) input.disabled = false;
+    }
+}
+async function uploadGalleryInner() {
     var hint = document.getElementById('uploadHint');
     var btn = document.getElementById('uploadBtn');
     if (hint) hint.textContent = '';

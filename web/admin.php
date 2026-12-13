@@ -416,6 +416,27 @@ $versionHistory = array_reverse($versionData['history'] ?? []);
 <style>
 /* ── S4 后台左侧导航 ── */
 .admin-shell { display: flex; gap: 18px; align-items: flex-start; }
+/* 2.2.x：左导航与右内容各自独立滚动（后台无顶部栏，高度按 100vh） */
+.content.is-split {
+    /* flex 列：顶部的警告/消息卡片占自然高度，admin-shell 填满剩余空间并各自滚动 */
+    display: flex; flex-direction: column;
+    overflow: hidden; flex: none;
+    height: 100vh; max-height: 100vh; min-height: 0; padding: 0;
+}
+.content.is-split > * { flex: 0 0 auto; }
+.content.is-split .admin-shell {
+    flex: 1 1 auto; min-height: 0; height: auto;
+    align-items: stretch; gap: 0; box-sizing: border-box;
+}
+.content.is-split .admin-side {
+    position: static; top: auto; height: auto; max-height: none; align-self: stretch;
+    box-sizing: border-box; overflow-y: auto;
+    border-radius: 0; border-width: 0 2.5px 0 0; box-shadow: none;
+}
+.content.is-split .admin-main {
+    flex: 1 1 auto; min-width: 0; min-height: 0; height: auto;
+    overflow-y: auto; box-sizing: border-box; padding: 18px 20px 32px;
+}
 .admin-side {
     position: sticky; top: 16px; flex: 0 0 210px; width: 210px;
     max-height: calc(100vh - 32px); overflow-y: auto;
@@ -463,7 +484,7 @@ $versionHistory = array_reverse($versionData['history'] ?? []);
 </style>
 </head>
 <body>
-<div class="content">
+<div class="content is-split">
 
 <?php if (!$isAuthed): ?>
 <div class="card" style="text-align:center;padding:32px 28px;max-width:400px;margin:40px auto;">

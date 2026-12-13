@@ -39,20 +39,52 @@
   }
 
   // ---------- 视图切换 ----------
+  // ---------- 顶部栏导航：当前视图高亮 + 状态（主内容区不再重复这些信息） ----------
+  function updateNav(view) {
+    var btns = document.querySelectorAll('#hwNav .hw-nav-btn');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('is-active', btns[i].getAttribute('data-view') === view);
+    }
+    var st = $('hwNavStatus');
+    if (!st) return;
+    if (view === 'today') {
+      var n = itemsOf(currentDate).length;
+      st.textContent = currentDate + ' · ' + (n ? '已添加 ' + n + ' 科' : '暂无作业');
+    } else if (view === 'history') {
+      var ds = calSelected || '';
+      if (ds) {
+        var c = itemsOf(ds).length;
+        st.textContent = ds + ' 周' + weekdayCn(ds) + ' · ' + (c ? c + ' 科' : '无作业');
+      } else {
+        st.textContent = '选择日期查看';
+      }
+    } else {
+      var days = 0;
+      for (var k in dateCounts) { if (dateCounts[k] > 0) days++; }
+      st.textContent = days ? '共 ' + days + ' 天有作业' : '还没有布置过作业';
+    }
+  }
+
+  function setSplitMode(on) {
+    var el = document.querySelector('.hw-content');
+    if (el) el.classList.toggle('is-split', !!on);
+  }
+
   function showHomeView(view) {
     $('hwHome').style.display = 'none';
     $('hwToday').style.display = view === 'today' ? '' : 'none';
     $('hwHistory').style.display = view === 'history' ? '' : 'none';
     $('hwFab').style.display = view === 'today' ? 'flex' : 'none';
+    setSplitMode(view === 'history');
     if (view === 'today') {
       currentDate = today;
       renderBoard(today);
-      $('hwTodayDate').textContent = today + ' 周' + weekdayCn(today);
     } else {
       renderCalendar();
       if (calSelected) renderHistoryBody(calSelected);
       else $('hwHistoryBody').innerHTML = emptyHistoryHtml();
     }
+    updateNav(view);
     // 记住当前视图，刷新后仍停留原处（不改变浏览器历史，避免返回键混乱）
     try {
       var u = new URL(location.href);
@@ -66,6 +98,8 @@
     $('hwToday').style.display = 'none';
     $('hwHistory').style.display = 'none';
     $('hwFab').style.display = 'none';
+    setSplitMode(false);
+    updateNav('home');
     try {
       var u = new URL(location.href);
       u.searchParams.delete('view');
@@ -158,6 +192,7 @@
     calSelected = ds;
     renderCalendar();
     renderHistoryBody(ds);
+    updateNav('history');
     try {
       var u = new URL(location.href);
       u.searchParams.set('view', 'history');
@@ -284,6 +319,7 @@
         closeEditor();
         if ($('hwToday').style.display !== 'none') renderBoard(currentDate);
         if ($('hwHistory').style.display !== 'none') { renderCalendar(); renderHistoryBody(calSelected || currentDate); }
+        updateNav($('hwToday').style.display !== 'none' ? 'today' : 'history');
         toast('已保存', 'success');
       })
       .catch(function (e) { toast(e.message || '保存失败', 'error'); })
@@ -312,6 +348,7 @@
           }
           dateCounts[currentDate] = Object.keys(map).length;
           renderBoard(currentDate);
+          updateNav($('hwToday').style.display !== 'none' ? 'today' : 'history');
           toast('已删除', 'success');
         })
         .catch(function (e) { toast(e.message || '删除失败', 'error'); });

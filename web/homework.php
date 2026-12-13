@@ -224,6 +224,13 @@ var HW_INIT_DATE = '<?php echo preg_match('/\A\d{4}-\d{2}-\d{2}\z/', reqGet('dat
 $backUrl = 'main.php?id=' . $classId;
 $className = $class['name'];
 $pageTitle = '作业';
+// 2.2.x：视图导航与状态放到顶部栏，主内容区只放内容（省空间、沉浸感更好）
+$rightContent = '<div class="hw-nav" id="hwNav">'
+    . '<button type="button" class="hw-nav-btn is-active" data-view="home" onclick="showHome()">首页</button>'
+    . '<button type="button" class="hw-nav-btn" data-view="today" onclick="showHomeView(\'today\')">And now</button>'
+    . '<button type="button" class="hw-nav-btn" data-view="history" onclick="showHomeView(\'history\')">历史</button>'
+    . '<span class="hw-nav-status" id="hwNavStatus"></span>'
+    . '</div>';
 require 'inc/header.php';
 ?>
 
@@ -249,24 +256,11 @@ require 'inc/header.php';
 
   <!-- ===== 当天作业 ===== -->
   <div class="hw-view" id="hwToday" style="display:none;">
-    <div class="hw-view-head">
-      <button type="button" class="btn btn-secondary btn-sm hw-back" onclick="showHome()">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><polyline points="15 18 9 12 15 6"/></svg> 返回
-      </button>
-      <div class="hw-view-title">And now</div>
-      <div class="hw-view-date" id="hwTodayDate"><?php echo $today; ?></div>
-    </div>
     <div class="hw-board" id="hwBoard"></div>
   </div>
 
   <!-- ===== 历史 ===== -->
   <div class="hw-view hw-view-history" id="hwHistory" style="display:none;">
-    <div class="hw-view-head">
-      <button type="button" class="btn btn-secondary btn-sm hw-back" onclick="showHome()">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><polyline points="15 18 9 12 15 6"/></svg> 返回
-      </button>
-      <div class="hw-view-title">历史</div>
-    </div>
     <div class="hw-history-split">
       <div class="hw-cal-wrap">
         <div class="hw-cal-head">
@@ -354,6 +348,8 @@ require 'inc/header.php';
   </div>
 </div>
 
+<!-- 顶部返回键依赖 common.js 的 showOkOverlayThen；此前漏引导致按钮失效 -->
+<script src="common.js?v=15"></script>
 <script src="lib/homework_pad.js?v=1"></script>
 <script src="homework.js?v=1"></script>
 </body>

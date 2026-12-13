@@ -706,40 +706,79 @@ function fitWords() {
     var rows = Math.ceil(n / cols);
     var cardW = (availW - (cols - 1) * GAP) / cols;
     var cardH = (availH - (rows - 1) * GAP) / rows;
-    // 单词长度（横向约束）—— 用 75 分位数，避免个别超长词把整屏压小
-    // （词性已独立成行，main 内只有单词文本，直接取长度即可）
-    var lens = [];
+    // 代表性单词：取 .d-word-scroll 的纯单词文本（不含词性/释义），按长度 60 分位取。
+    // 2.2.x：原先用 85 分位，词少时等于「最长词」，一个 20+ 字母的词就把整屏字号压到
+    // 三十多像素（后排反馈「太小、没占满」）。60 分位让主体单词占满卡片，
+    // 少数超长词由下方逻辑缩小 + 跑马灯滚动展示。
+    var texts = [];
+    var sampleEl = null;
     cards.forEach(function(c) {
-        var t = c.querySelector('.d-word-main');
-        if (t) lens.push(t.textContent.trim().length || 1);
+        var sp = c.querySelector('.d-word-main .d-word-scroll') || c.querySelector('.d-word-main');
+        if (!sp) return;
+        if (!sampleEl) sampleEl = sp;
+        texts.push(((sp.textContent || '').trim()) || 'M');
     });
-    lens.sort(function(a, b) { return a - b; });
-    var maxLen = lens.length ? lens[Math.min(lens.length - 1, Math.floor(lens.length * 0.75))] : 1;
-    // 字号：受卡片宽度、卡片高度、代表性单词长度三者共同约束
-    // 2.2：后排反馈「根本看不清」，整体放大（系数 0.34/0.42 → 0.38/0.46，
-    //      上限 64 → 88、下限 16 → 22）。超长词仍由跑马灯滚动展示，不会硬挤。
-    var fsByW = cardW * 0.38;
-    var fsByH = cardH * 0.46; // 留出顶部词性 row 与底部释义行的高度
-    var fsByLen = (cardW - 14) / (maxLen * 0.62);
-    var fs = Math.floor(Math.min(fsByW, fsByH, fsByLen));
-    fs = Math.max(22, Math.min(fs, 88));
+    texts.sort(function(a, b) { return a.length - b.length; });
+    var repText = texts.length ? texts[Math.min(texts.length - 1, Math.floor(texts.length * 0.6))] : 'M';
+
+    // 2.2.x：用真实字体实测宽度，二分求「刚好占满卡片内容宽度」的最大字号。
+    // 之前用 (cardW-14)/(len*0.62) 估算，手写体实际更窄 → 字号被严重低估，
+    // 单词只占卡片一小半（后排反馈「太小、没占满」）。
+    var probe = document.createElement('span');
+    probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;left:-9999px;top:0;';
+    if (sampleEl) {
+        var scs = getComputedStyle(sampleEl);
+        probe.style.fontFamily = scs.fontFamily;
+        probe.style.fontWeight = scs.fontWeight;
+        probe.style.letterSpacing = scs.letterSpacing;
+    }
+    document.body.appendChild(probe);
+    function widthAt(px) {
+        probe.style.fontSize = px + 'px';
+        probe.textContent = repText;
+        return probe.getBoundingClientRect().width;
+    }
+    // cardW 是卡片总宽，.d-word 左右各有 12px padding → 内容区 = cardW - 24。
+    // 再留 6px 呼吸空间，避免「量着刚好、渲染溢出」被跑马灯接管。
+    var availW = Math.max(40, cardW - 30);
+    var hi = Math.min(cardH * 0.62, 150);
+    var lo = 14;
+    for (var it = 0; it < 14; it++) {
+        var mid = (lo + hi) / 2;
+        if (widthAt(mid) <= availW) lo = mid; else hi = mid;
+    }
+    // probe 先不删：下面逐卡适配还要用
+
+    var fsByH = cardH * 0.5; // 留出顶部词性行与底部释义行的高度
+    var fs = Math.floor(Math.min(lo, fsByH));
+    fs = Math.max(22, Math.min(fs, 150));
+    var maxLen = repText.length; // 兼容下方「超长词缩小」逻辑
     grid.style.setProperty('--d-cols', cols);
     grid.style.setProperty('--word-fs', fs + 'px');
     grid.style.setProperty('--word-pos-fs', Math.max(15, Math.round(fs * 0.45)) + 'px');
     grid.style.setProperty('--word-mean-fs', Math.max(17, Math.round(fs * 0.52)) + 'px');
-    // 个别超长单词：略微缩小到基准字号的 85%（保留轻微溢出 → 由滚动跑马灯展示完整内容）
+    // 逐卡独立适配：每张卡按自己的单词求「刚好占满卡片宽度」的字号，
+    // 限制在统一字号的 [0.55x, 1.3x] 内（兼顾统一感与占满率）。
+    // 2.2.x 之前是「统一字号 + 超长词滚动」，短词卡片会留大片空白，
+    // 超长词则被截断成滚动显示（后排看不清完整单词）。
+    var fsMax = Math.min(fs * 1.3, fsByH);
+    var fsMin = Math.max(16, fs * 0.55);
     cards.forEach(function(c) {
-        var t = c.querySelector('.d-word-main');
-        if (!t) return;
-        var pos = t.querySelector('.d-word-pos');
-        var txt = pos ? t.textContent.replace(pos.textContent, '') : t.textContent;
-        var len = txt.trim().length || 1;
-        if (len > maxLen) {
-            t.style.fontSize = Math.max(18, Math.round(fs * 0.85)) + 'px';
-        } else {
-            t.style.fontSize = '';
+        var sp = c.querySelector('.d-word-main .d-word-scroll');
+        var main = c.querySelector('.d-word-main');
+        if (!sp || !main) return;
+        var text = (sp.textContent || '').trim();
+        if (!text) { main.style.fontSize = ''; return; }
+        var l = fsMin, h = fsMax;
+        for (var i = 0; i < 10; i++) {
+            var m = (l + h) / 2;
+            probe.style.fontSize = m + 'px';
+            probe.textContent = text;
+            if (probe.getBoundingClientRect().width <= availW) l = m; else h = m;
         }
+        main.style.fontSize = Math.floor(l) + 'px';
     });
+    document.body.removeChild(probe);
 }
 
 /**
@@ -795,16 +834,43 @@ function fitWordMarquees() {
 }
 
 /** 字体加载完成后再测量一次（异步 Google Fonts 会改变宽度） */
+/** 重建公告跑马灯：先还原成单份文本再重新测量。
+ *  字体/宽度变化后必须重测，否则会停在「判成不溢出 → 不滚动」的状态。 */
+function rebuildMarquee() {
+    var track = document.getElementById('dMarqueeTrack');
+    if (!track) return;
+    var cur = track.querySelector('.d-marquee-text');
+    var text = cur ? cur.textContent : '';
+    track.innerHTML = '';
+    var span = document.createElement('span');
+    span.className = 'd-marquee-text';
+    span.textContent = text;
+    track.appendChild(span);
+    track.classList.remove('track-scroll');
+    setupMarquee();
+}
+
 function marqueeAfterFonts() {
     try {
         if (document.fonts && document.fonts.ready) {
             document.fonts.ready.then(function() {
                 setTimeout(fitWordMarquees, 120);
                 setTimeout(fitHomework, 140);
+                setTimeout(rebuildMarquee, 160);
             });
         }
     } catch (e) {}
 }
+
+// 窗口尺寸变化：单词/作业/公告的跑马灯都要重测（之前只重测单词）
+var _mqResize = null;
+window.addEventListener('resize', function() {
+    clearTimeout(_mqResize);
+    _mqResize = setTimeout(function() {
+        rebuildMarquee();
+        if (typeof fitHomework === 'function') fitHomework();
+    }, 220);
+});
 
 /* =========================================================
    显示模式：最近任务 / 作业
@@ -874,16 +940,21 @@ function fitHomework() {
     if (!box || box.offsetParent === null) return;
     var spans = box.querySelectorAll('.d-hw-scroll');
     for (var i = 0; i < spans.length; i++) {
-        var el = spans[i];
-        el.classList.remove('scrollable');
-        el.style.removeProperty('--mx');
-        el.style.removeProperty('--md');
-        var boxW = el.parentNode ? el.parentNode.clientWidth : 0;
-        var textW = el.scrollWidth;
-        var over = textW - boxW;
+        var span = spans[i];
+        // 容器是 .d-hw-content（overflow:hidden），动画要加在容器上、内部 span 做位移。
+        // 2.2.x 之前把 span 本身当容器传，marqueeSpanOf 找不到内层元素 → 静默不滚动。
+        var wrap = span.parentNode;
+        if (!wrap) continue;
+        if (typeof resetScrollMarquee === 'function') resetScrollMarquee(wrap);
+        else wrap.classList.remove('scrollable');
+        var cs = getComputedStyle(wrap);
+        var avail = wrap.clientWidth
+            - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+        var textW = span.getBoundingClientRect().width;
+        var over = textW - avail;
         if (over > 4 && typeof applyScrollMarquee === 'function') {
             // 30px/s 的观感最稳：太慢像卡住，太快后排看不清
-            applyScrollMarquee(el, over + 24, Math.max(5, (over + 24) / 30), 0.6);
+            applyScrollMarquee(wrap, over + 24, Math.max(5, (over + 24) / 30), 0.6);
         }
     }
 }

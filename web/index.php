@@ -72,6 +72,14 @@ if (isset($_POST['action']) && $_POST['action'] === 'create_class') {
                 unset($classes[$id]);
                 $createError = '保存失败：班级名称编码异常或 web/data 目录不可写，请重试';
             } else {
+                // 2.2.x：新建班级默认每天 5 分钟小游戏时长（防止「新建班级=无限玩」的漏洞）。
+                // 只影响新班级；老班级若已显式设置则不覆盖。
+                $settings = Database::getSettings();
+                if (!is_array($settings)) $settings = [];
+                if (!isset($settings['game_limit_minutes_' . $id])) {
+                    $settings['game_limit_minutes_' . $id] = 5;
+                    Database::saveSettings($settings);
+                }
                 setSecureCookie('current_class_id', $id, time() + 86400 * 365);
                 setClassAuthCookie($id, 1);
                 header('Location: main.php?id=' . $id);

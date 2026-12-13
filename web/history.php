@@ -131,6 +131,9 @@ if ($selectedTask) {
     <style>
         /* ===== 2.2：任务查看页的日历（复用史记月历的视觉语言） ===== */
         .hist-side { width: 300px; display: flex; flex-direction: column; }
+        /* 2.2.x：侧栏是 flex 列容器，子项默认会被压缩 → 内容多时任务卡被压扁、
+           名称与日期/状态重叠。必须禁止收缩。 */
+        .hist-side > * { flex-shrink: 0; }
         .hist-cal { padding: 12px 12px 10px; border-bottom: 2px solid var(--pencil); flex-shrink: 0; }
         .hist-cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
         .hist-cal-title { font-family: var(--font-heading); font-size: 17px; color: var(--pencil); }
