@@ -79,7 +79,7 @@ function galleryCompressEstimate(int $srcBytes, int $quality): int
  *
  * @throws RuntimeException
  */
-function galleryCompressVideo(string $classId, array $item, int $quality): array
+function galleryCompressVideo(string $classId, array $item, int $quality, int $timeoutSec = 300): array
 {
     $sourceName = (string)($item['image'] ?? '');
     $source = Database::getUploadedImagePath($classId, $sourceName);
@@ -114,9 +114,14 @@ function galleryCompressVideo(string $classId, array $item, int $quality): array
         . ' -movflags +faststart '
         . escapeshellarg($outPath);
 
-    [$ok, $log] = galleryRunCommand($cmd, 300);
+    [$ok, $log, $timedOut] = galleryRunCommand($cmd, $timeoutSec);
     if (!$ok || !is_file($outPath) || filesize($outPath) <= 0) {
         @unlink($outPath);
+        if ($timedOut) {
+            // code=2 表示「时间不够，没压完」——调用方应把状态退回 pending 再排下一轮，
+            // 不能标记 failed（否则大视频会被永久判死）
+            throw new RuntimeException('压缩超时（本次 ' . $timeoutSec . ' 秒未完成）', 2);
+        }
         // 只取最后几行有效信息：ffmpeg 前半段是输入流信息，对用户没有意义
         $lines = array_values(array_filter(array_map('trim', preg_split('/\R/', (string)$log))));
         $tail = implode(' / ', array_slice($lines, -3));
@@ -149,21 +154,22 @@ function galleryCompressVideo(string $classId, array $item, int $quality): array
 /**
  * 运行外部命令并等待完成（带超时，输出重定向到临时日志）。
  *
- * @return array{0:bool,1:string} [是否成功, 输出]
+ * @return array{0:bool,1:string,2:bool} [是否成功, 输出, 是否超时]
  */
 function galleryRunCommand(string $cmd, int $timeoutSec = 300): array
 {
-    if (!function_exists('proc_open')) return [false, 'proc_open 被禁用'];
+    if (!function_exists('proc_open')) return [false, 'proc_open 被禁用', false];
     $log = tempnam(sys_get_temp_dir(), 'lwffmpeg');
-    if ($log === false) return [false, '临时文件不可用'];
+    if ($log === false) return [false, '临时文件不可用', false];
     $descriptors = [1 => ['file', $log, 'w'], 2 => ['file', $log, 'a']];
     $proc = @proc_open($cmd, $descriptors, $pipes);
     if (!is_resource($proc)) {
         @unlink($log);
-        return [false, '无法启动 ffmpeg'];
+        return [false, '无法启动 ffmpeg', false];
     }
     $start = time();
     $exit = -1;
+    $timedOut = false;
     while (true) {
         $status = proc_get_status($proc);
         if (!$status['running']) {
@@ -173,6 +179,7 @@ function galleryRunCommand(string $cmd, int $timeoutSec = 300): array
         if ((time() - $start) > $timeoutSec) {
             @proc_terminate($proc, 9);
             $exit = -1;
+            $timedOut = true;
             break;
         }
         usleep(200000);
@@ -181,7 +188,7 @@ function galleryRunCommand(string $cmd, int $timeoutSec = 300): array
     if ($exit < 0) $exit = (int)$close;
     $output = (string)@file_get_contents($log);
     @unlink($log);
-    return [$exit === 0, $output];
+    return [$exit === 0, $output, $timedOut];
 }
 
 /**

@@ -98,7 +98,15 @@ composer require php-ffmpeg/php-ffmpeg:^1.4
   `cron_gallery_thumbs.php` 每分钟扫描各班级 MP4，缺缩略图即生成（幂等；`/tmp` 锁防重叠；单次 50s 时间预算，内层循环同样检查）。上传新视频后最长 1 分钟内补齐。**仅允许 CLI 运行**（Web 请求一律 404，防止匿名触发全量扫描/生成）；生成失败写 `thumbs/{stem}.failed` 标记，**1 小时内不再重试**（防损坏/超大文件每轮拖满 ffmpeg 超时）。
 
 **视频压缩 worker（2.2）**：上传时只把条目标记为 `compression_status=pending` 并尝试后台唤醒，
-真正转码由 `bin/compress_gallery.php` 完成。PHP-FPM 环境（`proc_open` 被禁）**必须**加计划任务兜底：
+真正转码由 `bin/compress_gallery.php` 完成。
+
+> 本地部署（Windows 安装器 / `scripts/dev.sh start`）**会自动注册后台任务**，无需手动配置：
+> Windows → 计划任务「ListenWrite Background Jobs」每分钟跑 `scripts/cron-jobs.bat`；
+> Linux/macOS → `dev.sh start` 自动写入 crontab（`dev.sh cron` / `cron-remove` 可手动管理）。
+> 没有 cron 的环境（Termux、临时 `php -S`）也不用管：上传后网页会调用 `compress_tick`
+> 逐条推进压缩（每次 15 秒，超时自动退回 pending）。
+
+只有**手动部署到 PHP-FPM**（宝塔/Nginx）时才需要自己加一条计划任务：
 
 ```bash
 * * * * * /usr/bin/php /www/wwwroot/你的站点/bin/compress_gallery.php >> /tmp/lw_compress.log 2>&1

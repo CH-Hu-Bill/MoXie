@@ -181,6 +181,111 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_gallery') {
     echo json_encode(['success' => true, 'id' => $id, 'live' => $liveFile !== null, 'live_warning' => $liveWarning ?: null]); exit;
 }
 
+// ========== 压缩推进（无计划任务时的自愈回退） ==========
+/**
+ * 前端在上传压缩视频后主动「喂」任务：每次处理 1 条、最多 15 秒。
+ * 这样即使没配 cron / 计划任务（例如 php -S、Termux），压缩也会在后台被逐步推进；
+ * 超时未完成的会退回 pending，下次继续，不会被误判 failed。
+ * PHP-FPM 环境 proc_open 被禁 → 返回 disabled，由计划任务负责。
+ */
+if (isset($_POST['action']) && $_POST['action'] === 'compress_tick') {
+    header('Content-Type: application/json; charset=UTF-8');
+    header('Cache-Control: no-store');
+    requireCsrf();
+
+    $countPending = function () use ($classId) {
+        $list = Database::getClassData($classId, 'gallery');
+        $n = 0;
+        if (is_array($list)) {
+            foreach ($list as $it) {
+                if (is_array($it) && ($it['compression_status'] ?? '') === 'pending') $n++;
+            }
+        }
+        return $n;
+    };
+
+    if (!function_exists('proc_open')) {
+        echo json_encode([
+            'success' => true, 'worked' => 0, 'status' => 'disabled',
+            'remaining' => $countPending(),
+            'message' => '当前环境禁用了 proc_open（PHP-FPM），压缩由计划任务执行',
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    $claimed = null;
+    Database::updateClassData($classId, 'gallery', function ($latest) use (&$claimed) {
+        if (!is_array($latest)) return null;
+        foreach ($latest as $i => $it) {
+            if (!is_array($it)) continue;
+            if (($it['compression_status'] ?? '') !== 'pending') continue;
+            if (($it['type'] ?? '') !== 'video') continue;
+            $latest[$i]['compression_status'] = 'processing';
+            $claimed = [
+                'id' => (string)($it['id'] ?? ''),
+                'image' => (string)($it['image'] ?? ''),
+                'quality' => (int)($it['compression_quality'] ?? 80),
+            ];
+            return $latest;
+        }
+        return null;
+    });
+
+    if ($claimed === null) {
+        echo json_encode(['success' => true, 'worked' => 0, 'status' => 'idle', 'remaining' => 0], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    $status = 'done';
+    $error = '';
+    try {
+        $fields = galleryCompressVideo($classId, $claimed, $claimed['quality'], 15);
+        Database::updateClassData($classId, 'gallery', function ($latest) use ($claimed, $fields) {
+            if (!is_array($latest)) return null;
+            foreach ($latest as $i => $it) {
+                if (!is_array($it) || (string)($it['id'] ?? '') !== $claimed['id']) continue;
+                $latest[$i] = array_merge($it, $fields);
+                return $latest;
+            }
+            return null;
+        });
+    } catch (Throwable $e) {
+        if ($e->getCode() === 2) {
+            // 时间不够：退回 pending，留待下次（不写 failed）
+            $status = 'retry';
+            Database::updateClassData($classId, 'gallery', function ($latest) use ($claimed) {
+                if (!is_array($latest)) return null;
+                foreach ($latest as $i => $it) {
+                    if (!is_array($it) || (string)($it['id'] ?? '') !== $claimed['id']) continue;
+                    $latest[$i]['compression_status'] = 'pending';
+                    return $latest;
+                }
+                return null;
+            });
+        } else {
+            $status = 'failed';
+            $error = mb_substr($e->getMessage(), 0, 200);
+            Database::updateClassData($classId, 'gallery', function ($latest) use ($claimed, $error) {
+                if (!is_array($latest)) return null;
+                foreach ($latest as $i => $it) {
+                    if (!is_array($it) || (string)($it['id'] ?? '') !== $claimed['id']) continue;
+                    $latest[$i]['compression_status'] = 'failed';
+                    $latest[$i]['compression_error'] = $error;
+                    return $latest;
+                }
+                return null;
+            });
+        }
+    }
+
+    echo json_encode([
+        'success' => true, 'worked' => 1, 'status' => $status,
+        'id' => $claimed['id'], 'remaining' => $countPending(),
+        'error' => $error,
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 // ========== 分片上传（S5）：大视频按 8MB 切片传，最后服务端拼装校验 ==========
 const LW_CHUNK_BYTES = 8388608;          // 单片 8MB
 const LW_CHUNK_MAX_AGE = 3 * 3600;       // 3 小时没传完的分片自动清掉
@@ -1421,6 +1526,7 @@ async function uploadGallery() {
 
     var multi = pendingFiles.length > 1 ? '1' : '0';
     var okCount = 0, failCount = 0;
+    var askedVideoCompress = false; // 本次是否有视频要走服务端转码
     btn.disabled = true;
     try {
         for (var j = 0; j < pendingFiles.length; j++) {
@@ -1444,6 +1550,7 @@ async function uploadGallery() {
             var compressQuality = item.compressQuality || COMPRESS_DEFAULT_Q;
             // 视频的 wantCompress 交给服务端转码；图片已经在前端压好，无需再传给服务端
             var wantCompress = mp42 && item.compressOn && overRecommend(item);
+            if (wantCompress) askedVideoCompress = true;
             try {
                 var result;
                 if (mp42 && file.size > 16 * 1048576) {
@@ -1466,6 +1573,38 @@ async function uploadGallery() {
         showToast('上传完成 ' + okCount + ' 个' + (failCount ? '，失败 ' + failCount + ' 个' : ''));
         closeUpload();
         await refreshGalleryGrid();
+        // 有视频要转码时，主动推进压缩（不依赖计划任务；失败/无权限时静默退出）
+        if (askedVideoCompress) pollCompressTicks();
+    }
+}
+
+/**
+ * 压缩推进：上传后由前端「喂」服务端逐条处理（每次 15 秒）。
+ * 目的：没配 cron / 计划任务的部署（php -S、Termux、临时本地环境）也能自动压完；
+ * 配了 cron 的环境也无害（worker 有单实例锁，且这里只是加速首条）。
+ */
+async function pollCompressTicks() {
+    var hint = document.getElementById('uploadHint');
+    for (var round = 0; round < 20; round++) {
+        var fd = new FormData();
+        fd.append('action', 'compress_tick');
+        fd.append('csrf_token', document.getElementById('csrfToken').value);
+        var r = null;
+        try {
+            r = await (await fetch('gallery.php?id=' + classId, { method: 'POST', body: fd })).json();
+        } catch (e) {
+            return; // 网络异常：留给计划任务
+        }
+        if (!r || !r.success) return;
+        if (r.status === 'disabled') return;       // FPM 环境：交计划任务
+        if (r.status === 'idle') { await refreshGalleryGrid(); return; }
+        // 每压完一条刷新一次，让「压缩中 → 已压缩」实时可见
+        await refreshGalleryGrid();
+        if (!r.remaining) {
+            if (hint) hint.textContent = '';
+            return;
+        }
+        if (r.status === 'failed') continue;       // 失败条目不阻塞其它条目
     }
 }
 

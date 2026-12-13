@@ -107,6 +107,8 @@ moxie restart
    - **无网络也不怕**：若存在 `offline/php.zip` 与 `offline/ffmpeg.zip`，脚本会直接使用它们，无需联网下载（可用 U 盘携带）
    - 生成 `web/inc/config.php`
    - 注册**开机自启**计划任务、**放行防火墙**入站端口并启动服务
+   - 自动注册**后台任务**（计划任务「ListenWrite Background Jobs」，每分钟）：
+     补齐 MP4 首帧缩略图 + 处理视频压缩队列，装完即生效，无需手动加 cron
    - 控制台会打印内网访问地址（如 `http://192.168.x.x:8000`）
 3. 其它设备连同一局域网，用该地址访问即可（防火墙已自动放行，无需手动确认弹窗）
 4. 更新代码：双击 `scripts\update.bat`；卸载自启：`scripts\uninstall.bat`

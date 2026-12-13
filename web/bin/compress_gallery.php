@@ -87,6 +87,21 @@ foreach ($classes as $classId => $class) {
             $processed++;
             fwrite(STDOUT, "compressed {$classId}/{$id}\n");
         } catch (Throwable $e) {
+            // code=2：本次时间不够（大视频常见）→ 退回 pending，下一轮继续，
+            // 不能写 failed，否则这个大视频会被永久判死
+            if ($e->getCode() === 2) {
+                Database::updateClassData($classId, 'gallery', function ($latest) use ($id) {
+                    if (!is_array($latest)) return null;
+                    foreach ($latest as $i => $it) {
+                        if (!is_array($it) || (string)($it['id'] ?? '') !== $id) continue;
+                        $latest[$i]['compression_status'] = 'pending';
+                        return $latest;
+                    }
+                    return null;
+                });
+                fwrite(STDOUT, "requeued {$classId}/{$id} (timeout)\n");
+                continue;
+            }
             $msg = mb_substr($e->getMessage(), 0, 200);
             Database::updateClassData($classId, 'gallery', function ($latest) use ($id, $msg) {
                 if (!is_array($latest)) return null;

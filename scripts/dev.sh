@@ -9,7 +9,12 @@
 #   ./scripts/dev.sh restart      # 重启后台服务
 #   ./scripts/dev.sh status       # 查看运行状态
 #   ./scripts/dev.sh log [行数]   # 查看日志；log -f 持续跟随
+#   ./scripts/dev.sh cron         # 安装后台任务（首帧缩略图 + 视频压缩），每 5 分钟
+#   ./scripts/dev.sh cron-remove  # 移除上面的后台任务
 #   PORT=8080 ./scripts/dev.sh    # 指定端口
+#
+# 关于后台任务：Linux/macOS 用 crontab；Termux 没有 cron，会提示改用
+#   上传后前端自动推进（gallery 的 compress_tick），无需额外配置。
 # ============================================================
 set -euo pipefail
 
@@ -109,6 +114,11 @@ start() {
         if http_ready; then
             echo "服务已启动（PID ${pid}）"
             print_urls
+            # 自动装后台任务（首帧/压缩）；MOXIE_NO_CRON=1 可跳过。
+            # 没有 crontab 的环境（Termux）会自动跳过，压缩改由网页在线上传后推进。
+            if [ "${MOXIE_NO_CRON:-0}" != "1" ]; then
+                cron_install quiet || true
+            fi
             return 0
         fi
         if ! kill -0 "$pid" 2>/dev/null; then
@@ -182,6 +192,74 @@ foreground() {
         -S 0.0.0.0:"${PORT}" router.php
 }
 
+# ============================================================
+# 后台任务（cron）：首帧缩略图 + 视频压缩
+#   Termux 没有 crontab，靠上传后 compress_tick 自愈，这里直接跳过
+# ============================================================
+CRON_TAG="# listenwrite-jobs"
+cron_lines() {
+    local php_bin
+    php_bin="$(command -v php || true)"
+    if [ -z "$php_bin" ]; then
+        return 1
+    fi
+    cat <<EOF
+*/5 * * * * $php_bin $REPO_DIR/web/cron_gallery_thumbs.php >> /tmp/lw_thumbs.log 2>&1 $CRON_TAG
+*/5 * * * * $php_bin $REPO_DIR/web/bin/compress_gallery.php >> /tmp/lw_compress.log 2>&1 $CRON_TAG
+EOF
+}
+
+cron_install() {
+    local quiet="${1:-}"
+    if ! command -v crontab >/dev/null 2>&1; then
+        [ "$quiet" = "quiet" ] && return 0
+        echo "未找到 crontab（Termux 等环境）。"
+        echo "无需处理：上传视频后，网页会自动调用 compress_tick 推进压缩（无需 cron）。"
+        echo "若想手动补首帧/压缩，直接运行："
+        echo "  php $REPO_DIR/web/cron_gallery_thumbs.php"
+        echo "  php $REPO_DIR/web/bin/compress_gallery.php"
+        return 0
+    fi
+    cron_lines >/dev/null 2>&1 || {
+        [ "$quiet" = "quiet" ] && return 0
+        echo "未找到 php，跳过后台任务安装（装好 PHP 后再运行 ./scripts/dev.sh cron）"
+        return 0
+    }
+    local current
+    current="$(crontab -l 2>/dev/null || true)"
+    # 幂等：先删旧的同名条目再写入
+    local cleaned
+    cleaned="$(printf '%s\n' "$current" | grep -v "$CRON_TAG" || true)"
+    {
+        [ -n "$cleaned" ] && printf '%s\n' "$cleaned"
+        cron_lines
+    } | crontab - 2>/dev/null || {
+        [ "$quiet" = "quiet" ] && return 0
+        echo "安装 crontab 失败（可能没有权限）；压缩仍可通过网页自动推进。"
+        return 0
+    }
+    [ "$quiet" = "quiet" ] && return 0
+    echo "已安装后台任务（每 5 分钟）："
+    echo "  - web/cron_gallery_thumbs.php  （MP4 首帧缩略图）"
+    echo "  - web/bin/compress_gallery.php （视频压缩队列）"
+    echo "查看：crontab -l | grep listenwrite"
+}
+
+cron_remove() {
+    if ! command -v crontab >/dev/null 2>&1; then
+        echo "当前环境没有 crontab，无需移除。"
+        return 0
+    fi
+    local current
+    current="$(crontab -l 2>/dev/null || true)"
+    if ! printf '%s\n' "$current" | grep -q "$CRON_TAG"; then
+        echo "没有找到 ListenWrite 的后台任务。"
+        return 0
+    fi
+    printf '%s\n' "$current" | grep -v "$CRON_TAG" | crontab - 2>/dev/null || true
+    echo "已移除后台任务。"
+}
+
 case "${1:-}" in
     start)
         start
@@ -208,7 +286,7 @@ case "${1:-}" in
         ;;
     *)
         echo "未知命令：$1"
-        echo "可用：start | stop | restart | status | log [-f|行数]"
+        echo "可用：start | stop | restart | status | log [-f|行数] | cron | cron-remove"
         exit 1
         ;;
 esac
