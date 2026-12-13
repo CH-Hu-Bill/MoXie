@@ -1,4 +1,24 @@
 #!/bin/sh
-# 本目录为 open_basedir 允许路径；php-ffmpeg 的 BinaryDriver 用 file_exists() 探测二进制，
-# 直接指 /usr/bin/ffmpeg 会被 open_basedir 拦截。此包装脚本代理到系统 ffmpeg（exec 不受 open_basedir 限制）。
-exec /usr/bin/ffmpeg "$@"
+# ffmpeg 转发脚本 —— 这里并不是 ffmpeg 二进制。
+#
+# 为什么需要这层壳：
+#   部分部署用 open_basedir 限制了可探测的可执行路径，直接写 /usr/bin/ffmpeg
+#   会被 file_exists 拦截；而 exec 不受 open_basedir 限制，所以用壳代理过去。
+#
+# 真正的 ffmpeg 从哪来（按优先级）：
+#   1. inc/config.php 里的 'ffmpeg_path'
+#   2. 项目根 runtime/ffmpeg/bin/ffmpeg（Windows 安装器就装在这里；
+#      runtime/ 在 web/ 之外，一键更新不会覆盖，Linux 推荐把静态包放这里）
+#   3. 系统安装：apt install ffmpeg / yum install ffmpeg
+#
+# 找不到时给出明确报错，而不是让上层只看到「压缩失败」。
+
+for p in /usr/bin/ffmpeg /usr/local/bin/ffmpeg /opt/homebrew/bin/ffmpeg /snap/bin/ffmpeg /opt/local/bin/ffmpeg; do
+  if [ -x "$p" ]; then exec "$p" "$@"; fi
+done
+
+found=$(command -v ffmpeg 2>/dev/null)
+if [ -n "$found" ] && [ "$found" != "$0" ]; then exec "$found" "$@"; fi
+
+echo "ListenWrite: 未找到 ffmpeg。请安装（apt install ffmpeg / yum install ffmpeg），或把静态 ffmpeg 放到 runtime/ffmpeg/bin/ffmpeg，或在 inc/config.php 设置 'ffmpeg_path'。" >&2
+exit 127

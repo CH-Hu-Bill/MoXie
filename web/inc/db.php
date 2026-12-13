@@ -802,15 +802,44 @@ class Database {
 
     /**
      * 解析 ffmpeg 可执行文件路径（跨平台，无 Composer 依赖）。
-     * 查找顺序：环境变量 LISTENWRITE_FFMPEG > runtime/ffmpeg/bin > web/bin > PATH。
+     * 查找顺序：inc/config.php 的 ffmpeg_path > 环境变量 LISTENWRITE_FFMPEG
+     *          > runtime/ffmpeg/bin > web/bin > PATH。
+     *
+     * runtime/ 在 web/ 之外，一键更新不会覆盖，推荐把静态 ffmpeg 放这里：
+     *   runtime/ffmpeg/bin/ffmpeg
+     *
+     * 每个候选都会跑一次 `-version` 实测（不只是 is_file），因为：
+     *   - zip 解压后 bin/ffmpeg 可能是 644，is_executable 直接判死；
+     *   - web/bin/ffmpeg 只是转发壳，系统没装时 is_executable 为真但运行失败。
+     * 结果用 static 缓存，单次请求最多探测一轮。
      *
      * @return string|null 可用时返回绝对/相对路径，否则 null
      */
     private static function resolveFfmpegBinary() {
+        static $resolved = false;
+        static $binary = null;
+        if ($resolved) return $binary;
+        $resolved = true;
+
         $isWin   = (DIRECTORY_SEPARATOR === '\\');
         $binName = $isWin ? 'ffmpeg.exe' : 'ffmpeg';
         $root    = dirname(__DIR__, 2); // 项目根目录
         $candidates = [];
+
+        // 1) 显式配置优先：便于把静态 ffmpeg 放在任意位置
+        try {
+            $cfgFile = __DIR__ . '/config.php';
+            if (is_file($cfgFile)) {
+                $cfg = require $cfgFile;
+                if (is_array($cfg)) {
+                    $p = trim((string)($cfg['ffmpeg_path'] ?? ''));
+                    if ($p !== '') $candidates[] = $p;
+                }
+            }
+        } catch (Throwable $e) {
+            // 配置读取失败不影响后续探测
+        }
+
         $env = getenv('LISTENWRITE_FFMPEG');
         if ($env !== false && $env !== '') $candidates[] = $env;
         $candidates[] = $root . '/runtime/ffmpeg/bin/' . $binName;
@@ -821,10 +850,34 @@ class Database {
                 if ($p !== '') $candidates[] = rtrim($p, '/\\') . DIRECTORY_SEPARATOR . $binName;
             }
         }
+
         foreach ($candidates as $c) {
-            if ($c !== '' && @is_file($c) && @is_executable($c)) return $c;
+            if ($c === '' || !@is_file($c)) continue;
+            if (self::ffmpegRunnable($c)) return $binary = $c;
         }
-        return null;
+        return $binary = null;
+    }
+
+    /**
+     * 实测候选 ffmpeg 能否运行（`-version` 返回 0 且输出含 ffmpeg version）。
+     * proc_open 被禁（PHP-FPM）时退回文件权限检查——此时压缩由 CLI worker 执行，
+     * 这条路径只用于「能不能找到」，不影响实际转码。
+     */
+    private static function ffmpegRunnable(string $path): bool {
+        if (!function_exists('proc_open')) {
+            // Windows 下 is_executable 不可靠，.exe 只要存在就当作可用
+            if (DIRECTORY_SEPARATOR === '\\') return true;
+            return @is_executable($path);
+        }
+        $cmd = escapeshellarg($path) . ' -version 2>&1';
+        $desc = [1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+        $proc = @proc_open($cmd, $desc, $pipes);
+        if (!is_resource($proc)) return false;
+        $out = (string)@stream_get_contents($pipes[1]);
+        @fclose($pipes[1]);
+        @fclose($pipes[2]);
+        $code = @proc_close($proc);
+        return $code === 0 && stripos($out, 'ffmpeg version') !== false;
     }
 
     /**

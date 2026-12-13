@@ -50,6 +50,14 @@ jobs:
           body: |
             ## Web v${{ steps.version.outputs.version }}（2.2）
 
+            ### 2.2.2 修复
+            - **后台「开始更新」点了没反应**：admin.php 漏引 common.js，`lwConfirm` 未定义导致
+              点击时抛 ReferenceError。已补上引入并加兜底，之后可正常一键更新
+            - **ffmpeg 查找**：`web/bin/ffmpeg` 之前是 644 权限的转发脚本（系统没装就失效）。
+              改为 755 + 多路径探测，并支持在 `inc/config.php` 用 `ffmpeg_path` 指定；
+              查找时会实际执行 `-version` 验证，不再只看文件存在
+            - 未检测到 ffmpeg 时给出明确提示（装 ffmpeg 或放到 `runtime/ffmpeg/bin/`）
+
             ### 新功能
             - **作业展示**：主页新增「作业」，每天各科作业可在网页录入（手写板 + AI 转文本），并同步到展示大屏
             - **压缩上传**：图片 >5MB、视频 >40MB 时询问是否压缩，可选强度并预览效果

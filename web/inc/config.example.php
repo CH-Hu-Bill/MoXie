@@ -21,4 +21,8 @@ return [
     'admin_session_ttl'   => 1800,
     // 可选：GitHub 只读 Token（fine-grained / classic 均可），仅用于后台检查 Web 更新，避免匿名 API 限流 403
     'github_token'        => getenv('GITHUB_TOKEN') ?: '',
+    // 可选：ffmpeg 可执行文件路径。留空则自动查找：
+    //   runtime/ffmpeg/bin/ffmpeg（推荐，一键更新不会覆盖）→ web/bin/ffmpeg → 系统 PATH
+    // Linux 服务器可装系统包（apt install ffmpeg），也可放静态包到 runtime/ffmpeg/bin/。
+    'ffmpeg_path'         => getenv('LISTENWRITE_FFMPEG') ?: '',
 ];

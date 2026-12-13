@@ -600,7 +600,12 @@ async function checkWebUpdate() {
     }
 }
 async function startWebUpdate() {
-    if (!_webRelease) return;
+    const box0 = document.getElementById('updateBox');
+    if (!_webRelease) {
+        // 旧版这里是静默 return，用户看到的就是「点了没反应」，无法判断是没检查还是坏了
+        if (box0) box0.textContent = '请先点「检查更新」，确认有新版本后再点更新。';
+        return;
+    }
     if (!await lwConfirm('将备份数据并更新到 v' + _webRelease.version + '，期间进入维护模式。', { title: '开始更新？', okText: '开始更新' })) return;
     const box = document.getElementById('updateBox');
     box.textContent = '更新中（备份 → 下载 → 校验 → 迁移 → 替换），可能需要 1–2 分钟，请勿关闭页面…';
@@ -1166,6 +1171,16 @@ function showResetPw(id, name) {
 document.querySelectorAll('.modal').forEach(m => {
     m.addEventListener('click', function(e) { if (e.target === m) m.classList.remove('active'); });
 });
+
+/* 兜底：万一 common.js 没加载成功（缓存/网络异常），至少弹原生确认框，
+   而不是点了完全没反应。common.js 正常加载后会用同名全局函数覆盖它。 */
+if (typeof window.lwConfirm !== 'function') {
+    window.lwConfirm = function (message) { return Promise.resolve(window.confirm(message)); };
+}
 </script>
+<!-- 后台也需要 common.js：lwConfirm / lwConfirmSubmit 定义在里面。
+     此前漏引导致「开始更新」等按钮调用 lwConfirm 时抛 ReferenceError，
+     表现就是点了毫无反应（2.2.2 修复）。 -->
+<script src="common.js?v=15"></script>
 </body>
 </html>
