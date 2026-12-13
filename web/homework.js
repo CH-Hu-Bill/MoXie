@@ -38,25 +38,20 @@
     setTimeout(function () { el.remove(); }, 2200);
   }
 
-  // ---------- 视图切换 ----------
-  // ---------- 顶部栏导航：当前视图高亮 + 状态（主内容区不再重复这些信息） ----------
+  // ---------- 顶部栏：只显示状态（视图切换在页面内，避免挤占公告） ----------
   function updateNav(view) {
-    var btns = document.querySelectorAll('#hwNav .hw-nav-btn');
-    for (var i = 0; i < btns.length; i++) {
-      btns[i].classList.toggle('is-active', btns[i].getAttribute('data-view') === view);
-    }
     var st = $('hwNavStatus');
     if (!st) return;
     if (view === 'today') {
       var n = itemsOf(currentDate).length;
-      st.textContent = currentDate + ' · ' + (n ? '已添加 ' + n + ' 科' : '暂无作业');
+      st.textContent = '今天 · ' + (n ? '已添加 ' + n + ' 科' : '暂无作业');
     } else if (view === 'history') {
       var ds = calSelected || '';
       if (ds) {
         var c = itemsOf(ds).length;
         st.textContent = ds + ' 周' + weekdayCn(ds) + ' · ' + (c ? c + ' 科' : '无作业');
       } else {
-        st.textContent = '选择日期查看';
+        st.textContent = '历史 · 选择日期查看';
       }
     } else {
       var days = 0;
@@ -85,6 +80,8 @@
       else $('hwHistoryBody').innerHTML = emptyHistoryHtml();
     }
     updateNav(view);
+    var wrap = document.querySelector('.hw-content');
+    if (wrap) wrap.scrollTop = 0;
     // 记住当前视图，刷新后仍停留原处（不改变浏览器历史，避免返回键混乱）
     try {
       var u = new URL(location.href);
@@ -100,6 +97,8 @@
     $('hwFab').style.display = 'none';
     setSplitMode(false);
     updateNav('home');
+    var wrap = document.querySelector('.hw-content');
+    if (wrap) wrap.scrollTop = 0;
     try {
       var u = new URL(location.href);
       u.searchParams.delete('view');

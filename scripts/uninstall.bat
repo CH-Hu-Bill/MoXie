@@ -1,11 +1,12 @@
 @echo off
+REM Keep this file ASCII-only + CRLF (see install.bat for why).
+REM Chinese messages come from install.ps1 -Uninstall.
 setlocal
 cd /d "%~dp0"
-chcp 65001 >nul
 
 net session >nul 2>&1
 if %errorlevel% neq 0 (
-    echo 正在获取管理员权限...
+    echo Requesting administrator privileges...
     powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
     exit /b
 )

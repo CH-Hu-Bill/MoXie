@@ -12,6 +12,8 @@
  *   2. 页面用了 inc/header.php（顶部返回键依赖 showOkOverlayThen），但没引 common.js
  *   3. JS 里 `typeof X === 'function'` 这种「静默降级」写法，X 必须在依赖文件中真实存在
  *   4. 页面用了 common.css 的类（card/btn/…）但没引 common.css（且没走 inc/head.php）
+ *   5. 内联事件（onclick=…）调用的函数，必须在页面或其引入的 JS 里真实存在
+ *      —— 2.3.1 作业页全部按钮失灵就是这一类：脚本整体语法错误后，函数根本没注册
  *
  * 用法：php scripts/check_page_deps.php   （有错误时 exit 1，可直接进 CI）
  */
@@ -69,6 +71,36 @@ foreach ($pages as $file) {
         // 类名必须独立（help-card 不算 card）：前面是引号或空格，后面是空格或引号
         if (preg_match('/class="[^"]*(?:^|\s)(card|btn|input|status-bar|empty-state)(?:\s|")/', $html)) {
             $warnings[] = "$name: 用了 common.css 的类但既没引 common.css 也没走 inc/head.php";
+        }
+    }
+
+    // 5) 内联事件调用的函数必须存在（页面内联脚本 + 引用的本地 JS）
+    $defined = [];
+    $sources = [$html];
+    if (preg_match_all('#<script[^>]+src=["\']([^"\']+)["\']#i', $src, $sm)) {
+        foreach ($sm[1] as $ref) {
+            $path = preg_replace('/[?#].*$/', '', $ref);
+            if (preg_match('#^https?://#i', $path)) continue;
+            $full = $webDir . '/' . ltrim($path, '/');
+            if (is_file($full)) $sources[] = (string)@file_get_contents($full);
+        }
+    }
+    foreach ($sources as $js) {
+        if (preg_match_all('/function\s+([A-Za-z_$][\w$]*)\s*\(/', $js, $dm)) {
+            foreach ($dm[1] as $fn) $defined[$fn] = true;
+        }
+        if (preg_match_all('/window\.([A-Za-z_$][\w$]*)\s*=/', $js, $dm)) {
+            foreach ($dm[1] as $fn) $defined[$fn] = true;
+        }
+        if (preg_match_all('/(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:function|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/', $js, $dm)) {
+            foreach ($dm[1] as $fn) $defined[$fn] = true;
+        }
+    }
+    $jsKeywords = ['if', 'for', 'while', 'switch', 'return', 'typeof', 'void', 'delete', 'new', 'function', 'try', 'catch', 'throw', 'do', 'else', 'await', 'yield'];
+    if (preg_match_all('/\bon(?:click|change|input|submit|keydown|keyup|keypress|mousedown|mouseup|dblclick|load|error|focus|blur)\s*=\s*["\']([A-Za-z_$][\w$]*)\s*\(/', $html, $hm)) {
+        foreach (array_unique($hm[1]) as $fn) {
+            if (isset($defined[$fn]) || in_array($fn, $jsKeywords, true)) continue;
+            $errors[] = "$name: 内联事件调用了未定义的函数 $fn()（点击会毫无反应）";
         }
     }
 }

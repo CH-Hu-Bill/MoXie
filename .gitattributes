@@ -1,2 +1,8 @@
 # Shell 包装脚本必须保持 LF（CRLF 会破坏 #!/bin/sh shebang）
 web/bin/* text eol=lf
+
+# Windows 脚本：仓库内统一 CRLF；在任何平台 checkout / 打包都保持一致
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.vbs text eol=crlf

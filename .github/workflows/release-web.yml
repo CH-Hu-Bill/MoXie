@@ -9,7 +9,13 @@ permissions:
   contents: write
 
 jobs:
+  # 发布门禁：Windows 云端实测（脚本编码 + 全站 PHP 告警 + 真实浏览器点按钮）
+  # 不过就不发版，避免再把「作业页按钮全失灵 / 安装包乱码」这种问题发出去
+  windows-smoke:
+    uses: ./.github/workflows/windows-smoke.yml
+
   release:
+    needs: windows-smoke
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,6 +35,9 @@ jobs:
       - name: Verify page dependencies
         # 防止「用了 common.js 的函数却没引入」这类静默失败再次漏网
         run: php scripts/check_page_deps.php
+
+      - name: Verify Windows script encodings
+        run: php scripts/check_windows_package.php
 
       - name: Fetch bundled static ffmpeg (Linux x86_64)
         # 2.2.x：视频压缩优先用随包 ffmpeg，系统没有也能压。
@@ -88,48 +97,34 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: ListenWrite Web v${{ steps.version.outputs.version }}
           body: |
-            ## Web v${{ steps.version.outputs.version }}（2.2）
+            ## Web v${{ steps.version.outputs.version }}
 
-            ### 2.3.0（按问题清单逐项修复）
-            - **作业**：顶部返回键恢复可用；去掉重复返回键；视图导航与状态移到顶部栏；历史页左右独立滚动；编辑页字号自适应
-            - **展示大屏**：单词按卡片自适应占满（26px→62px，长词完整显示不截断）；作业行与公告恢复滚动（原先引用的滚动函数不存在）
-            - **设置**：AI 改为「获取模型列表 → 选模型 → 测试连接」，能力三态（支持/不支持/不确定）可手动指定；
+            ### 2.3.2（本次修复）
+            - **作业页所有按钮点不动**：`$hwVision` 在输出之后才赋值，PHP 8 的
+              “Undefined variable” 警告被写进内联 `<script>`，整段 JS 语法错误，
+              导致除返回键外全部按钮失灵。已改为「先算后用」，并用 `json_encode` 输出。
+            - **作业页顶部栏**：去掉视图切换框，只保留状态文字；切换改为页内「返回」，
+              公告跑马灯不再被右侧按钮挤占（窄屏自动隐藏状态文字）。
+            - **设置页视觉能力**：移除「图片识别能力未检测」历史徽标。手动选「支持/不支持」
+              即为准，测试连接实测可自动修正；作业页「AI 转文本」按同一判定放行。
+            - **Windows 安装包乱码**：所有 `.bat` 改为纯 ASCII + CRLF，去掉 `chcp 65001`
+              与文件内中文（中文统一由 PowerShell 输出）；`.ps1` 保持 UTF-8 BOM。
+            - **后台任务闪黑窗**：视频首帧/压缩队列改用 `wscript //B run-cron-hidden.vbs`
+              隐藏启动，每分钟不再弹命令行窗口；更新器会重注册任务，已有安装升级即生效。
+            - **更新器编码**：非 git 更新保留 `.ps1` 的 BOM，避免更新一次后中文变乱码。
+            - **CI**：新增 Windows 云测试（脚本编码 + 全站 E_ALL 零告警 + 真实 Chromium
+              点完作业页每个按钮），发布前必须通过；页面依赖自检新增「内联事件调用未定义函数」。
+
+            ### 2.3.0
+            - **作业**：顶部返回键恢复可用；去掉重复返回键；历史页左右独立滚动；编辑页字号自适应
+            - **展示大屏**：单词按卡片自适应占满（26px→62px，长词完整显示不截断）；作业行与公告恢复滚动
+            - **设置**：AI 改为「获取模型列表 → 选模型 → 测试连接」，能力三态可手动指定；
               保存按钮统一到左侧栏顶部，有改动时高亮提醒；左右独立滚动
-            - **管理后台**：左右独立滚动；新增「服务器能力」面板（ffmpeg/编码器/proc_open/ZipArchive）；
-              公告发布页优化
-            - **班级史记 / 默写记录**：左右独立滚动；任务卡文字不再重叠
-            - **图集**：上传中禁止继续添加；定位等图片加载完成并带重试；视频关闭后保留缓冲（不再每次重载）
+            - **管理后台**：左右独立滚动；新增「服务器能力」面板（ffmpeg/编码器/proc_open/ZipArchive）
+            - **图集**：上传中禁止继续添加；定位等图片加载完成并带重试；视频关闭后保留缓冲
             - **压缩上传**：卡片重做为「文件名 → 原图/预览图（可点击放大对比）→ 压缩选项」；
-              视频压缩不再卡在「压缩中」（新增僵尸任务回收）；ffmpeg 随包内置
+              视频压缩不再卡在「压缩中」（僵尸任务回收）；ffmpeg 随包内置
             - **小游戏**：新建班级默认每天 5 分钟
-            - 新增 `scripts/check_page_deps.php` 页面依赖自检，已接入 CI
-
-            ### 2.2.3 修复
-            - 一键更新后 `bin/ffmpeg` 被压成 0640（更新器 copy 后统一 chmod），
-              导致「找不到 ffmpeg，无法压缩」。更新器改为保留源文件执行位，
-              查找时也会自动补回 0755（老版本升上来立即生效）
-            - 回滚/覆盖更新同样保留可执行位
-
-            ### 2.2.2 修复
-            - **后台「开始更新」点了没反应**：admin.php 漏引 common.js，`lwConfirm` 未定义导致
-              点击时抛 ReferenceError。已补上引入并加兜底，之后可正常一键更新
-            - **ffmpeg 查找**：`web/bin/ffmpeg` 之前是 644 权限的转发脚本（系统没装就失效）。
-              改为 755 + 多路径探测，并支持在 `inc/config.php` 用 `ffmpeg_path` 指定；
-              查找时会实际执行 `-version` 验证，不再只看文件存在
-            - 未检测到 ffmpeg 时给出明确提示（装 ffmpeg 或放到 `runtime/ffmpeg/bin/`）
-
-            ### 新功能
-            - **作业展示**：主页新增「作业」，每天各科作业可在网页录入（手写板 + AI 转文本），并同步到展示大屏
-            - **压缩上传**：图片 >5MB、视频 >40MB 时询问是否压缩，可选强度并预览效果
-            - **展示大屏**：去掉「好好学习 天天向上」，改为「最近任务 / 作业」切换；单词卡字号显著加大
-            - **班级设置**：左侧分区菜单；AI 设置会自动检测模型是否支持图片识别
-            - **任务查看**：改为「先选日期，再选任务」
-            - **全站字号**：整体加大，后排更易看清
-
-            ### 修复
-            - 视频缓存不生效、重复下载；图集上传提示被弹窗遮挡
-            - 4K/H.265 视频在 Edge 无法播放时给出明确提示并提供下载
-            - 班级史记日历不可编辑日期几乎看不见
 
             ### 升级说明
             - 源码包：`ListenWrite-web-${{ steps.version.outputs.version }}.zip`

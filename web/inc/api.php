@@ -404,19 +404,36 @@ class AIClient
     }
 
     /**
-     * 读取缓存的视觉能力标记。
-     * 结构 settings['ai_vision_{classId}'] = ['supported'=>bool,'model'=>string,'checked_at'=>int]
-     * 返回 true / false / null（未检测过）
+     * 模型是否支持图片输入（三态判定的唯一出口）。
+     *
+     * 优先级：用户手动选择（设置页三态）> 「测试连接」探针缓存 > 未知。
+     * 为什么手动选择优先：用户明确点了「支持」或「不支持」，界面就不该再出现
+     * “未检测”这种自相矛盾的状态（2.3.1 的历史遗留问题）。
+     * 返回 true / false / null（null=不确定，调用方按“可以尝试”处理，不拦截）。
      */
     public static function visionCapability($classId)
     {
         $settings = Database::getSettings();
-        $v = $settings['ai_vision_' . $classId] ?? null;
-        if (!is_array($v) || !isset($v['supported'])) return null;
-        // 换了模型就视为未检测
+
+        // 1) 手动三态
+        $ai = $settings['ai_' . $classId] ?? null;
+        if (is_array($ai)) {
+            $v = (string)($ai['vision'] ?? '');
+            if ($v === 'yes') return true;
+            if ($v === 'no') return false;
+            if ($v !== 'unknown') {
+                // 老数据没有 vision 字段：回退旧的布尔字段
+                $legacy = $ai['vision_supported'] ?? null;
+                if ($legacy !== null) return (bool)$legacy;
+            }
+        }
+
+        // 2) 探针缓存（换了模型就视为未检测）
+        $cache = $settings['ai_vision_' . $classId] ?? null;
+        if (!is_array($cache) || !isset($cache['supported'])) return null;
         $cfg = self::getConfig($classId);
-        if ($cfg !== null && (string)($v['model'] ?? '') !== $cfg['model']) return null;
-        return (bool)$v['supported'];
+        if ($cfg !== null && (string)($cache['model'] ?? '') !== $cfg['model']) return null;
+        return (bool)$cache['supported'];
     }
 
     /** 写入视觉能力缓存 */

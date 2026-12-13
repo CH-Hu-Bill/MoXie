@@ -221,9 +221,10 @@ if (!in_array($aiVision, ['yes', 'no', 'unknown'], true)) {
     $aiVision = $legacy === true ? 'yes' : ($legacy === false ? 'no' : 'unknown');
     if ($aiVisionSource === '') $aiVisionSource = 'probe';
 }
-// 视觉（多模态）能力：true=支持 / false=不支持 / null=还没检测过
-require_once 'inc/api.php';
-$aiVisionState = AIClient::isConfigured($classId) ? AIClient::visionCapability($classId) : null;
+// 视觉（多模态）能力由下方「图片识别能力」三态选择器唯一负责：
+// 用户手动指定 > 测试连接实测 > 内置库判断。
+// 顶部不再显示能力徽标——历史版本里它只读探针缓存，用户手动选「支持」后仍显示
+// 「未检测」，属于自相矛盾的历史遗留，已移除。
 // 英文字体：''=默认手写字体 / 'andika'=教学字体（按班级，全局生效）
 $enFont = (($settings['font_' . $classId] ?? '') === 'andika') ? 'andika' : '';
 // 作文默写方式：思维导图（默认） / 中文
@@ -343,23 +344,6 @@ $classMusicUrl = music_get_class_url($classId);
         }
         /* 分组切换：非当前分组隐藏（保留 DOM，保存逻辑不受影响） */
         .st-card.is-hidden { display: none; }
-
-        /* AI 视觉能力标记 */
-        .ai-vision-badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 4px 10px;
-            border-radius: 999px;
-            font-size: 14px;
-            line-height: 1.4;
-            border: 2px solid;
-            margin-left: 6px;
-            vertical-align: 1px;
-        }
-        .ai-vision-badge.ok { background: #f0fff4; border-color: #2e7d32; color: #2e7d32; }
-        .ai-vision-badge.no { background: #fff5f5; border-color: var(--red); color: #c0392b; }
-        .ai-vision-badge.unknown { background: var(--old-paper); border-color: #b9b2a8; color: #7b746b; }
 
         @media (max-width: 760px) {
             .st-layout { grid-template-columns: 1fr; }
@@ -523,19 +507,6 @@ $classMusicUrl = music_get_class_url($classId);
             </div>
             <div style="font-size:15px;color:#666;line-height:1.7;margin-bottom:12px;">
                 配置后本班级的 AI 功能（智能补全、翻译等）使用该接口，仅对本班级生效，Web 与 APP 共用。
-                <span id="aiVisionBadge" class="ai-vision-badge <?php echo $aiVisionState === true ? 'ok' : ($aiVisionState === false ? 'no' : 'unknown'); ?>">
-                    <?php
-                    if (!AIClient::isConfigured($classId)) {
-                        echo '未配置 AI';
-                    } elseif ($aiVisionState === true) {
-                        echo '✓ 支持图片识别';
-                    } elseif ($aiVisionState === false) {
-                        echo '✕ 不支持图片识别';
-                    } else {
-                        echo '? 图片识别能力未检测';
-                    }
-                    ?>
-                </span>
             </div>
             <div style="font-size:14px;color:#888;line-height:1.7;margin-bottom:12px;">
                 作业手写板的「AI 转文本」需要模型支持<b>图片输入（多模态）</b>。建议流程：
@@ -925,28 +896,6 @@ $classMusicUrl = music_get_class_url($classId);
                 else showToast(d.error || '连接失败', 'error');
             } catch(e) { showToast('网络异常，请重试', 'error'); }
             btn.disabled = false; btn.textContent = '测试连接';
-        }
-        /** 渲染视觉能力检测结果：支持=绿标，不支持=红标并提醒，检测失败=灰标 */
-        function applyVisionResult(v) {
-            const el = document.getElementById('aiVisionBadge');
-            if (!el || !v) return;
-            el.classList.remove('ok', 'no', 'unknown');
-            if (!v.checked) {
-                el.classList.add('unknown');
-                el.textContent = '? 图片识别能力未检测';
-                if (v.message) showToast(v.message, 'warn');
-                return;
-            }
-            if (v.supported) {
-                el.classList.add('ok');
-                el.textContent = '✓ 支持图片识别';
-                showToast(v.message || '该模型支持图片识别', 'success');
-            } else {
-                el.classList.add('no');
-                el.textContent = '✕ 不支持图片识别';
-                // 单独再提示一次：这直接影响作业手写板能否用 AI 转文本
-                showToast(v.message || '该模型不支持图片识别', 'error');
-            }
         }
 
         /* ===== 2.2：设置页侧边分区切换（常驻菜单，不跳页、不丢未保存内容） ===== */

@@ -298,11 +298,14 @@ try {
 # 为什么需要：PHP-FPM / 部分环境禁用了 proc_open，Web 请求里不能直接调 ffmpeg；
 # 而视频压缩动辄几十秒，绝不能放进上传请求里等着。这里注册一个每分钟跑一次的
 # 后台任务，负责「补首帧缩略图」和「处理压缩队列」，装完即生效，无需手动加 cron。
-Step '注册后台任务（视频首帧 / 压缩队列，每分钟）'
+Step '注册后台任务（视频首帧 / 压缩队列，每分钟，静默运行）'
 try {
-    $jobBat = Join-Path $ScriptDir 'cron-jobs.bat'
-    if (-not (Test-Path $jobBat)) { throw '缺少 cron-jobs.bat' }
-    $jAction = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"`"$jobBat`"`""
+    # 必须用 wscript + VBS 以「隐藏窗口」方式启动：
+    # 直接让计划任务跑 cmd.exe /c cron-jobs.bat 会每分钟闪一次黑色命令行窗口，
+    # 上课时非常刺眼（2.3.1 的真实反馈）。VBS 的 Run(..., 0, True) 全程无窗口。
+    $jobVbs = Join-Path $ScriptDir 'run-cron-hidden.vbs'
+    if (-not (Test-Path $jobVbs)) { throw '缺少 run-cron-hidden.vbs' }
+    $jAction = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "//B `"$jobVbs`""
     # 首次 2 分钟后开始，之后每 1 分钟重复；RepetitionDuration 给 10 年近似“永久”
     $jTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) `
                     -RepetitionInterval (New-TimeSpan -Minutes 1) `
@@ -312,11 +315,11 @@ try {
                     -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
     $jPrincipal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskName $JobTask -Action $jAction -Trigger $jTrigger -Settings $jSettings -Principal $jPrincipal -Force | Out-Null
-    Ok '已注册后台任务（每分钟：首帧缩略图 + 视频压缩）'
+    Ok '已注册后台任务（每分钟：首帧缩略图 + 视频压缩，无窗口）'
 } catch {
     Warn "后台任务注册失败：$($_.Exception.Message)"
     Write-Host '   影响：视频压缩不会自动执行（缩略图仍在上传时同步生成）。' -ForegroundColor Yellow
-    Write-Host '   补救：手动在「任务计划程序」新建任务，每 1 分钟运行 scripts\cron-jobs.bat' -ForegroundColor Yellow
+    Write-Host '   补救：手动在「任务计划程序」新建任务，每 1 分钟运行 wscript.exe //B scripts\run-cron-hidden.vbs' -ForegroundColor Yellow
 }
 
 # ---------------- 启动 ----------------
@@ -339,7 +342,7 @@ Write-Host " 本机访问 : http://127.0.0.1:$Port"
 foreach ($ip in $ips) { Write-Host " 内网访问 : http://${ip}:$Port" }
 Write-Host ' 数据目录 : web\data\'
 Write-Host ' 停止服务 : 任务管理器结束 php.exe，或运行 uninstall.bat'
-Write-Host ' 后台任务 : 计划任务「ListenWrite Background Jobs」每分钟处理首帧与视频压缩（卸载时一并移除）'
+Write-Host ' 后台任务 : 计划任务「ListenWrite Background Jobs」每分钟处理首帧与视频压缩（静默、无窗口，卸载时一并移除）'
 Write-Host '==============================================' -ForegroundColor Green
 if (-not $taskOk) {
     Write-Host ''

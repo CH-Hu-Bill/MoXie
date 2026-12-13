@@ -101,7 +101,8 @@ composer require php-ffmpeg/php-ffmpeg:^1.4
 真正转码由 `bin/compress_gallery.php` 完成。
 
 > 本地部署（Windows 安装器 / `scripts/dev.sh start`）**会自动注册后台任务**，无需手动配置：
-> Windows → 计划任务「ListenWrite Background Jobs」每分钟跑 `scripts/cron-jobs.bat`；
+> Windows → 计划任务「ListenWrite Background Jobs」每分钟通过
+> `wscript //B scripts\run-cron-hidden.vbs` 静默运行 `cron-jobs.bat`（无命令行窗口）；
 > Linux/macOS → `dev.sh start` 自动写入 crontab（`dev.sh cron` / `cron-remove` 可手动管理）。
 > 没有 cron 的环境（Termux、临时 `php -S`）也不用管：上传后网页会调用 `compress_tick`
 > 逐条推进压缩（每次 15 秒，超时自动退回 pending）。

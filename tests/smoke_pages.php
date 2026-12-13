@@ -1,0 +1,211 @@
+<?php
+/**
+ * 全站页面冒烟测试（CI 与本地都能跑，零依赖）。
+ *
+ * 背景：2.3.1 的作业页因为一个「先使用后定义」的 PHP 变量，把
+ * “Warning: Undefined variable” 直接写进了 <script>，导致整段 JS 语法错误，
+ * 页面上除返回键外所有按钮全部失灵。这类问题靠肉眼看代码很难发现，
+ * 必须真的把页面渲染出来检查。
+ *
+ * 本脚本做四件事：
+ *   1. 逐页请求（带演示班级 id），断言 HTTP 200 / 允许的跳转
+ *   2. 断言 HTML 里没有 PHP 错误文本（Warning / Notice / Deprecated / Fatal）
+ *   3. 断言页面引用的本地 css/js 都能取到 200（防止版本号/文件名写错）
+ *   4. 用 `node --check` 语法校验每段内联 <script>（node 不存在时跳过）
+ *
+ * 用法：
+ *   php tests/smoke_pages.php http://127.0.0.1:8770 demo001
+ *   LW_BASE_URL=... LW_CLASS_ID=... php tests/smoke_pages.php
+ */
+
+$base = $argv[1] ?? (getenv('LW_BASE_URL') ?: 'http://127.0.0.1:8770');
+$cid  = $argv[2] ?? (getenv('LW_CLASS_ID') ?: 'demo001');
+$base = rtrim($base, '/');
+
+$pages = [
+    'index.php' => 200,
+    'main.php' => 200,
+    'words.php' => 200,
+    'task.php' => 200,
+    'gallery.php' => 200,
+    'history.php' => 200,
+    'history_book.php' => 200,
+    'settings.php' => 200,
+    'homework.php' => 200,
+    'display.php' => 200,
+    'games.php' => 200,
+    'help.php' => 200,
+    'music.php' => 200,
+    'export.php' => 200,
+    'admin.php' => 200,
+];
+
+$errors = [];
+$checked = 0;
+
+function httpGet(string $url): array
+{
+    $ctx = stream_context_create([
+        'http' => [
+            'method' => 'GET',
+            'timeout' => 20,
+            'ignore_errors' => true,
+            'follow_location' => 0,
+            'header' => "User-Agent: ListenWrite-Smoke/1.0\r\n",
+        ],
+    ]);
+    $body = @file_get_contents($url, false, $ctx);
+    $status = 0;
+    $headers = $http_response_header ?? [];
+    if ($headers && preg_match('#^HTTP/\S+\s+(\d{3})#', $headers[0], $m)) $status = (int)$m[1];
+    return [$status, $body === false ? '' : $body, $headers];
+}
+
+function resolveUrl(string $base, string $ref): ?string
+{
+    $ref = trim($ref);
+    if ($ref === '' || str_starts_with($ref, 'data:') || str_starts_with($ref, '#')) return null;
+    if (preg_match('#^https?://#i', $ref)) {
+        // 只检查本站资源
+        $host = parse_url($base, PHP_URL_HOST);
+        $refHost = parse_url($ref, PHP_URL_HOST);
+        return ($host && $refHost === $host) ? $ref : null;
+    }
+    if (str_starts_with($ref, '//')) return null;
+    $p = parse_url($base);
+    $origin = ($p['scheme'] ?? 'http') . '://' . ($p['host'] ?? '127.0.0.1') . (isset($p['port']) ? ':' . $p['port'] : '');
+    if (str_starts_with($ref, '/')) return $origin . $ref;
+    $dir = rtrim(dirname($p['path'] ?? '/'), '/');
+    return $origin . $dir . '/' . $ref;
+}
+
+$node = trim((string)@shell_exec('node --version 2>/dev/null'));
+$nodeOk = $node !== '';
+$tmpDir = sys_get_temp_dir() . '/lw-smoke-' . getmypid();
+@mkdir($tmpDir, 0777, true);
+
+$inlinedScripts = [];
+
+foreach ($pages as $page => $expect) {
+    $url = $base . '/' . $page . '?id=' . urlencode($cid);
+    [$status, $body, $headers] = httpGet($url);
+    $checked++;
+
+    if ($status !== $expect) {
+        $errors[] = "$page: 期望 HTTP $expect，实际 $status";
+        continue;
+    }
+    if ($body === '') continue;
+
+    // 2) PHP 错误文本
+    if (preg_match('/(?:<b>)?(Warning|Notice|Deprecated|Fatal error|Parse error)(?:<\/b>)?:\s/', $body, $m)) {
+        $pos = mb_strpos($body, $m[0]);
+        $snippet = mb_substr($body, max(0, $pos - 80), 220, 'UTF-8');
+        $errors[] = "$page: 页面包含 PHP 错误（{$m[1]}）→ " . preg_replace('/\s+/', ' ', $snippet);
+    }
+
+    // 3) 本地 css/js 资源
+    $refs = [];
+    if (preg_match_all('#<(?:script|link)\b[^>]*(?:src|href)=["\']([^"\']+)["\']#i', $body, $m)) {
+        foreach ($m[1] as $ref) {
+            if (preg_match('#\.(css|js)(?:\?|$)#i', $ref)) $refs[] = $ref;
+        }
+    }
+    foreach (array_unique($refs) as $ref) {
+        $abs = resolveUrl($url, $ref);
+        if ($abs === null) continue;
+        [$rs] = httpGet($abs);
+        if ($rs !== 200) $errors[] = "$page: 引用的资源取不到（$rs）→ $ref";
+    }
+
+    // 4) 收集内联脚本（过滤 JSON-LD）
+    if (preg_match_all('#<script\b([^>]*)>(.*?)</script>#is', $body, $m, PREG_SET_ORDER)) {
+        foreach ($m as $one) {
+            $attrs = $one[1];
+            if (preg_match('/\bsrc\s*=/i', $attrs)) continue;
+            if (preg_match('/type\s*=\s*["\'](?:application\/ld\+json|application\/json|text\/template)["\']/i', $attrs)) continue;
+            $js = trim($one[2]);
+            if ($js === '') continue;
+            $inlinedScripts[] = [$page, $js];
+        }
+    }
+}
+
+// 4b) 内联脚本语法检查
+if ($nodeOk) {
+    $i = 0;
+    foreach ($inlinedScripts as [$page, $js]) {
+        $i++;
+        $f = $tmpDir . '/inline-' . $i . '.js';
+        file_put_contents($f, $js);
+        $out = [];
+        $code = 0;
+        exec('node --check ' . escapeshellarg($f) . ' 2>&1', $out, $code);
+        if ($code !== 0) {
+            $errors[] = "$page: 内联 <script> 存在语法错误 → " . implode(' | ', array_slice($out, 0, 4));
+        }
+    }
+}
+
+// 5) 后台登录后的页面（admin.php 是最大的单页，2.2.2 的「开始更新没反应」就出在这里）
+//    设置 LW_ADMIN_PASSWORD 才执行；演示数据生成的后台口令是 admin12345。
+$adminPw = (string)(getenv('LW_ADMIN_PASSWORD') ?: '');
+if ($adminPw !== '' && function_exists('curl_init')) {
+    $jar = tempnam(sys_get_temp_dir(), 'lw-cookie-');
+    $adminUrl = $base . '/admin.php';
+    $ch = curl_init($adminUrl);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_COOKIEJAR => $jar,
+        CURLOPT_COOKIEFILE => $jar,
+        CURLOPT_TIMEOUT => 20,
+    ]);
+    $loginPage = (string)curl_exec($ch);
+    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    if ($code !== 200) {
+        $errors[] = "admin.php(登录页): 期望 200，实际 $code";
+    } elseif (!preg_match('/name="csrf_token" value="([^"]+)"/', $loginPage, $m)) {
+        $errors[] = 'admin.php(登录页): 找不到 CSRF token，无法验证登录后的页面';
+    } else {
+        curl_setopt($ch, CURLOPT_URL, $adminUrl);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query([
+            'action' => 'admin_login',
+            'csrf_token' => $m[1],
+            'password' => $adminPw,
+        ]));
+        $dash = (string)curl_exec($ch);
+        $dashCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        if ($dashCode !== 200) {
+            $errors[] = "admin.php(登录后): 期望 200，实际 $dashCode";
+        } else {
+            if (strpos($dash, '管理员登录') !== false && strpos($dash, 'name="password"') !== false) {
+                $errors[] = 'admin.php: 使用演示口令登录失败（检查 config.php 是否被覆盖）';
+            }
+            if (preg_match('/(?:<b>)?(Warning|Notice|Deprecated|Fatal error|Parse error)(?:<\/b>)?:\s/', $dash, $em)) {
+                $errors[] = 'admin.php(登录后): 页面包含 PHP 错误（' . $em[1] . '）';
+            }
+            $checked++;
+        }
+    }
+    curl_close($ch);
+    @unlink($jar);
+}
+
+// 清理
+foreach (glob($tmpDir . '/*') ?: [] as $f) @unlink($f);
+@rmdir($tmpDir);
+
+if ($errors) {
+    fwrite(STDERR, "✗ 冒烟测试失败（{$checked} 个页面，" . count($errors) . " 个问题）：\n");
+    foreach (array_unique($errors) as $e) fwrite(STDERR, "  - $e\n");
+    exit(1);
+}
+
+printf(
+    "✓ 冒烟测试通过：%d 个页面，%d 段内联脚本%s\n",
+    $checked,
+    count($inlinedScripts),
+    $nodeOk ? '（node 语法校验已执行）' : '（未安装 node，跳过 JS 语法校验）'
+);

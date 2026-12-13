@@ -1,0 +1,117 @@
+name: Windows Smoke Test
+
+# 发布前的 Windows 门禁：
+#   - 脚本编码（bat 纯 ASCII + CRLF、ps1 带 BOM、后台任务静默）
+#   - 全站页面在 E_ALL 下零 PHP 告警
+#   - 真实 Chromium 把作业页每个按钮点一遍（2.3.1「按钮全失灵」的根因只有真跑才抓得到）
+# release-web / release-installer 通过 workflow_call 依赖本工作流，测试不过就不发版。
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - '.github/workflows/windows-smoke.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-web:
+    name: Windows web smoke (pages + real browser)
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, curl, gd, fileinfo, zip, exif
+          coverage: none
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Show environment
+        shell: pwsh
+        run: |
+          [System.Environment]::OSVersion.VersionString
+          $PSVersionTable.PSVersion.ToString()
+          php -v
+          node -v
+
+      - name: Verify Windows script encodings
+        shell: pwsh
+        run: php scripts/check_windows_package.php
+
+      - name: Verify page dependencies
+        shell: pwsh
+        run: php scripts/check_page_deps.php
+
+      - name: Seed demo data
+        shell: pwsh
+        run: php tests/seed_demo.php --force
+
+      - name: Start PHP server (display_errors=1, E_ALL)
+        shell: pwsh
+        run: |
+          $phpArgs = @(
+            '-d','display_errors=1',
+            '-d','error_reporting=E_ALL',
+            '-d','log_errors=0',
+            '-S','127.0.0.1:8770','router.php'
+          )
+          $p = Start-Process -FilePath 'php' -ArgumentList $phpArgs -WorkingDirectory (Join-Path $PWD 'web') -PassThru -WindowStyle Hidden
+          Add-Content -Path $env:GITHUB_ENV -Value "LW_PID=$($p.Id)"
+          $ok = $false
+          for ($i = 0; $i -lt 40; $i++) {
+            try {
+              $r = Invoke-WebRequest -Uri 'http://127.0.0.1:8770/index.php' -UseBasicParsing -TimeoutSec 3
+              if ($r.StatusCode -eq 200) { $ok = $true; break }
+            } catch {}
+            Start-Sleep -Seconds 1
+          }
+          if (-not $ok) { throw 'PHP server did not start on :8770' }
+
+      - name: Page smoke (all pages, zero PHP warnings)
+        shell: pwsh
+        env:
+          LW_ADMIN_PASSWORD: admin12345
+        run: php tests/smoke_pages.php http://127.0.0.1:8770 demo001
+
+      - name: Install Playwright + Chromium
+        working-directory: tests/ui
+        shell: pwsh
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install chromium
+
+      - name: UI regression (every control must work)
+        working-directory: tests/ui
+        shell: pwsh
+        env:
+          LW_BASE_URL: http://127.0.0.1:8770
+          LW_CLASS_ID: demo001
+        run: node smoke.mjs
+
+      - name: Upload failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-ui-failure
+          path: tests/ui/test-results/**
+          if-no-files-found: ignore
+
+      - name: Stop server
+        if: always()
+        shell: pwsh
+        run: if ($env:LW_PID) { Stop-Process -Id $env:LW_PID -Force -ErrorAction SilentlyContinue }

@@ -60,13 +60,21 @@ function Update-FromGitHub {
     } else {
         Copy-Item -Path (Join-Path $src '*') -Destination $Root -Recurse -Force
     }
-    # GitHub 归档中的 .bat/.vbs 为 LF 换行；Windows 下批处理需 CRLF，覆盖后统一转换
-    Get-ChildItem -Path $Root -Recurse -Include '*.bat', '*.vbs' -File -ErrorAction SilentlyContinue | ForEach-Object {
-        try {
-            $t = [System.IO.File]::ReadAllText($_.FullName)
-            $t = ($t -replace "`r`n", "`n") -replace "`n", "`r`n"
-            [System.IO.File]::WriteAllText($_.FullName, $t)
-        } catch {}
+    # GitHub 归档里的 .bat/.vbs/.ps1 是 LF 换行（Windows 批处理需要 CRLF）。
+    # 同时必须保住编码：.ps1 含中文，PowerShell 5.1 只认「UTF-8 with BOM」；
+    # .bat/.vbs 必须保持 ASCII/无 BOM，否则 cmd.exe 会按系统代码页读出乱码。
+    $scriptsDir = Join-Path $Root 'scripts'
+    if (Test-Path $scriptsDir) {
+        Get-ChildItem -Path $scriptsDir -Recurse -Include '*.bat', '*.vbs', '*.ps1' -File -ErrorAction SilentlyContinue | ForEach-Object {
+            try {
+                $bytes = [System.IO.File]::ReadAllBytes($_.FullName)
+                $hasBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
+                $t = [System.IO.File]::ReadAllText($_.FullName)
+                $t = ($t -replace "`r`n", "`n") -replace "`n", "`r`n"
+                $withBom = $hasBom -or ($_.Extension -eq '.ps1')
+                [System.IO.File]::WriteAllText($_.FullName, $t, (New-Object System.Text.UTF8Encoding($withBom)))
+            } catch {}
+        }
     }
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
     Write-Host '    代码已更新（web\data、config.php、offline、runtime 均保留）' -ForegroundColor Green

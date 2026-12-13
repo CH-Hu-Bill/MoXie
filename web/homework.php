@@ -205,26 +205,10 @@ foreach ($subjects as $key => $label) {
 $dateCounts = [];
 foreach ($byDate as $d => $map) $dateCounts[$d] = count($map);
 
-$pageTitle = '作业';
-require 'inc/head.php';
-?>
-<link rel="stylesheet" href="homework.css?v=1">
-<body>
-<script>
-var CSRF_TOKEN = '<?php echo $csrfToken; ?>';
-var HW_CID = '<?php echo htmlspecialchars($classId, ENT_QUOTES, 'UTF-8'); ?>';
-var HW_TODAY = '<?php echo $today; ?>';
-var HW_SUBJECTS = <?php echo json_encode($subjects, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
-var HW_BY_DATE = <?php echo json_encode($byDate, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
-var HW_DATE_COUNTS = <?php echo json_encode($dateCounts, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
-var HW_INIT_VIEW = '<?php echo in_array(reqGet('view'), ['today', 'history'], true) ? reqGet('view') : 'home'; ?>';
-var HW_INIT_DATE = '<?php echo preg_match('/\A\d{4}-\d{2}-\d{2}\z/', reqGet('date')) ? reqGet('date') : ''; ?>';
-// 2.2.x：AI 视觉能力三态（yes/no/unknown），由设置页的模型选择决定
-var HW_VISION = '<?php echo htmlspecialchars($hwVision, ENT_QUOTES, 'UTF-8'); ?>';
-</script>
-<?php
-$backUrl = 'main.php?id=' . $classId;
-// 2.2.x：读取本班 AI 视觉能力三态，决定「AI 转文本」是否可用
+// 2.2.x：AI 视觉能力三态（yes/no/unknown）。
+// 必须在输出 <script> 之前算好：之前写在 <script> 后面，PHP 8 会抛出
+// “Undefined variable $hwVision”，警告文本被塞进 JS 字符串 → 整段脚本语法错误
+// → 页面上除返回键外所有按钮都点不动。这类顺序问题一律以「先算后用」为准。
 $hwVision = 'unknown';
 try {
     $hwSettings = Database::getSettings();
@@ -243,15 +227,30 @@ try {
     $hwVision = 'unknown';
 }
 
+$pageTitle = '作业';
+require 'inc/head.php';
+?>
+<link rel="stylesheet" href="homework.css?v=2">
+<body>
+<script>
+var CSRF_TOKEN = '<?php echo $csrfToken; ?>';
+var HW_CID = '<?php echo htmlspecialchars($classId, ENT_QUOTES, 'UTF-8'); ?>';
+var HW_TODAY = '<?php echo $today; ?>';
+var HW_SUBJECTS = <?php echo json_encode($subjects, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+var HW_BY_DATE = <?php echo json_encode($byDate, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+var HW_DATE_COUNTS = <?php echo json_encode($dateCounts, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+var HW_INIT_VIEW = '<?php echo in_array(reqGet('view'), ['today', 'history'], true) ? reqGet('view') : 'home'; ?>';
+var HW_INIT_DATE = '<?php echo preg_match('/\A\d{4}-\d{2}-\d{2}\z/', reqGet('date')) ? reqGet('date') : ''; ?>';
+// 用 json_encode 输出枚举值：即使将来这里出任何 PHP 提示，也不会破坏 JS 字符串
+var HW_VISION = <?php echo json_encode($hwVision); ?>;
+</script>
+<?php
+$backUrl = 'main.php?id=' . $classId;
 $className = $class['name'];
 $pageTitle = '作业';
-// 2.2.x：视图导航与状态放到顶部栏，主内容区只放内容（省空间、沉浸感更好）
-$rightContent = '<div class="hw-nav" id="hwNav">'
-    . '<button type="button" class="hw-nav-btn is-active" data-view="home" onclick="showHome()">首页</button>'
-    . '<button type="button" class="hw-nav-btn" data-view="today" onclick="showHomeView(\'today\')">And now</button>'
-    . '<button type="button" class="hw-nav-btn" data-view="history" onclick="showHomeView(\'history\')">历史</button>'
-    . '<span class="hw-nav-status" id="hwNavStatus"></span>'
-    . '</div>';
+// 2.2.x：顶部栏只做状态显示（不放视图切换，避免挤占公告跑马灯）。
+// 视图切换由落地页两块大字 + 页内「返回」按钮完成。
+$rightContent = '<span class="hw-status" id="hwNavStatus" aria-live="polite"></span>';
 require 'inc/header.php';
 ?>
 
@@ -277,11 +276,25 @@ require 'inc/header.php';
 
   <!-- ===== 当天作业 ===== -->
   <div class="hw-view" id="hwToday" style="display:none;">
+    <div class="hw-view-head">
+      <button type="button" class="hw-back-home" onclick="showHome()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        返回
+      </button>
+      <span class="hw-view-title">And now · 今天</span>
+    </div>
     <div class="hw-board" id="hwBoard"></div>
   </div>
 
   <!-- ===== 历史 ===== -->
   <div class="hw-view hw-view-history" id="hwHistory" style="display:none;">
+    <div class="hw-view-head">
+      <button type="button" class="hw-back-home" onclick="showHome()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        返回
+      </button>
+      <span class="hw-view-title">历史 · 按日期翻看</span>
+    </div>
     <div class="hw-history-split">
       <div class="hw-cal-wrap">
         <div class="hw-cal-head">
@@ -372,6 +385,6 @@ require 'inc/header.php';
 <!-- 顶部返回键依赖 common.js 的 showOkOverlayThen；此前漏引导致按钮失效 -->
 <script src="common.js?v=15"></script>
 <script src="lib/homework_pad.js?v=1"></script>
-<script src="homework.js?v=1"></script>
+<script src="homework.js?v=2"></script>
 </body>
 </html>
