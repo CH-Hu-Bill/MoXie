@@ -86,7 +86,12 @@ function lwCopyTree(string $src, string $dst, array $excludeRel = []): bool {
             if (!lwCopyTree($from, $to, $excludeRel)) return false;
         } else {
             if (!@copy($from, $to)) return false;
-            @chmod($to, 0640);
+            // 默认收紧到 0640；但源文件本身带执行位时必须保留（如 bin/ffmpeg 转发脚本）。
+            // 早前一律 chmod 0640，导致一键更新后 bin/ffmpeg 变成不可执行，
+            // 系统没装 ffmpeg 的机器会表现为「找不到 ffmpeg，无法压缩」。
+            $srcPerm = @fileperms($from);
+            $keepExec = $srcPerm !== false && ($srcPerm & 0111) !== 0;
+            @chmod($to, $keepExec ? 0755 : 0640);
         }
     }
     return true;

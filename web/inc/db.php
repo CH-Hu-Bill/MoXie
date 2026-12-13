@@ -853,6 +853,12 @@ class Database {
 
         foreach ($candidates as $c) {
             if ($c === '' || !@is_file($c)) continue;
+            // 自愈：旧版一键更新会把 bin/ffmpeg 压成 0640（copy 后统一 chmod），
+            // 这里补回执行位。更新器本身在 2.2.3 已修，但老版本升上来时
+            // 执行的仍是旧更新器，所以这层兜底不能省。
+            if (DIRECTORY_SEPARATOR !== '\\' && !@is_executable($c)) {
+                @chmod($c, 0755);
+            }
             if (self::ffmpegRunnable($c)) return $binary = $c;
         }
         return $binary = null;

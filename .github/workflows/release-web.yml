@@ -50,6 +50,12 @@ jobs:
           body: |
             ## Web v${{ steps.version.outputs.version }}（2.2）
 
+            ### 2.2.3 修复
+            - 一键更新后 `bin/ffmpeg` 被压成 0640（更新器 copy 后统一 chmod），
+              导致「找不到 ffmpeg，无法压缩」。更新器改为保留源文件执行位，
+              查找时也会自动补回 0755（老版本升上来立即生效）
+            - 回滚/覆盖更新同样保留可执行位
+
             ### 2.2.2 修复
             - **后台「开始更新」点了没反应**：admin.php 漏引 common.js，`lwConfirm` 未定义导致
               点击时抛 ReferenceError。已补上引入并加兜底，之后可正常一键更新
