@@ -26,6 +26,24 @@ jobs:
             exit 1
           fi
 
+      - name: Fetch bundled static ffmpeg (Linux x86_64)
+        # 2.2.x：视频压缩优先用随包 ffmpeg，系统没有也能压。
+        # 二进制不进 git（避免仓库膨胀），只在打包时下载放进 web/bin/。
+        # 下载失败不阻断发布：包里没有二进制时，web/bin/ffmpeg 会回落到系统 ffmpeg。
+        continue-on-error: true
+        run: |
+          set -e
+          cd /tmp
+          curl -fsSL --retry 3 --max-time 300 -o ffmpeg.tar.xz \
+            https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz
+          tar -xf ffmpeg.tar.xz
+          BIN=$(find /tmp -maxdepth 3 -name ffmpeg -type f -perm -u+x | head -1)
+          if [ -z "$BIN" ]; then echo "ffmpeg binary not found in archive" >&2; exit 1; fi
+          mkdir -p "$GITHUB_WORKSPACE/web/bin"
+          cp "$BIN" "$GITHUB_WORKSPACE/web/bin/ffmpeg-x86_64"
+          chmod 755 "$GITHUB_WORKSPACE/web/bin/ffmpeg-x86_64"
+          ls -lh "$GITHUB_WORKSPACE/web/bin/ffmpeg-x86_64"
+
       - name: Build source zip
         run: |
           VERSION="${{ steps.version.outputs.version }}"

@@ -35,6 +35,10 @@ if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
     exit(0);
 }
 
+// 2.2.x：先把上次中断遗留的 processing 回收成 pending，否则会永久卡在「压缩中」
+$reaped = galleryCompressReapStale();
+if ($reaped > 0) fwrite(STDOUT, "reaped {$reaped} stale processing item(s)\n");
+
 $classes = Database::getClasses();
 $processed = 0;
 $failed = 0;
@@ -57,7 +61,8 @@ foreach ($classes as $classId => $class) {
         $id = (string)($item['id'] ?? '');
         if ($id === '') continue;
 
-        // 先占位成 processing，避免另一个 worker 重复领取
+        // 先占位成 processing + 记录开始时间，避免另一个 worker 重复领取；
+        // 开始时间用于回收僵尸任务（进程被中断后不会永久卡住）。
         $claimed = false;
         Database::updateClassData($classId, 'gallery', function ($latest) use ($id, &$claimed) {
             if (!is_array($latest)) return null;
@@ -65,6 +70,7 @@ foreach ($classes as $classId => $class) {
                 if (!is_array($it) || (string)($it['id'] ?? '') !== $id) continue;
                 if (($it['compression_status'] ?? '') !== 'pending') return null;
                 $latest[$i]['compression_status'] = 'processing';
+                $latest[$i]['compression_started_at'] = date('Y-m-d H:i:s');
                 $claimed = true;
                 return $latest;
             }
@@ -95,6 +101,7 @@ foreach ($classes as $classId => $class) {
                     foreach ($latest as $i => $it) {
                         if (!is_array($it) || (string)($it['id'] ?? '') !== $id) continue;
                         $latest[$i]['compression_status'] = 'pending';
+                        unset($latest[$i]['compression_started_at']);
                         return $latest;
                     }
                     return null;

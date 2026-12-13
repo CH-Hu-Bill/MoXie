@@ -41,6 +41,44 @@ function galleryCompressProfile(int $quality): array
 }
 
 /**
+ * 回收僵尸 processing：worker 或 tick 被中断（OOM / 进程被 kill / 终端断开）后，
+ * 状态会永久停在 processing，界面就一直显示「压缩中」。
+ * 这里把超过 $staleSec 仍未完成的 processing 退回 pending 重新排队。
+ *
+ * @return int 回收条数
+ */
+function galleryCompressReapStale(int $staleSec = 1800): int
+{
+    $reaped = 0;
+    $now = time();
+    foreach (Database::getClasses() as $cid => $class) {
+        if (!preg_match('/\A[A-Za-z0-9][A-Za-z0-9_-]*\z/D', (string)$cid)) continue;
+        try {
+            Database::updateClassData($cid, 'gallery', function ($latest) use (&$reaped, $staleSec, $now) {
+                if (!is_array($latest)) return null;
+                $changed = false;
+                foreach ($latest as $i => $it) {
+                    if (!is_array($it) || ($it['compression_status'] ?? '') !== 'processing') continue;
+                    $started = strtotime((string)($it['compression_started_at'] ?? ''));
+                    // 没有开始时间的旧数据一律视为僵尸（无法判断是否还活着）
+                    if ($started === false || ($now - $started) > $staleSec) {
+                        $latest[$i]['compression_status'] = 'pending';
+                        $latest[$i]['compression_note'] = '上次压缩未完成（进程可能被中断），已重新排队';
+                        unset($latest[$i]['compression_started_at']);
+                        $changed = true;
+                        $reaped++;
+                    }
+                }
+                return $changed ? $latest : null;
+            });
+        } catch (Throwable $e) {
+            // 单个班级失败不影响其它班级
+        }
+    }
+    return $reaped;
+}
+
+/**
  * 选择可用的 H.264 编码器。
  * 不同 ffmpeg 构建差异很大：官方包有 libx264，部分精简构建只有 libopenh264。
  * 这里探测一次并缓存，避免每次压缩都跑 ffmpeg -encoders。
@@ -133,6 +171,7 @@ function galleryCompressVideo(string $classId, array $item, int $quality, int $t
     if ($srcSize > 0 && filesize($outPath) >= $srcSize * 0.98) {
         @unlink($outPath);
         return [
+            'compression_started_at' => '',
             'compressed_image' => '',
             'compression_status' => 'done',
             'compression_quality' => galleryCompressQuality($quality),
@@ -142,6 +181,7 @@ function galleryCompressVideo(string $classId, array $item, int $quality, int $t
         ];
     }
     return [
+        'compression_started_at' => '', // 结束即清空，供僵尸回收判断
         'compressed_image' => $outName,
         'compression_status' => 'done',
         'compression_quality' => galleryCompressQuality($quality),

@@ -8,6 +8,7 @@ require_once 'inc/game_time.php';
 require_once 'inc/version.php';
 require_once 'inc/update_apply.php';
 require_once 'inc/gallery_trash.php';
+require_once 'inc/gallery_compress.php'; // 2.2.x：后台展示 ffmpeg/编码器能力
 require_once 'inc/ratelimit.php';
 // 后台页面一律禁止缓存：删除公告等操作后刷新必须拿到最新数据，
 // 避免浏览器缓存导致"删了还在/改了没变"的错觉。
@@ -576,6 +577,42 @@ $ovStat = function ($label, $value, $hint = '') {
     <div style="font-size:16px;line-height:1.8;">
         当前 Web 版本：<b>v<?php echo htmlspecialchars(LW_WEB_VERSION, ENT_QUOTES, 'UTF-8'); ?></b>
         · <a href="https://github.com/CH-Hu-Bill/MoXie/releases" target="_blank" rel="noopener" style="color:var(--blue);">GitHub Releases</a>
+    </div>
+    <?php
+    // 2.2.x：服务器能力检测 —— 视频压缩/一键更新是否可用，一眼看清
+    $capFfmpeg = null; $capFfmpegVer = ''; $capCodec = '';
+    try { $capFfmpeg = Database::ffmpegBinary(); } catch (Throwable $e) { $capFfmpeg = null; }
+    if ($capFfmpeg !== null && function_exists('proc_open')) {
+        $capOut = [];
+        @exec(escapeshellarg($capFfmpeg) . ' -version 2>&1', $capOut);
+        if (!empty($capOut[0]) && preg_match('/ffmpeg version ([^\s]+)/i', $capOut[0], $m)) $capFfmpegVer = $m[1];
+        try { $capCodec = (string)(galleryFfmpegVideoCodec()['name'] ?? ''); } catch (Throwable $e) { $capCodec = ''; }
+    }
+    $capProcOpen = function_exists('proc_open');
+    $capZip = class_exists('ZipArchive');
+    $capBundled = is_file(__DIR__ . '/bin/ffmpeg-x86_64') ? 'x86_64' : (is_file(__DIR__ . '/bin/ffmpeg-arm64') ? 'arm64' : '');
+    $capCron = trim((string)@shell_exec('crontab -l 2>/dev/null | grep -c compress_gallery')) === '0' ? '' : 'yes';
+    ?>
+    <div style="margin-top:12px;padding:12px 14px;border:2px solid var(--pencil);border-radius:var(--wobbly-sm);background:var(--paper);font-size:15px;line-height:1.9;">
+        <div style="font-family:var(--font-heading);font-size:16px;margin-bottom:6px;">🩺 服务器能力</div>
+        <div>视频压缩（ffmpeg）：
+            <?php if ($capFfmpeg !== null): ?>
+                <b style="color:#2d7a46;">✓ 可用</b>
+                <span style="color:#888;"><?php echo htmlspecialchars($capFfmpegVer, ENT_QUOTES, 'UTF-8'); ?></span>
+                <?php if ($capCodec !== ''): ?><span style="color:#888;">· 编码器 <?php echo htmlspecialchars($capCodec, ENT_QUOTES, 'UTF-8'); ?></span><?php endif; ?>
+                <?php if ($capBundled !== ''): ?><span style="color:#2d7a46;">· 随包内置(<?php echo htmlspecialchars($capBundled, ENT_QUOTES, 'UTF-8'); ?>)</span><?php endif; ?>
+            <?php else: ?>
+                <b style="color:#c0392b;">✕ 未找到</b>
+                <span style="color:#888;">图片压缩不受影响；视频会停在「等待压缩」。装 ffmpeg 或升级到带随包 ffmpeg 的发布包</span>
+            <?php endif; ?>
+        </div>
+        <div>Web 内直接压缩：
+            <?php if ($capProcOpen): ?><b style="color:#2d7a46;">✓ proc_open 可用</b>
+            <?php else: ?><b style="color:#b87500;">✕ proc_open 被禁用</b>
+                <span style="color:#888;">视频压缩必须靠计划任务：<code>* * * * * php <?php echo htmlspecialchars(__DIR__, ENT_QUOTES, 'UTF-8'); ?>/bin/compress_gallery.php</code></span>
+            <?php endif; ?>
+        </div>
+        <div>一键更新：<?php echo $capZip ? '<b style="color:#2d7a46;">✓ ZipArchive 可用</b>' : '<b style="color:#c0392b;">✕ 缺少 zip 扩展</b>，无法一键更新'; ?></div>
     </div>
     <?php if (lwInMaintenance()): ?>
         <div style="margin-top:10px;padding:10px 12px;border:2px solid var(--red);background:#fff2f2;color:var(--red);border-radius:var(--wobbly-sm);font-size:16px;">
