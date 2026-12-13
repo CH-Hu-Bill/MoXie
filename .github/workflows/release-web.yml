@@ -26,6 +26,10 @@ jobs:
             exit 1
           fi
 
+      - name: Verify page dependencies
+        # 防止「用了 common.js 的函数却没引入」这类静默失败再次漏网
+        run: php scripts/check_page_deps.php
+
       - name: Fetch bundled static ffmpeg (Linux x86_64)
         # 2.2.x：视频压缩优先用随包 ffmpeg，系统没有也能压。
         # 二进制不进 git（避免仓库膨胀），只在打包时下载放进 web/bin/。
@@ -67,6 +71,20 @@ jobs:
           name: ListenWrite Web v${{ steps.version.outputs.version }}
           body: |
             ## Web v${{ steps.version.outputs.version }}（2.2）
+
+            ### 2.3.0（按问题清单逐项修复）
+            - **作业**：顶部返回键恢复可用；去掉重复返回键；视图导航与状态移到顶部栏；历史页左右独立滚动；编辑页字号自适应
+            - **展示大屏**：单词按卡片自适应占满（26px→62px，长词完整显示不截断）；作业行与公告恢复滚动（原先引用的滚动函数不存在）
+            - **设置**：AI 改为「获取模型列表 → 选模型 → 测试连接」，能力三态（支持/不支持/不确定）可手动指定；
+              保存按钮统一到左侧栏顶部，有改动时高亮提醒；左右独立滚动
+            - **管理后台**：左右独立滚动；新增「服务器能力」面板（ffmpeg/编码器/proc_open/ZipArchive）；
+              公告发布页优化
+            - **班级史记 / 默写记录**：左右独立滚动；任务卡文字不再重叠
+            - **图集**：上传中禁止继续添加；定位等图片加载完成并带重试；视频关闭后保留缓冲（不再每次重载）
+            - **压缩上传**：卡片重做为「文件名 → 原图/预览图（可点击放大对比）→ 压缩选项」；
+              视频压缩不再卡在「压缩中」（新增僵尸任务回收）；ffmpeg 随包内置
+            - **小游戏**：新建班级默认每天 5 分钟
+            - 新增 `scripts/check_page_deps.php` 页面依赖自检，已接入 CI
 
             ### 2.2.3 修复
             - 一键更新后 `bin/ffmpeg` 被压成 0640（更新器 copy 后统一 chmod），
