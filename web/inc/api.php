@@ -174,26 +174,226 @@ class AIClient
         if ($img === null) {
             return ['success' => false, 'supported' => false, 'error' => '服务器 GD 不可用，无法生成测试图'];
         }
+        // 2.2.x：原先 max_tokens=64 / 超时 45s，思考型模型（reasoning）还没输出正文就被截断，
+        // content 为空 → 误判「不支持」（而真正的手写识别用 2048/90s 却能成功）。
+        // 这里与手写识别用同一套参数，并解析 reasoning 变体字段。
         $r = self::callVisionConfig(
             $cfg,
             $img,
             '图中有 6 个字符（字母与数字）。只输出这 6 个字符，不要任何解释、标点或换行。',
-            64,
-            45
+            2048,
+            90
         );
         if (empty($r['success'])) {
             return ['success' => false, 'supported' => false, 'error' => (string)($r['error'] ?? '视觉请求失败')];
         }
-        $raw = (string)$r['content'];
+        $raw = (string)($r['content'] ?? '');
+        if (trim($raw) === '') {
+            // 部分服务商把正文放在 reasoning_content / text / output_text
+            foreach (['reasoning_content', 'reasoning', 'text', 'output_text'] as $alt) {
+                if (!empty($r[$alt])) { $raw = (string)$r[$alt]; break; }
+            }
+        }
         $norm = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $raw));
+        // 放宽判定：认出 ABC 或 123 任意一段即认为「看得到图」，
+        // OCR 偶尔会认错个别字符，不能因为一个字符就断言不支持。
+        $hit = str_contains($norm, 'ABC123') || str_contains($norm, 'ABC') || str_contains($norm, '123');
         return [
             'success'   => true,
-            'supported' => str_contains($norm, 'ABC123'),
+            'supported' => $hit,
             'raw'       => mb_substr($raw, 0, 80),
         ];
     }
 
     /** 探测某班级已保存的 AI 配置是否支持视觉（不写缓存） */
+    /**
+     * 2.2.x：获取模型列表（带密钥请求标准模型目录端点）。
+     *   OpenAI 兼容：GET {base}/v1/models，Authorization: Bearer
+     *   Anthropic  ：GET {base}/v1/models，x-api-key + anthropic-version
+     * 能力字段各家不统一，统一解析成 yes / no / unknown 三态。
+     *
+     * @return array{success:bool,models?:array,url?:string,error?:string}
+     */
+    public static function listModels($cfg)
+    {
+        $endpoint = trim((string)($cfg['endpoint'] ?? ''));
+        $key = trim((string)($cfg['api_key'] ?? ''));
+        $provider = (string)($cfg['provider'] ?? 'openai');
+        if ($endpoint === '' || $key === '') {
+            return ['success' => false, 'error' => '请先填写接口地址和 API 密钥'];
+        }
+        if (!function_exists('curl_init')) {
+            return ['success' => false, 'error' => 'PHP 未启用 curl，无法获取模型列表'];
+        }
+        $full = self::normalizeEndpoint($provider, $endpoint);
+        // 从对话端点推导模型目录地址
+        if (preg_match('#/chat/completions$#i', $full)) {
+            $url = preg_replace('#/chat/completions$#i', '/models', $full);
+        } elseif (preg_match('#/messages$#i', $full)) {
+            $url = preg_replace('#/messages$#i', '/models', $full);
+        } else {
+            $url = rtrim($full, '/') . '/models';
+        }
+
+        $headers = ['Accept: application/json'];
+        if ($provider === 'anthropic') {
+            $headers[] = 'x-api-key: ' . $key;
+            $headers[] = 'anthropic-version: 2023-06-01';
+        } else {
+            $headers[] = 'Authorization: Bearer ' . $key;
+        }
+
+        $ch = curl_init($url);
+        $opts = [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_TIMEOUT => 25,
+            CURLOPT_CONNECTTIMEOUT => 12,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_USERAGENT => 'ListenWrite/' . LW_WEB_VERSION,
+        ];
+        $ca = __DIR__ . '/cacert.pem';
+        if (is_file($ca)) $opts[CURLOPT_CAINFO] = $ca;
+        curl_setopt_array($ch, $opts);
+        $body = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+
+        if ($body === false || $code < 200 || $code >= 300) {
+            $detail = '';
+            $j = is_string($body) ? json_decode($body, true) : null;
+            if (is_array($j) && isset($j['error']['message'])) $detail = '：' . $j['error']['message'];
+            elseif (is_array($j) && isset($j['message'])) $detail = '：' . $j['message'];
+            $msg = $err !== '' ? $err : ('HTTP ' . $code);
+            return ['success' => false, 'url' => $url, 'error' => '获取模型列表失败（' . $msg . '）' . $detail];
+        }
+        $data = json_decode((string)$body, true);
+        if (!is_array($data)) {
+            return ['success' => false, 'url' => $url, 'error' => '模型列表返回格式无法解析'];
+        }
+        $rows = [];
+        if (isset($data['data']) && is_array($data['data'])) $rows = $data['data'];
+        elseif (isset($data['models']) && is_array($data['models'])) $rows = $data['models'];
+        elseif (array_is_list($data)) $rows = $data;
+
+        $models = [];
+        $seen = [];
+        foreach ($rows as $m) {
+            if (is_string($m)) $m = ['id' => $m];
+            if (!is_array($m)) continue;
+            $id = trim((string)($m['id'] ?? $m['name'] ?? $m['model'] ?? ''));
+            if ($id === '' || isset($seen[$id])) continue;
+            $seen[$id] = true;
+            $models[] = [
+                'id'     => $id,
+                'vision' => self::visionCapabilityFor($id, $m),
+                'source' => self::visionCapabilitySource($id, $m),
+            ];
+        }
+        if (!$models) {
+            return ['success' => false, 'url' => $url, 'error' => '接口返回了空模型列表'];
+        }
+        // 支持视觉的排前面，方便用户选
+        usort($models, function ($a, $b) {
+            $rank = ['yes' => 0, 'unknown' => 1, 'no' => 2];
+            return ($rank[$a['vision']] ?? 1) <=> ($rank[$b['vision']] ?? 1);
+        });
+        return ['success' => true, 'url' => $url, 'models' => $models];
+    }
+
+    /** 从服务商返回的元数据里找能力字段；找不到返回 null（交给静态库） */
+    private static function visionFromMeta(array $m)
+    {
+        $paths = [
+            ['capabilities', 'vision'],
+            ['capabilities', 'image'],
+            ['capabilities', 'image_input'],
+            ['meta', 'capabilities', 'vision'],
+            ['meta', 'capabilities', 'image'],
+            ['abilities', 'vision'],
+            ['features', 'vision'],
+            ['supports_vision'],
+            ['vision'],
+            ['multimodal'],
+            ['is_multimodal'],
+        ];
+        foreach ($paths as $path) {
+            $cur = $m;
+            $ok = true;
+            foreach ($path as $k) {
+                if (!is_array($cur) || !array_key_exists($k, $cur)) { $ok = false; break; }
+                $cur = $cur[$k];
+            }
+            if (!$ok) continue;
+            if (is_bool($cur)) return $cur;
+            if (is_string($cur)) {
+                $v = strtolower($cur);
+                if (in_array($v, ['yes', 'true', '1', 'supported', 'on'], true)) return true;
+                if (in_array($v, ['no', 'false', '0', 'unsupported', 'off'], true)) return false;
+            }
+        }
+        // modalities / input_modalities 数组里含 image
+        foreach (['modalities', 'input_modalities', 'supported_modalities', 'input_types'] as $k) {
+            if (!isset($m[$k]) || !is_array($m[$k])) continue;
+            foreach ($m[$k] as $v) {
+                if (is_string($v) && strtolower($v) === 'image') return true;
+            }
+            // 字段存在但没有 image → 明确不支持
+            if ($m[$k]) return false;
+        }
+        return null;
+    }
+
+    /** 内置静态模型库：按模型名判断是否支持视觉（各家命名规律稳定） */
+    private static function visionFromName($id)
+    {
+        $n = strtolower($id);
+        // 明确支持视觉
+        $yes = [
+            'gpt-4o', 'gpt-4.1', 'gpt-4.5', 'gpt-5', 'gpt-4-turbo', 'gpt-4-vision', 'chatgpt-4o',
+            'o1', 'o3', 'o4',                       // OpenAI 推理系列（支持图像输入）
+            'claude-3', 'claude-4', 'claude-sonnet', 'claude-opus', 'claude-haiku',
+            'gemini', 'gemma-3',
+            'qwen-vl', 'qwen2-vl', 'qwen2.5-vl', 'qwen3-vl', 'qwen-omni', 'qwen2.5-omni',
+            'glm-4v', 'glm-4.5v', 'glm-4.1v',
+            'doubao-vision', 'doubao-1.5-vision', 'doubao-seed',
+            'internvl', 'llava', 'minicpm-v', 'deepseek-vl', 'yi-vl', 'cogvlm', 'moondream',
+            'pixtral', 'llama-3.2-vision', 'llama-4',
+            'ernie-4', 'hunyuan-vision', 'step-1v', 'abab',
+        ];
+        foreach ($yes as $k) {
+            if (str_contains($n, $k)) return true;
+        }
+        // 通用后缀特征
+        if (preg_match('/(^|[-_])(vl|vlm|vision|visual|omni)(-|$|\d)/', $n)) return true;
+        // 明确纯文本
+        $no = ['gpt-3.5', 'text-davinci', 'embedding', 'whisper', 'tts', 'moderation',
+               'deepseek-chat', 'deepseek-reasoner', 'deepseek-coder', 'qwen-turbo', 'qwen-plus',
+               'glm-4-flash', 'glm-4-air', 'glm-4-plus', 'moonshot-v1', 'yi-lightning'];
+        foreach ($no as $k) {
+            if (str_contains($n, $k)) return false;
+        }
+        return null;
+    }
+
+    /** 三态判定：服务商字段 > 静态库 > unknown */
+    public static function visionCapabilityFor($id, array $meta = [])
+    {
+        $v = self::visionFromMeta($meta);
+        if ($v !== null) return $v ? 'yes' : 'no';
+        $v = self::visionFromName($id);
+        if ($v !== null) return $v ? 'yes' : 'no';
+        return 'unknown';
+    }
+
+    private static function visionCapabilitySource($id, array $meta)
+    {
+        if (self::visionFromMeta($meta) !== null) return 'provider';
+        if (self::visionFromName($id) !== null) return 'builtin';
+        return 'unknown';
+    }
+
     public static function detectVision($classId)
     {
         $cfg = self::getConfig($classId);

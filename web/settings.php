@@ -53,11 +53,21 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_ai') {
     if (strlen($aiEndpoint) > 500 || strlen($aiKey) > 500 || strlen($aiModel) > 200) {
         echo json_encode(['success' => false, 'error' => '输入内容过长']); exit;
     }
+    // 2.2.x：视觉能力存三态（yes/no/unknown）+ 来源，避免「探针误判后永久判死」。
+    // 同时保留旧的 vision_supported 布尔字段，兼容 AIClient::visionCapability()。
+    $vision = reqPost('ai_vision');
+    if (!in_array($vision, ['yes', 'no', 'unknown'], true)) $vision = 'unknown';
+    $visionSource = reqPost('ai_vision_source');
+    if (!in_array($visionSource, ['provider', 'builtin', 'probe', 'manual'], true)) $visionSource = 'manual';
     $settings['ai_' . $classId] = [
         'provider' => $aiProvider,
         'endpoint' => $aiEndpoint,
         'api_key'  => $aiKey,
         'model'    => $aiModel,
+        'vision'        => $vision,
+        'vision_source' => $visionSource,
+        // 兼容旧字段：yes→true / no→false / unknown→null（未确认时不阻塞功能）
+        'vision_supported' => $vision === 'yes' ? true : ($vision === 'no' ? false : null),
     ];
     // 换模型/换服务商后旧的视觉能力结论不再可信，先清掉
     unset($settings['ai_vision_' . $classId]);
@@ -83,6 +93,21 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_ai') {
         }
     }
     echo json_encode(['success' => true, 'vision' => $vision], JSON_UNESCAPED_UNICODE); exit;
+}
+// 2.2.x：获取模型列表（带密钥请求标准模型目录端点），返回模型 + 视觉能力三态
+if (isset($_POST['action']) && $_POST['action'] === 'ai_models') {
+    requireCsrf();
+    header('Content-Type: application/json');
+    require_once 'inc/api.php';
+    $cfg = [
+        'provider' => reqPost('ai_provider'),
+        'endpoint' => trim(reqPost('ai_endpoint')),
+        'api_key'  => trim(reqPost('ai_api_key')),
+    ];
+    if (!in_array($cfg['provider'], ['openai', 'anthropic'], true) || $cfg['endpoint'] === '' || $cfg['api_key'] === '') {
+        echo json_encode(['success' => false, 'error' => '请先选择端点格式并填写接口地址与 API 密钥'], JSON_UNESCAPED_UNICODE); exit;
+    }
+    echo json_encode(AIClient::listModels($cfg), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); exit;
 }
 if (isset($_POST['action']) && $_POST['action'] === 'ai_test') {
     requireCsrf();
@@ -188,6 +213,14 @@ $aiProvider = (is_array($aiCfg) && in_array(($aiCfg['provider'] ?? ''), ['openai
 $aiEndpoint = is_array($aiCfg) ? (string)($aiCfg['endpoint'] ?? '') : '';
 $aiApiKey   = is_array($aiCfg) ? (string)($aiCfg['api_key'] ?? '') : '';
 $aiModel    = is_array($aiCfg) ? (string)($aiCfg['model'] ?? '') : '';
+// 2.2.x：视觉能力三态（yes/no/unknown）与来源；老数据没有该字段时按旧布尔字段回推
+$aiVision = is_array($aiCfg) ? (string)($aiCfg['vision'] ?? '') : '';
+$aiVisionSource = is_array($aiCfg) ? (string)($aiCfg['vision_source'] ?? '') : '';
+if (!in_array($aiVision, ['yes', 'no', 'unknown'], true)) {
+    $legacy = is_array($aiCfg) ? ($aiCfg['vision_supported'] ?? null) : null;
+    $aiVision = $legacy === true ? 'yes' : ($legacy === false ? 'no' : 'unknown');
+    if ($aiVisionSource === '') $aiVisionSource = 'probe';
+}
 // 视觉（多模态）能力：true=支持 / false=不支持 / null=还没检测过
 require_once 'inc/api.php';
 $aiVisionState = AIClient::isConfigured($classId) ? AIClient::visionCapability($classId) : null;
@@ -264,6 +297,30 @@ $classMusicUrl = music_get_class_url($classId);
         .st-nav.is-active::before { content: '▸ '; color: var(--red); }
         .st-side-tip { font-size: 12px; color: #a8a19a; line-height: 1.5; padding: 2px 6px; }
         .st-main { min-width: 0; }
+        /* 全局保存按钮：有未保存改动时高亮提醒 */
+        .st-save-btn { width: 100%; font-size: 15px; padding: 8px 10px; }
+        .st-save-btn.is-dirty {
+            background: var(--post-it); color: var(--pencil);
+            animation: stDirtyPulse 1.4s ease-in-out infinite;
+        }
+        .st-save-btn.is-dirty::after { content: ' ●'; color: var(--red); }
+        @keyframes stDirtyPulse {
+            0%, 100% { box-shadow: 2px 2px 0 var(--pencil); }
+            50% { box-shadow: 4px 4px 0 var(--red); }
+        }
+        /* 模型列表行 */
+        .ai-model-row {
+            display: flex; align-items: center; gap: 8px; padding: 7px 10px;
+            border-bottom: 1px solid var(--old-paper); cursor: pointer; font-size: 14px;
+        }
+        .ai-model-row:last-child { border-bottom: none; }
+        .ai-model-row:hover { background: var(--old-paper); }
+        .ai-model-row.is-selected { background: var(--post-it); }
+        .ai-model-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono, monospace); }
+        .ai-vtag { flex-shrink: 0; font-size: 12px; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
+        .ai-vtag.yes { background: #e3f4e8; color: #2d7a46; }
+        .ai-vtag.no { background: #fbe6e4; color: #c0392b; }
+        .ai-vtag.unknown { background: #eee9e0; color: #8f887e; }
 
         /* 2.2.x：左菜单与右内容各自独立滚动（原来 sidebar 用 sticky，滚的是整个文档） */
         .content.is-split {
@@ -315,6 +372,8 @@ $classMusicUrl = music_get_class_url($classId);
       <div class="st-layout">
         <aside class="st-sidebar" id="stSidebar" aria-label="设置分区">
           <div class="st-side-cap">设置</div>
+          <!-- 2.2.x：全局唯一保存按钮；有未保存改动时高亮提醒 -->
+          <button type="button" class="btn btn-primary st-save-btn" id="stSaveBtn" onclick="saveAllSettings()">保存设置</button>
           <nav class="st-nav-list" id="stNavList">
             <button type="button" class="st-nav is-active" data-group="basic">基础</button>
             <button type="button" class="st-nav" data-group="dictation">默写与朗读</button>
@@ -479,8 +538,9 @@ $classMusicUrl = music_get_class_url($classId);
                 </span>
             </div>
             <div style="font-size:14px;color:#888;line-height:1.7;margin-bottom:12px;">
-                作业手写板的「AI 转文本」需要模型支持<b>图片输入（多模态）</b>。保存或测试时会自动发一张测试图检测：
-                能认出图中的 ABC123 即视为支持；DeepSeek 等纯文本模型会提示不支持。
+                作业手写板的「AI 转文本」需要模型支持<b>图片输入（多模态）</b>。建议流程：
+                ① 填好接口地址和密钥 → ② 点「获取模型列表」→ ③ 选一个带「支持视觉」标签的模型 → ④ 点「测试连接」。
+                能力来源依次为：服务商返回的能力字段 → 内置模型库 → 点「测试连接」时发测试图实测；都判断不了时由你手动指定。
             </div>
                 <div class="mb-4">
                     <div style="font-size:16px;color:var(--pencil);margin-bottom:8px;">端点格式</div>
@@ -506,12 +566,28 @@ $classMusicUrl = music_get_class_url($classId);
                 </div>
                 <div class="mb-4">
                     <div style="font-size:16px;color:var(--pencil);margin-bottom:8px;">模型名</div>
-                    <input type="text" id="aiModel" class="input" value="<?php echo htmlspecialchars($aiModel, ENT_QUOTES, 'UTF-8'); ?>" placeholder="如 deepseek-chat / claude-3-5-sonnet-latest / gpt-4o-mini" style="width:100%;">
+                    <div style="display:flex;gap:8px;align-items:center;">
+                        <input type="text" id="aiModel" class="input" value="<?php echo htmlspecialchars($aiModel, ENT_QUOTES, 'UTF-8'); ?>" placeholder="先获取列表再选，或直接手动填写" style="flex:1;min-width:0;">
+                        <button type="button" class="btn btn-sm" onclick="loadModelList()" id="aiModelsBtn" style="white-space:nowrap;">获取模型列表</button>
+                    </div>
+                    <div id="aiModelList" style="display:none;margin-top:8px;max-height:240px;overflow-y:auto;border:2px solid var(--pencil);border-radius:var(--wobbly-sm);background:var(--white);"></div>
+                    <div id="aiModelListHint" style="font-size:14px;color:#888;margin-top:6px;line-height:1.6;">列表获取失败也没关系，可以直接手动填写模型名。</div>
+                </div>
+                <div class="mb-4">
+                    <div style="font-size:16px;color:var(--pencil);margin-bottom:8px;">图片识别能力（作业手写板「AI 转文本」依赖）</div>
+                    <div class="ai-seg" id="aiVisionSeg">
+                        <button type="button" class="ai-seg-btn" data-value="yes">支持</button>
+                        <button type="button" class="ai-seg-btn" data-value="no">不支持</button>
+                        <button type="button" class="ai-seg-btn" data-value="unknown">不确定</button>
+                    </div>
+                    <input type="hidden" id="aiVision" value="<?php echo htmlspecialchars($aiVision, ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="hidden" id="aiVisionSource" value="<?php echo htmlspecialchars($aiVisionSource, ENT_QUOTES, 'UTF-8'); ?>">
+                    <div id="aiVisionHint" style="font-size:14px;color:#888;margin-top:6px;line-height:1.6;"></div>
                 </div>
             </div>
             <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                <!-- 2.2.x：AI 分组只留「测试连接」；保存统一走左侧栏顶部的保存按钮 -->
                 <button type="button" class="btn btn-secondary" onclick="testAiConnection()" id="aiTestBtn" style="font-size:16px;">测试连接</button>
-                <button type="button" class="btn btn-primary" onclick="saveAiSettings()" id="aiSaveBtn" style="font-size:16px;">保存 AI 设置</button>
             </div>
             <div id="aiHint" style="font-size:14px;color:#888;margin-top:10px;line-height:1.7;"></div>
         </div>
@@ -534,7 +610,7 @@ $classMusicUrl = music_get_class_url($classId);
                 <a href="help.php" class="btn btn-secondary" style="font-size:16px;text-decoration:none;display:inline-flex;align-items:center;gap:6px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg> 打开完整使用说明</a>
             </div>
         </div>
-        <button class="btn btn-primary mt-3" style="width:100%" onclick="saveSettings()">保存设置</button>
+        <!-- 2.2.x：原底部保存按钮已移至左侧栏顶部（全局唯一） -->
         </div><!-- /st-main -->
       </div><!-- /st-layout -->
     </div>
@@ -637,7 +713,7 @@ $classMusicUrl = music_get_class_url($classId);
             });
         });
         syncMindmapSeg();
-        async function saveSettings() {
+        async function saveSettings(silent) {
             const fd = new FormData();
             fd.append('action', 'save_settings');
             fd.append('default_volume', document.getElementById('volumeSlider').value);
@@ -654,11 +730,12 @@ $classMusicUrl = music_get_class_url($classId);
             fd.append('music_url', document.getElementById('musicUrl').value.trim());
             fd.append('csrf_token', CSRF_TOKEN);
             const d = await (await fetch('settings.php?id=<?php echo $classId; ?>', { method: 'POST', body: fd })).json();
-            if (d.success) {
-                showToast('设置已保存', 'success');
-            } else {
+            if (!d.success) {
                 showToast(d.error || '保存失败', 'error');
+                return false;
             }
+            if (!silent) showToast('设置已保存', 'success');
+            return true;
         }
         // ===== AI 设置 =====
         function updateAiHint() {
@@ -684,22 +761,148 @@ $classMusicUrl = music_get_class_url($classId);
             fd.append('ai_endpoint', document.getElementById('aiEndpoint').value.trim());
             fd.append('ai_api_key', document.getElementById('aiApiKey').value.trim());
             fd.append('ai_model', document.getElementById('aiModel').value.trim());
+            // 2.2.x：视觉能力三态一起提交（未确认时也允许保存，不阻塞功能）
+            fd.append('ai_vision', document.getElementById('aiVision').value || 'unknown');
+            fd.append('ai_vision_source', document.getElementById('aiVisionSource').value || 'manual');
             fd.append('csrf_token', CSRF_TOKEN);
             return fd;
         }
-        async function saveAiSettings() {
-            const btn = document.getElementById('aiSaveBtn');
-            btn.disabled = true; btn.textContent = '保存中...';
+
+        // ---------- 2.2.x：模型列表 ----------
+        function escHtml(str) {
+            return String(str == null ? '' : str)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+        const VISION_TEXT = { yes: '支持视觉', no: '纯文本', unknown: '未确认' };
+
+        async function loadModelList() {
+            const btn = document.getElementById('aiModelsBtn');
+            const box = document.getElementById('aiModelList');
+            const hint = document.getElementById('aiModelListHint');
+            btn.disabled = true; btn.textContent = '获取中…';
+            box.style.display = 'none';
+            try {
+                const fd = aiPayload(); fd.append('action', 'ai_models');
+                const d = await (await fetch('settings.php?id=<?php echo $classId; ?>', { method: 'POST', body: fd })).json();
+                if (!d.success) {
+                    hint.innerHTML = '⚠ ' + escHtml(d.error || '获取失败') + '。可以<b>手动填写模型名</b>，再手动指定下方「图片识别能力」。';
+                    hint.style.color = '#c0392b';
+                    showToast(d.error || '获取模型列表失败', 'error');
+                    return;
+                }
+                renderModelList(d.models || []);
+                hint.innerHTML = '共 ' + (d.models || []).length + ' 个模型。点击即可选中；标「未确认」的可先选，再点「测试连接」实测。';
+                hint.style.color = '';
+            } catch (e) {
+                hint.innerHTML = '⚠ 网络异常，未能获取模型列表。可以<b>手动填写模型名</b>。';
+                hint.style.color = '#c0392b';
+                showToast('获取模型列表失败', 'error');
+            } finally {
+                btn.disabled = false; btn.textContent = '获取模型列表';
+            }
+        }
+
+        function renderModelList(models) {
+            const box = document.getElementById('aiModelList');
+            if (!models.length) { box.style.display = 'none'; return; }
+            const cur = document.getElementById('aiModel').value.trim();
+            box.innerHTML = models.map(function (m) {
+                const v = m.vision || 'unknown';
+                const src = m.source === 'provider' ? '（服务商标注）' : (m.source === 'builtin' ? '（内置库）' : '');
+                return '<div class="ai-model-row' + (m.id === cur ? ' is-selected' : '') + '"'
+                    + ' data-id="' + escHtml(m.id) + '" data-vision="' + v + '" data-source="' + escHtml(m.source || '') + '"'
+                    + ' onclick="selectModel(this)">'
+                    + '<span class="ai-model-name" title="' + escHtml(m.id) + '">' + escHtml(m.id) + '</span>'
+                    + '<span class="ai-vtag ' + v + '">' + VISION_TEXT[v] + escHtml(src) + '</span>'
+                    + '</div>';
+            }).join('');
+            box.style.display = 'block';
+        }
+
+        function selectModel(row) {
+            const id = row.getAttribute('data-id') || '';
+            const v = row.getAttribute('data-vision') || 'unknown';
+            const src = row.getAttribute('data-source') || 'builtin';
+            document.getElementById('aiModel').value = id;
+            setVision(v, src === 'provider' ? 'provider' : (src === 'builtin' ? 'builtin' : 'manual'));
+            document.querySelectorAll('#aiModelList .ai-model-row').forEach(function (r) {
+                r.classList.toggle('is-selected', r === row);
+            });
+            markDirty();
+        }
+
+        /** 设置视觉三态并刷新提示（source: provider/builtin/probe/manual） */
+        function setVision(v, source) {
+            if (!['yes', 'no', 'unknown'].includes(v)) v = 'unknown';
+            document.getElementById('aiVision').value = v;
+            document.getElementById('aiVisionSource').value = source || 'manual';
+            document.querySelectorAll('#aiVisionSeg .ai-seg-btn').forEach(function (b) {
+                b.classList.toggle('active', b.getAttribute('data-value') === v);
+            });
+            const hint = document.getElementById('aiVisionHint');
+            if (v === 'yes') hint.innerHTML = '✓ 作业手写板的「AI 转文本」可用。';
+            else if (v === 'no') hint.innerHTML = '✕ 该模型不支持图片输入，「AI 转文本」会被禁用。请换一个带「支持视觉」的模型。';
+            else hint.innerHTML = '? 尚未确认。功能不会被禁用，但可能识别失败——可点「测试连接」实测后自动修正。';
+        }
+
+        // ---------- 2.2.x：全局保存（左侧栏唯一按钮） ----------
+        function markDirty() {
+            const b = document.getElementById('stSaveBtn');
+            if (b && !b.classList.contains('is-dirty')) {
+                b.classList.add('is-dirty');
+                b.textContent = '保存修改';
+            }
+        }
+        function clearDirty() {
+            const b = document.getElementById('stSaveBtn');
+            if (b) { b.classList.remove('is-dirty'); b.textContent = '保存设置'; }
+        }
+        // 监听主区内所有输入变化 → 脏标记
+        (function bindDirtyWatch() {
+            const main = document.getElementById('stMain');
+            if (!main) return;
+            ['input', 'change'].forEach(function (ev) {
+                main.addEventListener(ev, function (e) {
+                    if (e.target && (e.target.id === 'aiModel' || e.target.id === 'aiEndpoint' || e.target.id === 'aiApiKey')) markDirty();
+                    else if (e.target && e.target.tagName) markDirty();
+                }, true);
+            });
+        })();
+
+        async function saveAllSettings() {
+            const btn = document.getElementById('stSaveBtn');
+            btn.disabled = true;
+            const old = btn.textContent;
+            btn.textContent = '保存中…';
+            try {
+                const ok1 = await saveSettings(true);
+                const ok2 = await saveAiSettings(true);
+                if (ok1 && ok2) {
+                    showToast('设置已保存', 'success');
+                    clearDirty();
+                }
+            } catch (e) {
+                showToast('网络异常，请重试', 'error');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = document.getElementById('stSaveBtn').classList.contains('is-dirty') ? '保存修改' : '保存设置';
+            }
+        }
+        async function saveAiSettings(silent) {
             try {
                 const fd = aiPayload(); fd.append('action', 'save_ai');
                 const d = await (await fetch('settings.php?id=<?php echo $classId; ?>', { method: 'POST', body: fd })).json();
-                if (d.success) {
-                    showToast('AI 设置已保存', 'success');
-                    applyVisionResult(d.vision);
+                if (!d.success) {
+                    showToast(d.error || 'AI 设置保存失败', 'error');
+                    return false;
                 }
-                else showToast(d.error || '保存失败', 'error');
-            } catch(e) { showToast('网络异常，请重试', 'error'); }
-            btn.disabled = false; btn.textContent = '保存 AI 设置';
+                if (!silent) showToast('AI 设置已保存', 'success');
+                return true;
+            } catch (e) {
+                showToast('AI 设置保存失败：网络异常', 'error');
+                return false;
+            }
         }
         async function testAiConnection() {
             const btn = document.getElementById('aiTestBtn');
@@ -709,7 +912,15 @@ $classMusicUrl = music_get_class_url($classId);
                 const d = await (await fetch('settings.php?id=<?php echo $classId; ?>', { method: 'POST', body: fd })).json();
                 if (d.success) {
                     showToast(d.message || '连接成功', 'success');
-                    applyVisionResult(d.vision);
+                    // 探针实测结果写入三态（source=probe），修正列表/内置库的判断
+                    const v = d.vision || {};
+                    if (v.checked) {
+                        setVision(v.supported ? 'yes' : 'no', 'probe');
+                        showToast(v.supported ? '实测：支持图片识别' : '实测：不支持图片识别', v.supported ? 'success' : 'error');
+                        markDirty();
+                    } else if (v.message) {
+                        showToast(v.message, 'warn');
+                    }
                 }
                 else showToast(d.error || '连接失败', 'error');
             } catch(e) { showToast('网络异常，请重试', 'error'); }
@@ -767,6 +978,19 @@ $classMusicUrl = music_get_class_url($classId);
                 b.classList.toggle('active', b.dataset.value === p);
             });
         }
+        // 视觉三态分段：点击即手动指定（source=manual）
+        document.querySelectorAll('#aiVisionSeg .ai-seg-btn').forEach(function(b) {
+            b.addEventListener('click', function() {
+                setVision(this.getAttribute('data-value'), 'manual');
+                markDirty();
+            });
+        });
+        // 初始化视觉三态显示
+        (function initVision() {
+            const v = document.getElementById('aiVision');
+            const src = document.getElementById('aiVisionSource');
+            if (v) setVision(v.value || 'unknown', (src && src.value) || 'manual');
+        })();
         document.querySelectorAll('#aiSeg .ai-seg-btn').forEach(function(b) {
             b.addEventListener('click', function() {
                 document.getElementById('aiProvider').value = this.dataset.value;

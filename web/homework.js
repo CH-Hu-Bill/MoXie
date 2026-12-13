@@ -383,6 +383,10 @@
 
   // ---------- AI 转文本 ----------
   function aiRecognize() {
+    if (typeof HW_VISION !== 'undefined' && HW_VISION === 'no') {
+      toast('当前 AI 模型不支持图片识别，请到「设置 → AI 与智能」更换模型', 'error');
+      return;
+    }
     if (!pad) { toast('手写板还没准备好'); return; }
     if (pad.isEmpty()) { toast('先在画板上写点内容'); return; }
     var btn = $('hwAiBtn');

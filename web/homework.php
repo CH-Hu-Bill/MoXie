@@ -219,9 +219,30 @@ var HW_BY_DATE = <?php echo json_encode($byDate, JSON_UNESCAPED_UNICODE | JSON_H
 var HW_DATE_COUNTS = <?php echo json_encode($dateCounts, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 var HW_INIT_VIEW = '<?php echo in_array(reqGet('view'), ['today', 'history'], true) ? reqGet('view') : 'home'; ?>';
 var HW_INIT_DATE = '<?php echo preg_match('/\A\d{4}-\d{2}-\d{2}\z/', reqGet('date')) ? reqGet('date') : ''; ?>';
+// 2.2.x：AI 视觉能力三态（yes/no/unknown），由设置页的模型选择决定
+var HW_VISION = '<?php echo htmlspecialchars($hwVision, ENT_QUOTES, 'UTF-8'); ?>';
 </script>
 <?php
 $backUrl = 'main.php?id=' . $classId;
+// 2.2.x：读取本班 AI 视觉能力三态，决定「AI 转文本」是否可用
+$hwVision = 'unknown';
+try {
+    $hwSettings = Database::getSettings();
+    $hwAi = is_array($hwSettings) ? ($hwSettings['ai_' . $classId] ?? null) : null;
+    if (is_array($hwAi)) {
+        $v = (string)($hwAi['vision'] ?? '');
+        if (in_array($v, ['yes', 'no', 'unknown'], true)) {
+            $hwVision = $v;
+        } else {
+            // 老数据：按旧的布尔字段回推
+            $legacy = $hwAi['vision_supported'] ?? null;
+            $hwVision = $legacy === true ? 'yes' : ($legacy === false ? 'no' : 'unknown');
+        }
+    }
+} catch (Throwable $e) {
+    $hwVision = 'unknown';
+}
+
 $className = $class['name'];
 $pageTitle = '作业';
 // 2.2.x：视图导航与状态放到顶部栏，主内容区只放内容（省空间、沉浸感更好）
@@ -325,7 +346,7 @@ require 'inc/header.php';
           </button>
         </div>
         <div class="hw-pad-tip">单指书写 · 双指缩放/拖动</div>
-        <button type="button" class="hw-ai-btn" id="hwAiBtn" onclick="aiRecognize()">
+        <button type="button" class="hw-ai-btn" id="hwAiBtn" onclick="aiRecognize()"<?php echo $hwVision === 'no' ? ' disabled title="当前 AI 模型不支持图片识别，请到「设置 → AI 与智能」更换模型"' : ''; ?>>
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>AI 转文本
         </button>
       </div>
