@@ -83,8 +83,9 @@ jobs:
             - `offline/php.zip`、`offline/ffmpeg.zip` 离线依赖
 
             ### 升级说明
-            - 已有站点升级请用后台「系统更新」，或双击 `scripts\update.bat`
-              （会自动重注册后台任务为静默模式，保留 `web/data/` 与 `web/inc/config.php`）
+            - 已有 Windows 安装版：请双击 `scripts\update.bat`（会自动同步新脚本，并把后台任务
+              重注册为 `wscript` 静默模式）；仅用后台「系统更新」只会替换 web 文件，不会改计划任务
+            - 全新安装：解压后双击 `scripts\install.bat`（保留 `web/data/` 与 `web/inc/config.php`）
             - 视频压缩需要 ffmpeg：安装包已自带，无需另装
           files: |
             ListenWrite-Setup-${{ env.VERSION }}.zip

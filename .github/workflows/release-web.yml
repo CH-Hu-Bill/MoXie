@@ -129,6 +129,8 @@ jobs:
             ### 升级说明
             - 源码包：`ListenWrite-web-${{ steps.version.outputs.version }}.zip`
             - 校验文件：`ListenWrite-web-${{ steps.version.outputs.version }}.sha256`
+            - Windows 安装版注意：除更新 web 文件外，还需双击一次 `scripts\update.bat`，
+              才会把每分钟的后台任务换成静默模式（不再闪黑窗）
             - 最低 APP 版本：2.0.0；最低 Web 版本：2.0.0
             - **视频压缩需要 ffmpeg**，且 PHP-FPM 环境需加计划任务：
               `* * * * * /usr/bin/php /你的站点/bin/compress_gallery.php >> /tmp/lw_compress.log 2>&1`
