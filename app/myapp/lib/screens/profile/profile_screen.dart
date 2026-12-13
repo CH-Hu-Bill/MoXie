@@ -6,6 +6,7 @@ import '../../config/api_config.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/hand_drawn.dart';
 import '../class_selection_screen.dart';
+import '../../services/media_cache.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -22,6 +23,64 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     _checkVersion();
+    _refreshCacheStats();
+  }
+
+  String _cacheText = '点击查看占用';
+
+  Future<void> _refreshCacheStats() async {
+    final st = await MediaCache.stats();
+    if (!mounted) return;
+    setState(() {
+      _cacheText = '${MediaCache.fmtBytes(st.bytes)} · ${st.count} 个文件'
+          '（上限 ${MediaCache.fmtBytes(MediaCache.maxBytes)}）';
+    });
+  }
+
+  /// 缓存管理：显示占用，提供「清理到上限内」与「全部清空」
+  Future<void> _showCacheDialog() async {
+    await _refreshCacheStats();
+    if (!mounted) return;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('缓存管理'),
+        content: Text(
+          '图片与视频缓存会自动清理到上限内；视频默认不整份缓存，'
+          '只有点「离线保存」才会占用空间。\n\n当前：$_cacheText',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              final removed = await MediaCache.enforceLimit();
+              await _refreshCacheStats();
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(removed > 0 ? '已清理 $removed 个旧文件' : '无需清理')),
+              );
+            },
+            child: const Text('清理到上限内'),
+          ),
+          TextButton(
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              await MediaCache.clear();
+              await _refreshCacheStats();
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('缓存已清空')),
+              );
+            },
+            child: const Text('全部清空'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _checkVersion() async {
@@ -214,6 +273,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             : '已是最新版本')
                         : '点击检查',
                 onTap: _checkVersion,
+              ),
+              _buildItem(
+                icon: Icons.storage_outlined,
+                title: '缓存管理',
+                subtitle: _cacheText,
+                onTap: _showCacheDialog,
               ),
               _buildItem(
                 icon: Icons.info_outline,

@@ -14,8 +14,11 @@ import 'screens/endpoint_setup_screen.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/class_selection_screen.dart';
 import 'screens/home_screen.dart';
+import 'services/media_cache.dart';
 
 void main() async {
+  // 2.2.x：启动时把缓存压回上限（视频不再自动缓存后，这里兜住历史遗留的大文件）
+  MediaCache.enforceLimit();
   WidgetsFlutterBinding.ensureInitialized();
   // 图片内存缓存上限（S6）：图集多图/视频缩略图时不无限增长，200MB 够两三屏预览
   PaintingBinding.instance.imageCache.maximumSizeBytes = 200 << 20;

@@ -30,8 +30,10 @@ dependencies:
   path_provider: ^2.1.0
   motion_photos: ^1.0.0
   file_picker: ^10.3.10
-  # 2.2 压缩上传：图片本地压缩（视频走服务端转码）
+  # 2.2 压缩上传：图片本地压缩
   flutter_image_compress: ^2.5.1
+  # 2.2.x 视频本地压缩（系统硬编，统一输出 H.264，兼容性最好；无 ffmpeg 依赖）
+  video_compress: ^3.1.4
   flutter_staggered_grid_view: ^0.7.0
 
 dev_dependencies:

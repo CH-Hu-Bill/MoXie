@@ -4,7 +4,9 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'dart:async';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:video_compress/video_compress.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:motion_photos/motion_photos.dart';
 import 'package:path_provider/path_provider.dart';
@@ -580,7 +582,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     if (!_firstLoadDone || !_remoteLoadDone) return;
     final idx = _items.indexWhere((e) => e.id == id);
     if (idx < 0) {
-      if (_hasMore && _focusLoadingId != id && _focusLoadPages < 20) {
+      if (_hasMore && _focusLoadingId != id && _focusLoadPages < 300) {
         _focusLoadingId = id;
         _focusLoadPages++;
         _loadGallery(reset: false).whenComplete(() {
@@ -597,13 +599,21 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
     _openedInitialId = id;
     setState(() => _highlightId = id);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      // 旧实现用 (idx / 2) * 220.0 估算滚动偏移 —— 瀑布流卡片高度按真实宽高比
-      // (0.6~1.8) 变化，行高根本不固定，索引越大误差越大；再加 clamp 到当前
-      // maxScrollExtent（列表还没渲染那么多时偏小），于是「位置靠下就定位不到」。
-      // 改为逐个视口向下推进，直到目标卡片真正挂载再 ensureVisible，不依赖任何行高假设。
-      _scrollToCard(id, alignment: 0.28);
+      // 逐视口向下推进，直到目标卡片真正挂载再 ensureVisible（不依赖任何行高假设）。
+      final ok = await _scrollToCard(id, alignment: 0.28);
+      if (!mounted) return;
+      if (!ok) {
+        // 2.2.x：定位失败 → 直接打开该图片/视频详情（你提的兜底方案），
+        // 避免「搜到了却什么都没发生」。
+        final item = _items.where((e) => e.id == id).firstOrNull;
+        if (item != null) {
+          setState(() => _highlightId = null);
+          _viewImage(item);
+          return;
+        }
+      }
       Future.delayed(const Duration(seconds: 3), () {
         if (mounted && _highlightId == id) setState(() => _highlightId = null);
       });
@@ -616,19 +626,44 @@ class _GalleryScreenState extends State<GalleryScreen> {
   /// 这就是「靠上能定位、靠下定位不到」的直接原因。这里用「按视口步进」逼近：
   /// 每一步向下滚约 0.85 屏，等一帧让新卡片挂载，再检查目标是否已构建。
   /// 全程不假设行高，因此对任意宽高比、任意列数都成立。
-  Future<void> _scrollToCard(String id, {double alignment = 0.3}) async {
-    const maxSteps = 60; // 上限：约 50 屏，足够覆盖上千条图集
+  /// 滚动定位到指定卡片。返回是否成功定位。
+  /// 2.2.x 修复两点：
+  ///   ① 竞态：到底后调 _loadGallery，若它正在加载会直接返回，而这里不知道，
+  ///      立刻 continue 再次判定「到底」→ 瞬间耗尽步数上限 → 定位失败（靠后位置必现）。
+  ///      现在先等 _loading 结束再继续。
+  ///   ② 加总超时，失败时由调用方兜底为「直接打开详情」。
+  Future<bool> _scrollToCard(
+    String id, {
+    double alignment = 0.3,
+    Duration timeout = const Duration(seconds: 8),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    const maxSteps = 120;
+
     for (var step = 0; step < maxSteps; step++) {
-      if (!mounted) return;
+      if (!mounted) return false;
+      if (DateTime.now().isAfter(deadline)) return false;
+
       final ctx = _cardKey(id).currentContext;
       if (ctx != null) {
-        await Scrollable.ensureVisible(
-          ctx,
-          alignment: alignment,
-          duration: const Duration(milliseconds: 280),
-        );
-        return;
+        try {
+          await Scrollable.ensureVisible(
+            ctx,
+            alignment: alignment,
+            duration: const Duration(milliseconds: 280),
+          );
+          return true;
+        } catch (_) {
+          return false;
+        }
       }
+
+      // 等正在进行的分页加载结束（否则 _loadGallery 会直接 return，什么都没加载）
+      while (_loading && DateTime.now().isBefore(deadline)) {
+        await Future.delayed(const Duration(milliseconds: 80));
+        if (!mounted) return false;
+      }
+
       if (!_gridController.hasClients) {
         await Future.delayed(const Duration(milliseconds: 60));
         continue;
@@ -636,25 +671,30 @@ class _GalleryScreenState extends State<GalleryScreen> {
       final pos = _gridController.position;
       final atBottom = pos.pixels >= pos.maxScrollExtent - 1;
       if (atBottom) {
-        // 到底还没构建出来：可能还有下一页没加载
         if (_hasMore) {
           await _loadGallery(reset: false);
           await Future.delayed(const Duration(milliseconds: 120));
-          if (!mounted) return;
+          if (!mounted) return false;
           if (_gridController.hasClients) continue;
         }
-        return;
+        return false; // 到底也没有 → 定位失败
       }
+
       final target = (pos.pixels + pos.viewportDimension * 0.85)
           .clamp(0.0, pos.maxScrollExtent)
           .toDouble();
-      await _gridController.animateTo(
-        target,
-        duration: const Duration(milliseconds: 140),
-        curve: Curves.easeOut,
-      );
+      try {
+        await _gridController.animateTo(
+          target,
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOut,
+        );
+      } catch (_) {
+        return false;
+      }
       await Future.delayed(const Duration(milliseconds: 40));
     }
+    return false;
   }
 
   @override
@@ -1375,9 +1415,8 @@ class _VideoThumbnailState extends State<_VideoThumbnail> {
       await c.setVolume(0);
       await c.play();
       setState(() {});
-      // 预热磁盘缓存：预览流式播放时后台把整文件写入缓存，
-      // 用户点开灯箱时缓存命中 → 本地播放秒开（服务器带宽小，避免灯箱重新拉大文件）
-      MediaCache.warm(widget.videoUrl);
+      // 2.2.x：不再自动预热整文件——视频动辄几十 MB，自动缓存会让存储迅速膨胀
+      //（用户实测 600MB+）。需要离线观看请点「离线保存」，走 MediaCache.saveOffline。
       return;
     } catch (_) {
       // 网络播放失败：兜底用磁盘缓存文件
@@ -1569,7 +1608,7 @@ class _VideoViewerState extends State<_VideoViewer> {
       await c.setVolume(0);
       await c.play();
       setState(() {});
-      MediaCache.warm(widget.videoUrl);
+      // 2.2.x：同上，灯箱也不自动整文件缓存
       return;
     } catch (_) {
       if (c != null) c.dispose();
@@ -1729,6 +1768,10 @@ class _GalleryPendingFile {
   File? compressedFile;
   /// 预估压缩后体积（仅用于展示）
   int estimatedBytes = 0;
+  /// 正在生成预览（本地压缩中）
+  bool compressing = false;
+  /// 压缩失败/无收益时的提示
+  String? compressError;
 
   static const imageRecommend = 5 * 1024 * 1024;   // 图片建议 5MB
   static const videoRecommend = 40 * 1024 * 1024;  // 视频建议 40MB
@@ -1849,6 +1892,54 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
     }
   }
 
+  /// 视频本地压缩（系统硬编，统一输出 H.264）。
+  /// 2.2.x：原先视频是传 compress=1 交服务端转码，你要求改为 APP 本地压缩。
+  /// 统一 H.264 的原因：H.265 在部分浏览器/设备播不了（你在 Edge 上遇到过），
+  /// 而 video_compress 底层封装系统硬编，固定输出 H.264，不存在「设备不支持 H.265」的问题。
+  Future<File?> _compressVideo(File src, int quality) async {
+    Subscription? sub; // video_compress 自带的订阅类型（非 StreamSubscription）
+    try {
+      // 压缩进度回写到上传进度条，避免「卡住不动」的错觉
+      sub = VideoCompress.compressProgress$.subscribe((double progress) {
+        final v = progress;
+        if (v > 0 && v <= 100) {
+          _uploadValue.value = (_uploadValue.value * 0.9 + (v / 100) * 0.1)
+              .clamp(0.0, 1.0)
+              .toDouble();
+        }
+      });
+      final info = await VideoCompress.compressVideo(
+        src.path,
+        quality: quality >= 88
+            ? VideoQuality.HighestQuality
+            : (quality >= 78 ? VideoQuality.MediumQuality : VideoQuality.LowQuality),
+        deleteOrigin: false,
+        frameRate: 30,
+        includeAudio: true,
+      );
+      final path = info?.path;
+      if (path == null || path.isEmpty) return null;
+      final f = File(path);
+      if (!await f.exists()) return null;
+      final outLen = await f.length();
+      final srcLen = await src.length();
+      // 压完更大就别用（短视频/已高度压缩的视频会出现）
+      if (outLen >= srcLen) {
+        try {
+          await f.delete();
+        } catch (_) {}
+        return null;
+      }
+      return f;
+    } catch (_) {
+      return null;
+    } finally {
+      try {
+        sub?.unsubscribe();
+      } catch (_) {}
+    }
+  }
+
   Future<void> _upload() async {
     if (_preparing || _uploading) return;
     if (_single && _desc.text.trim().isEmpty) {
@@ -1913,10 +2004,19 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
         _uploadLabel.value = '上传中 ${i + 1}/$total：${p.name}';
         _uploadValue.value = base;
 
-        // 2.2：超过建议值的图片先本地压缩（带进度文案），失败静默回退原图
-        File toSend = p.file;
-        if (!p.isVideo && !p.isGif && p.compressOn && p.overRecommend) {
-          _uploadLabel.value = '压缩中 ${i + 1}/$total：${p.name}';
+        // 2.2.x：超过建议值的文件先本地压缩（失败静默回退原文件，不阻断上传）。
+        // 已生成过预览图的文件直接上传预览图，不再压第二遍。
+        File toSend = p.compressedFile ?? p.file;
+        final needCompress = p.compressOn && p.overRecommend && p.compressedFile == null;
+        if (needCompress && p.isVideo) {
+          _uploadLabel.value = '压缩视频中 ${i + 1}/$total：${p.name}';
+          final small = await _compressVideo(p.file, p.compressQuality);
+          if (small != null) {
+            p.compressedFile = small;
+            toSend = small;
+          }
+        } else if (needCompress && !p.isGif) {
+          _uploadLabel.value = '压缩图片中 ${i + 1}/$total：${p.name}';
           final small = await _compressImage(p.file, p.compressQuality);
           if (small != null) {
             p.compressedFile = small;
@@ -1924,9 +2024,8 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
           }
         }
         final sendSize = await toSend.length();
-        // 视频压缩交给服务端转码（H.264），APP 只传意图
-        final askVideoCompress =
-            p.isVideo && p.compressOn && p.overRecommend;
+        // 2.2.x：视频已在本地压好，不再让服务端转码
+        final askVideoCompress = false;
 
         if (p.liveVideo != null) {
           await _api.saveGallery(
@@ -2056,18 +2155,14 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
     );
   }
 
-  /// 压缩控制（超过建议体积时出现）：压缩/不压缩 + 强度 + 预估
+  /// 2.2.x 压缩卡片（与 Web 端统一，从上到下）：
+  ///   文件名 → 原图 | 预览图（都可点击放大对比）→ 压缩选项区
+  ///   选项区左右分割：左「压缩 / 不压缩」；右：不压缩=占位提醒，压缩=强度 + 大小 + 生成预览
+  /// 视频压缩较慢、不支持预览 → 预览位做占位说明。
   Widget _compressPanel(_GalleryPendingFile p, int index) {
-    final q = p.compressQuality;
-    final ratio = q >= 88 ? 0.30 : (q >= 78 ? 0.20 : 0.13);
-    final estimate = p.compressedFile != null
-        ? '已压缩 ${_mb(p.compressedFile!.lengthSync())}MB'
-        : (p.isVideo
-            ? '预估约 ${_mb((p.originalSize * ratio).round())}MB（上传后服务器转码为 H.264）'
-            : '预估约 ${_mb((p.originalSize * ratio).round())}MB');
     return Container(
       margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.all(8),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: AppColors.oldPaper.withValues(alpha: 0.45),
         border: Border.all(color: AppColors.border, width: 1.5),
@@ -2076,52 +2171,265 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // 文件名
+          Text(
+            '${p.name}  ·  ${_mb(p.originalSize)}MB',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTheme.bodyStyle
+                .copyWith(fontSize: 13, color: AppColors.foreground),
+          ),
+          const SizedBox(height: 8),
+          // 原图 | 预览图
           Row(
             children: [
-              _miniChoice('压缩', p.compressOn, () {
-                setState(() => p.compressOn = true);
-              }),
-              const SizedBox(width: 6),
-              _miniChoice('不压缩', !p.compressOn, () {
-                setState(() {
-                  p.compressOn = false;
-                  p.compressedFile = null;
-                });
-              }),
+              Expanded(child: _cmpThumb(p, false)),
+              const SizedBox(width: 8),
+              Expanded(child: _cmpThumb(p, true)),
             ],
           ),
-          if (p.compressOn) ...[
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Text('强度',
-                    style: AppTheme.bodyStyle
-                        .copyWith(fontSize: 11, color: AppColors.muted)),
-                Expanded(
-                  child: Slider(
-                    value: q.toDouble(),
-                    min: 60,
-                    max: 95,
-                    divisions: 7,
-                    activeColor: AppColors.blue,
-                    onChanged: _uploading
-                        ? null
-                        : (v) => setState(() => p.compressQuality = v.round()),
-                  ),
+          const SizedBox(height: 8),
+          // 选项区：左（压缩/不压缩）右（强度/大小/预览）
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: 92,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _miniChoice('压缩', p.compressOn, () {
+                      setState(() => p.compressOn = true);
+                    }),
+                    const SizedBox(height: 6),
+                    _miniChoice('不压缩', !p.compressOn, () {
+                      setState(() {
+                        p.compressOn = false;
+                        p.compressedFile = null;
+                      });
+                    }),
+                  ],
                 ),
-                Text('$q%',
-                    style: AppTheme.bodyStyle.copyWith(fontSize: 11)),
-              ],
-            ),
-            Text(
-              estimate,
-              style: AppTheme.bodyStyle.copyWith(
-                fontSize: 11,
-                color: AppColors.blue,
               ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.white,
+                    border: Border.all(color: AppColors.border, width: 1.5),
+                    borderRadius: AppTheme.wobblySm,
+                  ),
+                  child: p.compressOn
+                      ? _cmpControls(p)
+                      : _cmpPlaceholder(p),
+                ),
+              ),
+            ],
+          ),
+          if (p.compressError != null && p.compressError!.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              p.compressError!,
+              style: AppTheme.bodyStyle
+                  .copyWith(fontSize: 12, color: AppColors.red),
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  /// 原图 / 预览图缩略位（可点击放大对比）
+  Widget _cmpThumb(_GalleryPendingFile p, bool isPreview) {
+    final file = isPreview ? p.compressedFile : p.file;
+    final canZoom = !p.isVideo && file != null;
+    final label = isPreview ? '预览' : '原图';
+
+    String placeholder;
+    if (p.isVideo) {
+      placeholder = isPreview
+          ? '视频压缩较慢\n不支持预览\n上传前自动压缩'
+          : '🎬 视频原片\n${_mb(p.originalSize)}MB';
+    } else if (isPreview) {
+      placeholder = p.compressing ? '正在压缩…' : '点右侧「生成预览」\n查看压缩效果';
+    } else {
+      placeholder = '原图';
+    }
+
+    return GestureDetector(
+      onTap: canZoom ? () => _openCompare(p) : null,
+      child: Container(
+        height: 112,
+        decoration: BoxDecoration(
+          color: AppColors.oldPaper,
+          border: Border.all(color: AppColors.border, width: 1.5),
+          borderRadius: AppTheme.wobblySm,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (file != null && !p.isVideo)
+              Image.file(file, fit: BoxFit.cover)
+            else
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Text(
+                    placeholder,
+                    textAlign: TextAlign.center,
+                    style: AppTheme.bodyStyle
+                        .copyWith(fontSize: 11, color: AppColors.muted),
+                  ),
+                ),
+              ),
+            if (file != null && !p.isVideo)
+              Positioned(
+                left: 4,
+                bottom: 4,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: isPreview
+                        ? const Color(0xDD2D7A46)
+                        : const Color(0x99000000),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(label,
+                      style: const TextStyle(fontSize: 10, color: Colors.white)),
+                ),
+              ),
+            if (canZoom)
+              const Positioned(
+                right: 4,
+                top: 4,
+                child: Icon(Icons.zoom_in, size: 16, color: Colors.white70),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 选「压缩」时的右侧：强度 + 大小 + 生成预览
+  Widget _cmpControls(_GalleryPendingFile p) {
+    final q = p.compressQuality;
+    final ratio = q >= 88 ? 0.30 : (q >= 78 ? 0.20 : 0.13);
+    final estimate = p.compressedFile != null
+        ? '压缩后 ${_mb(p.compressedFile!.lengthSync())}MB（实测）'
+        : '预估约 ${_mb((p.originalSize * ratio).round())}MB（原 ${_mb(p.originalSize)}MB）';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Text('强度',
+                style: AppTheme.bodyStyle
+                    .copyWith(fontSize: 11, color: AppColors.muted)),
+            Expanded(
+              child: Slider(
+                value: q.toDouble(),
+                min: 60,
+                max: 95,
+                divisions: 7,
+                activeColor: AppColors.blue,
+                onChanged:
+                    _uploading ? null : (v) => setState(() => p.compressQuality = v.round()),
+              ),
+            ),
+            Text('$q%',
+                style: AppTheme.bodyStyle.copyWith(fontSize: 11)),
+          ],
+        ),
+        Text(estimate,
+            style: AppTheme.bodyStyle
+                .copyWith(fontSize: 12, color: AppColors.blue)),
+        const SizedBox(height: 6),
+        if (p.isVideo)
+          Text(
+            '视频在本地压缩为 H.264（所有设备都能播放），耗时较长请耐心等待',
+            style: AppTheme.bodyStyle
+                .copyWith(fontSize: 11, color: AppColors.muted),
+          )
+        else
+          Align(
+            alignment: Alignment.centerLeft,
+            child: GestureDetector(
+              onTap: (_uploading || p.compressing) ? null : () => _generatePreview(p),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: AppColors.white,
+                  border: Border.all(color: AppColors.border, width: 1.5),
+                  borderRadius: AppTheme.wobblySm,
+                ),
+                child: Text(
+                  p.compressing
+                      ? '压缩中…'
+                      : (p.compressedFile != null ? '重新生成预览' : '生成预览'),
+                  style: AppTheme.bodyStyle.copyWith(fontSize: 12),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// 选「不压缩」时的右侧：占位提醒
+  Widget _cmpPlaceholder(_GalleryPendingFile p) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Text(
+          '将上传原始文件\n${_mb(p.originalSize)}MB',
+          textAlign: TextAlign.center,
+          style: AppTheme.bodyStyle
+              .copyWith(fontSize: 12, color: AppColors.muted),
+        ),
+      ),
+    );
+  }
+
+  /// 点「生成预览」：本地压一次并把结果放到预览位（上传时直接用，不再压第二遍）
+  Future<void> _generatePreview(_GalleryPendingFile p) async {
+    if (p.isVideo || p.compressing) return;
+    setState(() {
+      p.compressing = true;
+      p.compressError = null;
+    });
+    try {
+      final out = await _compressImage(p.file, p.compressQuality);
+      if (!mounted) return;
+      setState(() {
+        p.compressing = false;
+        if (out != null) {
+          p.compressedFile = out;
+          p.compressError = null;
+        } else {
+          p.compressedFile = null;
+          p.compressError = '已是最优，压缩后反而更大，将上传原图';
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        p.compressing = false;
+        p.compressError = '压缩失败：$e';
+      });
+    }
+  }
+
+  /// 放大对比原图 / 预览图
+  void _openCompare(_GalleryPendingFile p) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _CompareScreen(orig: p.file, preview: p.compressedFile),
       ),
     );
   }
@@ -2283,6 +2591,58 @@ class _LocalVideoThumbState extends State<_LocalVideoThumb> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 原图 / 预览图放大对比页（并排，可双指缩放）
+class _CompareScreen extends StatelessWidget {
+  final File orig;
+  final File? preview;
+  const _CompareScreen({required this.orig, this.preview});
+
+  static String _fmt(File f) {
+    final b = f.lengthSync();
+    return b < 1024 * 1024
+        ? '${(b / 1024).toStringAsFixed(1)} KB'
+        : '${(b / 1024 / 1024).toStringAsFixed(2)} MB';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        title: const Text('原图 / 预览对比'),
+        backgroundColor: AppColors.paper,
+        foregroundColor: AppColors.pencil,
+      ),
+      body: Row(
+        children: [
+          Expanded(child: _col(orig, '原图 ${_fmt(orig)}')),
+          if (preview != null)
+            Expanded(child: _col(preview!, '预览 ${_fmt(preview!)}')),
+        ],
+      ),
+    );
+  }
+
+  Widget _col(File f, String label) {
+    return Column(
+      children: [
+        Expanded(
+          child: InteractiveViewer(
+            minScale: 0.5,
+            maxScale: 4,
+            child: Center(child: Image.file(f, fit: BoxFit.contain)),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(8),
+          child: Text(label,
+              style: const TextStyle(color: Colors.white, fontSize: 13)),
+        ),
+      ],
     );
   }
 }

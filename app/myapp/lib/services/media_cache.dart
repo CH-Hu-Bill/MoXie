@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:path_provider/path_provider.dart';
 
 /// 媒体缓存工具：把「同一份文件的不同访问地址」归一到同一个缓存 key。
 ///
@@ -20,8 +21,6 @@ class MediaCache {
   MediaCache._();
 
   /// 统一缓存管理器：显式配置容量与有效期，避免默认 200 条过早淘汰。
-  /// 视频单文件可达上百 MB，这里按「对象数」而非「字节」控制，
-  /// 200 → 600 条 + 30 天，配合 URL 归一后才能真正复用。
   static final CacheManager manager = CacheManager(
     Config(
       'lwMediaCache',
@@ -31,6 +30,97 @@ class MediaCache {
       fileService: HttpFileService(),
     ),
   );
+
+  /// 缓存总大小上限（字节）。flutter_cache_manager 只按「条数」淘汰，
+  /// 视频/大图会迅速把体积顶到几百 MB（用户实测 600MB+），所以这里再加一道字节上限。
+  static const int maxBytes = 300 * 1024 * 1024; // 300MB
+
+  /// 缓存目录（与 CacheManager 的 Config key 同名）
+  static Future<Directory> _dir() async {
+    final tmp = await getTemporaryDirectory();
+    return Directory('${tmp.path}/lwMediaCache');
+  }
+
+  /// 缓存统计：条目数 + 总字节
+  static Future<({int count, int bytes})> stats() async {
+    try {
+      final d = await _dir();
+      if (!await d.exists()) return (count: 0, bytes: 0);
+      int count = 0, bytes = 0;
+      await for (final e in d.list()) {
+        if (e is File) {
+          count++;
+          try {
+            bytes += await e.length();
+          } catch (_) {}
+        }
+      }
+      return (count: count, bytes: bytes);
+    } catch (_) {
+      return (count: 0, bytes: 0);
+    }
+  }
+
+  /// 超出上限时按「最久未修改」删除，直到回到上限以内。返回删除的文件数。
+  static Future<int> enforceLimit({int? limitBytes}) async {
+    final limit = limitBytes ?? maxBytes;
+    try {
+      final d = await _dir();
+      if (!await d.exists()) return 0;
+      final entries = <({File f, int len, DateTime t})>[];
+      int total = 0;
+      await for (final e in d.list()) {
+        if (e is! File) continue;
+        try {
+          final len = await e.length();
+          final t = await e.lastModified();
+          entries.add((f: e, len: len, t: t));
+          total += len;
+        } catch (_) {}
+      }
+      if (total <= limit) return 0;
+      entries.sort((a, b) => a.t.compareTo(b.t)); // 最旧的在前
+      int removed = 0;
+      for (final e in entries) {
+        if (total <= limit) break;
+        try {
+          await e.f.delete();
+          total -= e.len;
+          removed++;
+        } catch (_) {}
+      }
+      return removed;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// 清空缓存（文件 + 索引）
+  static Future<void> clear() async {
+    try {
+      await manager.emptyCache();
+    } catch (_) {}
+    try {
+      final d = await _dir();
+      if (await d.exists()) {
+        await for (final e in d.list()) {
+          try {
+            await e.delete(recursive: true);
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
+  /// 人类可读的大小
+  static String fmtBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    if (bytes < 1024 * 1024 * 1024) {
+      return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / 1024 / 1024 / 1024).toStringAsFixed(2)} GB';
+  }
 
   /// 把绝对 URL 归一成稳定的缓存 key。
   ///
@@ -60,8 +150,17 @@ class MediaCache {
         key: keyOf(url),
       );
 
-  /// 后台预热（不阻塞 UI）。已缓存时直接返回，不会重复下载。
-  static void warm(String url) {
-    manager.getSingleFile(url, key: keyOf(url)).then((_) {}).catchError((_) {});
+  /// 显式「离线保存」：把整个文件写入缓存（视频体积大，不自动预热）。
+  /// 2.2.x：原先缩略图/灯箱播放时都会自动 warm 整个视频，
+  /// 几十条视频就能把存储顶到 600MB+（用户实测）。现在只在用户主动点「离线保存」时缓存。
+  static Future<File?> saveOffline(String url) async {
+    try {
+      final f = await manager.getSingleFile(url, key: keyOf(url));
+      // 写入后顺手做一次上限检查，避免越用越大
+      enforceLimit();
+      return f;
+    } catch (_) {
+      return null;
+    }
   }
 }
