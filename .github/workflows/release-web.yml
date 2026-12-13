@@ -48,11 +48,27 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: ListenWrite Web v${{ steps.version.outputs.version }}
           body: |
-            ## Web v${{ steps.version.outputs.version }}
+            ## Web v${{ steps.version.outputs.version }}（2.2）
+
+            ### 新功能
+            - **作业展示**：主页新增「作业」，每天各科作业可在网页录入（手写板 + AI 转文本），并同步到展示大屏
+            - **压缩上传**：图片 >5MB、视频 >40MB 时询问是否压缩，可选强度并预览效果
+            - **展示大屏**：去掉「好好学习 天天向上」，改为「最近任务 / 作业」切换；单词卡字号显著加大
+            - **班级设置**：左侧分区菜单；AI 设置会自动检测模型是否支持图片识别
+            - **任务查看**：改为「先选日期，再选任务」
+            - **全站字号**：整体加大，后排更易看清
+
+            ### 修复
+            - 视频缓存不生效、重复下载；图集上传提示被弹窗遮挡
+            - 4K/H.265 视频在 Edge 无法播放时给出明确提示并提供下载
+            - 班级史记日历不可编辑日期几乎看不见
+
+            ### 升级说明
             - 源码包：`ListenWrite-web-${{ steps.version.outputs.version }}.zip`
-            - 最低 APP 版本：2.0.0
-            - 最低 Web 版本：2.0.0
             - 校验文件：`ListenWrite-web-${{ steps.version.outputs.version }}.sha256`
+            - 最低 APP 版本：2.0.0；最低 Web 版本：2.0.0
+            - **视频压缩需要 ffmpeg**，且 PHP-FPM 环境需加计划任务：
+              `* * * * * /usr/bin/php /你的站点/bin/compress_gallery.php >> /tmp/lw_compress.log 2>&1`
 
             升级前请备份 `web/data/` 与 `web/inc/config.php`；更新包不包含这些运行时文件。
           files: |

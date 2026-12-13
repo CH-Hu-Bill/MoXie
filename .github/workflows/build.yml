@@ -110,12 +110,18 @@ jobs:
           tag_name: app-v${{ steps.version.outputs.version }}
           name: ListenWrite APP v${{ steps.version.outputs.version }}
           body: |
-            ## v${{ steps.version.outputs.version }}
-            - 图集支持单/多文件选择、上传前预览、图片/视频本地压缩与前后对比
-            - 视频压缩前后支持两个本地播放器互斥播放对比
-            - 图集改为瀑布流；图片硬上限 100MB、视频硬上限 1GB，支持 8MB 分片上传
-            - 知识库 Tab 更名为「知识库」；刷新/定位/错题本/空任务等修复
+            ## v${{ steps.version.outputs.version }}（2.2）
+
+            ### 优化
+            - **缓存修复（P0）**：图集/图片/视频/史记/个人 vlog 现在真正命中缓存，不再每次重新下载、缓存体积不再翻倍增长
+            - **图集定位**：搜索到靠后的图片/视频也能准确滚动定位并高亮（不再只跳到图集顶部）
+            - **任务查看**：历史任务改为「先选日期，再选任务」，与网页端一致
+            - **压缩上传**：超过 5MB 的图片、超过 40MB 的视频可先压缩再上传；图片本地压成 WebP，视频交服务器转码为 H.264（兼容性更好）
+            - 图片/视频加载更省流量，弱网下更稳
+
+            ### 说明
             - 请按手机架构选择安装包：大多数手机选 `arm64-v8a`，较旧手机选 `armeabi-v7a`
+            - 需要 Web 端 2.0.0 及以上（推荐 2.2.0）
           files: |
             app/myapp/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
             app/myapp/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
