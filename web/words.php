@@ -558,7 +558,7 @@ PROMPT;
     .kb-card.selected .checkbox { background: var(--blue); border-color: var(--blue); }
     .kb-card.selected .checkbox::after { content: ''; width: 6px; height: 11px; border: solid #fff; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg) translate(-1px,-1px); }
     .kb-body { flex: 1; min-width: 0; cursor: pointer; }
-    .kb-en { font-family: var(--font-heading); font-size: 25px; color: var(--pencil); line-height: 1.4; overflow: hidden; white-space: nowrap; }
+    .kb-en { font-family: var(--font-heading); font-size: 25px; color: var(--pencil); line-height: 1.4; padding-bottom: 0.12em; margin-bottom: -0.06em; overflow: hidden; white-space: nowrap; }
     .kb-en.scrollable { -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%); mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%); }
     .kb-en.scrollable span { display: inline-block; white-space: nowrap; will-change: transform; }
     .kb-zh { font-family: var(--font-body); font-size: 21px; color: #555; margin-top: 4px; line-height: 1.5; overflow: hidden; white-space: nowrap; }

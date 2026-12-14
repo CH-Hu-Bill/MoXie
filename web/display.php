@@ -46,23 +46,23 @@ function displayBannerAnnouncement($classId) {
 }
 
 /**
- * 最近一次任务 + 其内容（单词/句子/作文）。
- * 规则：优先显示「最近一次未完成(pending)任务」；若没有未完成，则取历史中「最近一次已完成(completed)任务」。
- *      "最近"= 日期最晚；同日多个时，pending 取最早创建、completed 取最晚创建。
- * 返回：['task' => [...], 'words' => [...], 'sentences' => [...], 'essays' => [...]]
+ * 最近任务选取优先级（2.4.0 修正）：
+ *   未完成(pending) > 已完成(completed) > 任务日期(最近优先) > 创建时间(最近优先)。
+ * 同一天有多个任务时取最后创建的那条（之前 pending 取最早创建，与「最近」相反）。
  */
-function displayPickLatestTask($list, $preferEarliestCreated) {
+function displayPickLatestTask($list) {
     $best = null;
     foreach ($list as $t) {
         if ($best === null) { $best = $t; continue; }
         $d = (string)($t['date'] ?? '');
         $bd = (string)($best['date'] ?? '');
-        if ($d > $bd) { $best = $t; continue; }
-        if ($d === $bd) {
-            $c = (string)($t['created_at'] ?? '');
-            $bc = (string)($best['created_at'] ?? '');
-            if ($preferEarliestCreated ? ($c < $bc) : ($c > $bc)) $best = $t;
+        if ($d !== $bd) {
+            if ($d > $bd) $best = $t;
+            continue;
         }
+        $c = (string)($t['created_at'] ?? '');
+        $bc = (string)($best['created_at'] ?? '');
+        if ($c > $bc) $best = $t;
     }
     return $best;
 }
@@ -76,8 +76,8 @@ function displayRecentTaskWords($classId) {
             if ($st === 'pending') $pending[] = $t;
             elseif ($st === 'completed') $completed[] = $t;
         }
-        $best = displayPickLatestTask($pending, true);
-        if ($best === null) $best = displayPickLatestTask($completed, false);
+        $best = displayPickLatestTask($pending);
+        if ($best === null) $best = displayPickLatestTask($completed);
         if ($best === null) return $empty;
 
         $ids = array_values(array_unique(array_map('strval', $best['word_ids'] ?? [])));
@@ -275,6 +275,42 @@ $homeworkData = $view === 'content'
     ? ['date' => date('Y-m-d'), 'items' => displayHomeworkOfDate($classId, date('Y-m-d'))]
     : ['date' => date('Y-m-d'), 'items' => []];
 
+// 可拖拽分割线位置：按班级存服务端 settings（原来只存浏览器 localStorage，
+// 换端口/换访问地址/壁纸重启都会丢，重启后位置就跑了）。
+$leftPct = 33.333;
+if ($classId !== '') {
+    $savedPct = $settings['display_left_pct_' . $classId] ?? null;
+    if (is_numeric($savedPct)) $leftPct = max(20, min(70, (float)$savedPct));
+}
+
+// 保存分割线位置（展示页拖拽结束调用）
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '') === 'save_layout') {
+    header('Content-Type: application/json; charset=UTF-8');
+    header('Cache-Control: no-store');
+    $allowed = $classId !== ''
+        && isset($classes[$classId])
+        && (isClassAuthenticated($classId, $classes[$classId]) || displayTokenValid($classId, $settings));
+    // 壁纸环境可能不保留会话 Cookie，CSRF 校验失败但 token 合法时也放行
+    if (!$allowed || (!verifyCsrfToken($_POST['csrf_token'] ?? null) && !displayTokenValid($classId, $settings))) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => '无权限或请求已过期']);
+        exit;
+    }
+    $pct = (float)($_POST['left_pct'] ?? 0);
+    if ($pct < 20 || $pct > 70) {
+        echo json_encode(['success' => false, 'error' => '位置超出范围']);
+        exit;
+    }
+    $pct = round($pct, 1);
+    Database::update('settings.json', function ($latest) use ($classId, $pct) {
+        if (!is_array($latest)) $latest = [];
+        $latest['display_left_pct_' . $classId] = $pct;
+        return $latest;
+    });
+    echo json_encode(['success' => true, 'left_pct' => $pct]);
+    exit;
+}
+
 // 班级列表（选择页 + 口令弹窗共用）
 $publicClasses = [];
 foreach ($classes as $id => $c) {
@@ -289,7 +325,7 @@ $csrfToken = csrfToken();
 $pageTitle = '展示大屏';
 require 'inc/head.php';
 ?>
-<link rel="stylesheet" href="display.css?v=13">
+<link rel="stylesheet" href="display.css?v=14">
 </head>
 <body>
 <script>
@@ -302,7 +338,7 @@ var DISPLAY_HOMEWORK=<?php echo json_encode($homeworkData, JSON_UNESCAPED_UNICOD
 </script>
 
 <div class="display-root" id="displayRoot" data-view="<?php echo $view; ?>" data-gallery-mode="motto"
-     style="--bottom-margin:<?php echo (int)$bottomMargin; ?>px">
+     style="--bottom-margin:<?php echo (int)$bottomMargin; ?>px;--content-left:<?php echo $leftPct; ?>%">
 
   <!-- ===== 视图: 班级选择 ===== -->
   <div class="d-view d-select" data-view-name="selection">
@@ -329,26 +365,21 @@ var DISPLAY_HOMEWORK=<?php echo json_encode($homeworkData, JSON_UNESCAPED_UNICOD
   <div class="d-view" data-view-name="content">
     <div class="d-divider" id="divider" title="拖动调整可用区域" aria-hidden="true"></div>
     <div class="d-content" id="contentWrap">
-      <div class="d-topbar">
-        <div class="d-marquee" id="dMarquee" style="color:<?php echo $banner ? htmlspecialchars((string)($banner['color'] ?? '#ff4d4d'), ENT_QUOTES, 'UTF-8') : 'var(--old-paper)'; ?>"
+      <div class="d-topbar<?php echo $banner ? ' has-ann' : ''; ?>" id="dTopbar">
+        <span class="d-classname" id="dClassName"><?php echo htmlspecialchars($className); ?></span>
+        <!-- 公告：有公告时占据中间；无公告时隐藏，切换栏居中（与其它页面顶部栏布局一致） -->
+        <div class="d-marquee" id="dMarquee" style="color:<?php echo $banner ? htmlspecialchars((string)($banner['color'] ?? '#ff4d4d'), ENT_QUOTES, 'UTF-8') : 'var(--red)'; ?>"
              data-content="<?php echo htmlspecialchars((string)($banner['content'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
           <div class="d-marquee-track" id="dMarqueeTrack">
             <?php if ($banner): ?>
               <span class="d-marquee-text"><?php echo htmlspecialchars((string)$banner['content']); ?></span>
-            <?php else: ?>
-              <span class="d-marquee-text">今日无公告</span>
             <?php endif; ?>
           </div>
         </div>
-        <span class="d-classname" id="dClassName"><?php echo htmlspecialchars($className); ?></span>
-        <!-- 右侧顶部切换栏：最近任务 / 作业（原「好好学习 天天向上」区域改为作业显示） -->
         <div class="d-switch" id="dSwitch" role="tablist" aria-label="显示内容切换">
+          <button type="button" class="d-switch-btn" data-mode="homework" role="tab" aria-selected="false" onclick="switchDisplayMode('homework')">今日作业</button>
           <button type="button" class="d-switch-btn is-active" data-mode="task" role="tab" aria-selected="true" onclick="switchDisplayMode('task')">最近任务</button>
-          <button type="button" class="d-switch-btn" data-mode="homework" role="tab" aria-selected="false" onclick="switchDisplayMode('homework')">作业</button>
         </div>
-        <button class="d-gear" id="dGear" onclick="openSelect()" title="切换班级" aria-label="切换班级">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
-        </button>
       </div>
 
       <div class="d-words" id="dWords">
@@ -382,7 +413,7 @@ var DISPLAY_HOMEWORK=<?php echo json_encode($homeworkData, JSON_UNESCAPED_UNICOD
           <div class="d-lines">
             <?php foreach ($wordsData['sentences'] as $s): ?>
               <div class="d-line">
-                <div class="d-line-en"><?php echo htmlspecialchars($s['word']); ?></div>
+                <div class="d-line-en"><span class="d-line-scroll"><?php echo htmlspecialchars($s['word']); ?></span></div>
                 <?php if ($s['meaning'] !== ''): ?><div class="d-line-zh"><?php echo htmlspecialchars($s['meaning']); ?></div><?php endif; ?>
               </div>
             <?php endforeach; ?>
@@ -405,10 +436,6 @@ var DISPLAY_HOMEWORK=<?php echo json_encode($homeworkData, JSON_UNESCAPED_UNICOD
       <!-- 作业视图：当天作业按学科横条展示（原来「好好学习 天天向上」的位置）。
            与「最近任务」互斥显示，由顶部切换栏控制。 -->
       <div class="d-homework" id="dHomework" style="display:none;">
-        <div class="d-homework-header">
-          <span class="d-words-title">今日作业</span>
-          <span class="d-words-date" id="dHomeworkDate"><?php echo htmlspecialchars(date('Y-m-d')); ?> 周<?php echo htmlspecialchars(displayWeekdayCn(date('Y-m-d'))); ?></span>
-        </div>
         <div class="d-homework-list" id="dHomeworkList">
           <?php if (empty($homeworkData['items'])): ?>
             <div class="d-placeholder">今天还没有布置作业</div>
@@ -454,6 +481,6 @@ var DISPLAY_HOMEWORK=<?php echo json_encode($homeworkData, JSON_UNESCAPED_UNICOD
 })();
 </script>
 <script src="common.js?v=15"></script>
-<script src="display.js?v=20"></script>
+<script src="display.js?v=22"></script>
 </body>
 </html>

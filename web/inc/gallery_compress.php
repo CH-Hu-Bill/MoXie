@@ -180,14 +180,19 @@ function galleryCompressVideo(string $classId, array $item, int $quality, int $t
             'compression_error' => '',
         ];
     }
+    // 2.4.0：服务器只保留压缩后的版本——压缩件直接成为正式文件（image），
+    // 调用方落库成功后删除原视频与原缩略图；不再保留 compressed_image 供图集内对比。
     return [
         'compression_started_at' => '', // 结束即清空，供僵尸回收判断
-        'compressed_image' => $outName,
+        'image' => $outName,
+        'compressed_image' => '',
+        'original_size' => $srcSize,
         'compression_status' => 'done',
         'compression_quality' => galleryCompressQuality($quality),
         'compressed_size' => (int)filesize($outPath),
         'compressed_at' => date('Y-m-d H:i:s'),
         'compression_error' => '',
+        '_old_image' => $sourceName, // 调用方成功写库后删除，不写入 gallery.json
     ];
 }
 
@@ -277,4 +282,75 @@ function galleryCompressAfterUpload(string $classId, string $fileName, int $size
         'compression_status' => 'pending',
         'compression_quality' => $quality,
     ];
+}
+
+/**
+ * 2.4.0：把压缩结果落库（压缩件替换原文件，只保留压缩版）。
+ * 写库成功后删除原视频与原缩略图，并给新文件生成首帧缩略图。
+ */
+function galleryCompressApply(string $classId, string $itemId, array $fields): bool
+{
+    $oldImage = (string)($fields['_old_image'] ?? '');
+    unset($fields['_old_image']);
+    $newImage = (string)($fields['image'] ?? '');
+    $applied = false;
+    $res = Database::updateClassData($classId, 'gallery', function ($latest) use ($itemId, $fields, &$applied) {
+        if (!is_array($latest)) return null;
+        foreach ($latest as $i => $it) {
+            if (!is_array($it) || (string)($it['id'] ?? '') !== $itemId) continue;
+            $merged = array_merge($it, $fields);
+            unset($merged['compressed_image']);
+            $latest[$i] = $merged;
+            $applied = true;
+            return $latest;
+        }
+        return null;
+    });
+    if ($res === false || !$applied) {
+        // 没落库：新文件是孤儿，删掉；原文件保留，下一轮还能重试
+        if ($newImage !== '' && $newImage !== $oldImage) {
+            Database::deleteUploadedImage($classId, $newImage);
+            Database::deleteVideoThumb($classId, $newImage);
+        }
+        return false;
+    }
+    if ($oldImage !== '' && $newImage !== '' && $oldImage !== $newImage) {
+        Database::deleteUploadedImage($classId, $oldImage);
+        Database::deleteVideoThumb($classId, $oldImage);
+        try { Database::generateVideoThumb($classId, $newImage); } catch (Throwable $e) {}
+    }
+    return true;
+}
+
+/**
+ * 兼容老数据（2.2~2.3）：旧条目把压缩件单独存在 compressed_image 里。
+ * 现在服务器只保留压缩后的版本：把压缩件提升为正式 image，原文件待写库后删除。
+ *
+ * @param string|null $oldToDelete 需要删除的原文件名（由调用方在写库成功后删除）
+ * @return array{0:array,1:bool} [处理后的条目, 是否有改动]
+ */
+function galleryPromoteCompressed(string $classId, array $item, ?string &$oldToDelete = null): array
+{
+    $oldToDelete = null;
+    $compressed = (string)($item['compressed_image'] ?? '');
+    if ($compressed === '') return [$item, false];
+    if (Database::getUploadedImagePath($classId, $compressed) === null) {
+        unset($item['compressed_image']);
+        $item['compression_status'] = 'failed';
+        if (empty($item['compression_error'])) $item['compression_error'] = '压缩文件已丢失，已回退原视频';
+        return [$item, true];
+    }
+    $old = (string)($item['image'] ?? '');
+    $item['image'] = $compressed;
+    unset($item['compressed_image']);
+    if ($old !== '' && $old !== $compressed) $oldToDelete = $old;
+    return [$item, true];
+}
+
+/** 删除提升后遗留的原文件与原缩略图（写库成功后调用） */
+function galleryCleanupPromotedOld(string $classId, ?string $oldName): void
+{
+    if ($oldName === null || $oldName === '') return;
+    Database::deleteUploadedImage($classId, $oldName);
+    Database::deleteVideoThumb($classId, $oldName);
 }

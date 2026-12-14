@@ -468,23 +468,65 @@ class AIClient
             . "1. 只输出 JSON，格式为 {\"text\":\"识别结果\"}，不要代码块、不要解释。\n"
             . "2. 保留原文换行（用 \\n 表示）与序号（如 1. 2. 3.）。\n"
             . "3. 不要臆造图片里没有的内容；看不清的字用「□」占位。\n"
-            . "4. 数学公式用常见文本写法（如 x^2、1/2、√3）。";
+            . "4. 数学公式用常见文本写法（如 x^2、1/2、√3）。\n"
+            . "5. 书名号《》、引号等符号原样保留；JSON 字符串里的双引号必须写成 \\\" 转义。";
 
-        $r = self::callVisionConfig($cfg, $dataUrl, $prompt, 2048, 90);
+        $r = self::callVisionConfig($cfg, $dataUrl, $prompt, 4096, 90);
         if (empty($r['success'])) return $r;
 
         $raw = trim((string)$r['content']);
-        $text = '';
-        if (preg_match('/\{[\s\S]*\}/', $raw, $m)) {
-            $j = json_decode($m[0], true);
-            if (is_array($j) && isset($j['text'])) $text = (string)$j['text'];
-        }
-        if ($text === '') {
-            // 模型没按 JSON 返回：把裸文本当结果（去掉可能的引号/代码块残留）
-            $text = trim(preg_replace('/^```[a-z]*\s*|\s*```$/i', '', $raw));
-        }
+        $text = self::extractRecognizedText($raw);
         if ($text === '') return ['success' => false, 'error' => 'AI 没有识别出内容，请重试或改用文字输入'];
         return ['success' => true, 'text' => $text];
+    }
+
+    /**
+     * 从模型输出里提取识别文本（绝不截断正文）。
+     *
+     * 模型经常不严格按 JSON 返回：代码块围栏、字符串里夹未转义换行/引号/特殊符号，
+     * 这些都会让 json_decode 整体失败；以前失败后直接把原始串当正文，
+     * 或按贪婪正则取 `{...}`，遇到特殊符号时后面的内容会被吃掉。
+     * 这里按顺序兼容：严格 JSON → 宽容扫描 "text" 字段（取到最后一个引号，
+     * 容忍正文里的引号与换行） → 裸文本。
+     */
+    private static function extractRecognizedText(string $raw): string
+    {
+        $s = trim($raw);
+        if ($s === '') return '';
+        // 去掉 ```json ... ``` 围栏
+        $s = preg_replace('/^```[a-zA-Z0-9_-]*\s*/', '', $s);
+        $s = preg_replace('/\s*```$/', '', $s);
+        $s = trim((string)$s);
+
+        // 1) 标准 JSON
+        $j = json_decode($s, true);
+        if (is_array($j) && isset($j['text']) && is_string($j['text'])) return trim($j['text']);
+
+        // 2) 宽容扫描 {"text": "..."}
+        $lb = strpos($s, '{');
+        $rb = strrpos($s, '}');
+        $jsonPart = ($lb !== false && $rb !== false && $rb > $lb) ? substr($s, $lb, $rb - $lb + 1) : $s;
+        if (preg_match('/["\']text["\']\s*:\s*(["\'])/', $jsonPart, $m, PREG_OFFSET_CAPTURE)) {
+            $quote = $m[1][0];
+            $start = $m[0][1] + strlen($m[0][0]);
+            $end = strrpos($jsonPart, $quote);
+            if ($end !== false && $end >= $start) {
+                $val = substr($jsonPart, $start, $end - $start);
+            } else {
+                // 输出被 token 上限截断：取剩余全部，至少不丢已识别出的部分
+                $val = substr($jsonPart, $start);
+            }
+            $val = str_replace(
+                ['\\n', '\\r', '\\t', '\\"', "\\'", '\\\\', '\\/'],
+                ["\n", "\r", "\t", '"', "'", '\\', '/'],
+                $val
+            );
+            $val = trim($val);
+            if ($val !== '') return $val;
+        }
+
+        // 3) 裸文本：去掉首尾包裹的引号
+        return trim($s, " \t\n\r\0\x0B\"'");
     }
 
     /**

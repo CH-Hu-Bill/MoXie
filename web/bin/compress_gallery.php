@@ -10,7 +10,7 @@
  *   * * * * * /usr/bin/php /path/to/web/bin/compress_gallery.php >> /tmp/lw_compress.log 2>&1
  *
  * 只处理 compression_status=pending 且 type=video 的条目；处理中标记 processing，
- * 避免并发重复领取；成功写 done + compressed_image，失败写 failed + 错误摘要。
+ * 避免并发重复领取；成功后压缩件替换为正式 image 并删除原文件（只保留压缩版），失败写 failed。
  */
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
@@ -81,15 +81,10 @@ foreach ($classes as $classId => $class) {
         try {
             $quality = (int)($item['compression_quality'] ?? 80);
             $fields = galleryCompressVideo($classId, $item, $quality);
-            Database::updateClassData($classId, 'gallery', function ($latest) use ($id, $fields) {
-                if (!is_array($latest)) return null;
-                foreach ($latest as $i => $it) {
-                    if (!is_array($it) || (string)($it['id'] ?? '') !== $id) continue;
-                    $latest[$i] = array_merge($it, $fields);
-                    return $latest;
-                }
-                return null;
-            });
+            // 压缩件替换为正式文件，写库成功后删除原视频（服务器只保留压缩版）
+            if (!galleryCompressApply($classId, $id, $fields)) {
+                throw new RuntimeException('压缩结果写入失败');
+            }
             $processed++;
             fwrite(STDOUT, "compressed {$classId}/{$id}\n");
         } catch (Throwable $e) {

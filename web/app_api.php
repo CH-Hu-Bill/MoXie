@@ -25,6 +25,7 @@ require_once 'inc/app_auth.php';
 require_once 'inc/ratelimit.php';
 require_once 'inc/app_lib.php';
 require_once 'inc/motion_photo.php';
+require_once 'inc/gallery_compress.php';
 require_once 'inc/version.php';
 
 Database::migrateAppData();
@@ -610,6 +611,8 @@ switch ($action) {
         Database::updateClassData($classId, 'tasks', function($tasks) use ($taskId, $newStatus, &$changed) {
             if (!isset($tasks[$taskId]) || ($tasks[$taskId]['status'] ?? '') !== 'pending') return null;
             $tasks[$taskId]['status'] = $newStatus;
+            // 记录最后操作时间（默写记录页展示）
+            $tasks[$taskId][$newStatus === 'completed' ? 'completed_at' : 'cancelled_at'] = date('Y-m-d H:i:s');
             $changed = true;
             return $tasks;
         });
@@ -1117,45 +1120,47 @@ switch ($action) {
         if (!is_array($gallery)) $gallery = [];
         $valid = [];
         $cleaned = false;
+        $toDelete = [];
         foreach ($gallery as $item) {
-            if (($item['image'] ?? '') !== '' && Database::getUploadedImagePath($classId, $item['image']) !== null) {
-                $live = (string)($item['live_video'] ?? '');
-                if ($live !== '' && Database::getUploadedImagePath($classId, $live) === null) {
-                    unset($item['live_video']);
-                    $item['type'] = 'image';
-                    $cleaned = true;
-                }
-                $compressed = (string)($item['compressed_image'] ?? '');
-                if ($compressed !== '' && Database::getUploadedImagePath($classId, $compressed) === null) {
-                    unset($item['compressed_image']);
-                    $item['compression_status'] = 'failed';
-                    $cleaned = true;
-                }
-                $valid[] = $item;
-            } else { $cleaned = true; }
+            if (($item['image'] ?? '') === '' || Database::getUploadedImagePath($classId, $item['image']) === null) { $cleaned = true; continue; }
+            $live = (string)($item['live_video'] ?? '');
+            if ($live !== '' && Database::getUploadedImagePath($classId, $live) === null) {
+                unset($item['live_video']);
+                $item['type'] = 'image';
+                $cleaned = true;
+            }
+            $old = null;
+            [$item, $promoted] = galleryPromoteCompressed($classId, $item, $old);
+            if ($promoted) {
+                $cleaned = true;
+                if ($old !== null) $toDelete[] = $old;
+            }
+            $valid[] = $item;
         }
         if ($cleaned) {
-            // 清理在文件锁内进行，避免与 save_gallery 并发时用旧数组覆盖丢条目
-            Database::updateClassData($classId, 'gallery', function($latest) use ($classId) {
+            $writeOld = [];
+            $res = Database::updateClassData($classId, 'gallery', function ($latest) use ($classId, &$writeOld) {
                 if (!is_array($latest)) return null;
                 $valid = [];
                 foreach ($latest as $item) {
-                    if (($item['image'] ?? '') !== '' && Database::getUploadedImagePath($classId, $item['image']) !== null) {
-                        $live = (string)($item['live_video'] ?? '');
-                        if ($live !== '' && Database::getUploadedImagePath($classId, $live) === null) {
-                            unset($item['live_video']);
-                            $item['type'] = 'image';
-                        }
-                        $compressed = (string)($item['compressed_image'] ?? '');
-                        if ($compressed !== '' && Database::getUploadedImagePath($classId, $compressed) === null) {
-                            unset($item['compressed_image']);
-                            $item['compression_status'] = 'failed';
-                        }
-                        $valid[] = $item;
+                    if (($item['image'] ?? '') === '' || Database::getUploadedImagePath($classId, $item['image']) === null) continue;
+                    $live = (string)($item['live_video'] ?? '');
+                    if ($live !== '' && Database::getUploadedImagePath($classId, $live) === null) {
+                        unset($item['live_video']);
+                        $item['type'] = 'image';
                     }
+                    $old = null;
+                    [$item, $promoted] = galleryPromoteCompressed($classId, $item, $old);
+                    if ($promoted && $old !== null) $writeOld[] = $old;
+                    $valid[] = $item;
                 }
                 return $valid;
             });
+            if ($res !== false) {
+                foreach (array_unique(array_merge($toDelete, $writeOld)) as $oldName) {
+                    galleryCleanupPromotedOld($classId, $oldName);
+                }
+            }
             $gallery = $valid;
         }
         $page = max(1, (int)($_POST['page'] ?? 1));
@@ -1167,7 +1172,9 @@ switch ($action) {
         foreach ($items as $item) {
             $result[] = appGalleryItemOut($item, $classId, $base);
         }
-        appJson(['success' => true, 'data' => ['items' => $result, 'total' => $total, 'page' => $page, 'per_page' => $perPage, 'has_more' => ($page * $perPage) < $total]]);
+        $gSettings = Database::getSettings();
+        $videoPreview = ($gSettings['gallery_video_preview_' . $classId] ?? '1') !== '0';
+        appJson(['success' => true, 'data' => ['items' => $result, 'total' => $total, 'page' => $page, 'per_page' => $perPage, 'has_more' => ($page * $perPage) < $total, 'video_preview' => $videoPreview]]);
 
     case 'upload_gallery_chunk':
         $uid = trim((string)reqPost('upload_id'));

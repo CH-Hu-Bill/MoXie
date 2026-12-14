@@ -104,6 +104,7 @@ if (isset($_POST['action'])) {
             Database::updateClassData($classId, 'tasks', function($latestTasks) use ($tid, &$changed) {
                 if (!isset($latestTasks[$tid]) || ($latestTasks[$tid]['status'] ?? '') !== 'pending') return null;
                 $latestTasks[$tid]['status'] = 'completed';
+                $latestTasks[$tid]['completed_at'] = date('Y-m-d H:i:s');
                 $changed = true;
                 return $latestTasks;
             });
@@ -122,6 +123,7 @@ if (isset($_POST['action'])) {
             Database::updateClassData($classId, 'tasks', function($latestTasks) use ($tid, &$changed) {
                 if (!isset($latestTasks[$tid]) || ($latestTasks[$tid]['status'] ?? '') !== 'pending') return null;
                 $latestTasks[$tid]['status'] = 'cancelled';
+                $latestTasks[$tid]['cancelled_at'] = date('Y-m-d H:i:s');
                 $changed = true;
                 return $latestTasks;
             });

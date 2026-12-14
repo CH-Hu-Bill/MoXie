@@ -163,18 +163,21 @@ function setupMarquee() {
 function updateMarquee(ann) {
     var marquee = document.getElementById('dMarquee');
     var track = document.getElementById('dMarqueeTrack');
+    var topbar = document.getElementById('dTopbar');
     if (!marquee || !track) return;
     var content = ann ? (ann.content || '') : '';
-    var color = ann ? (ann.color || '#ff4d4d') : 'var(--old-paper)';
+    var color = ann ? (ann.color || '#ff4d4d') : 'var(--red)';
+    var hasAnn = content !== '';
+    if (topbar) topbar.classList.toggle('has-ann', hasAnn);
     marquee.style.color = color;
     marquee.dataset.content = content;
     track.innerHTML = '';
-    if (!content) content = '今日无公告';
+    track.classList.remove('track-scroll');
+    if (!hasAnn) return; // 无公告：隐藏公告区，切换栏居中
     var span = document.createElement('span');
     span.className = 'd-marquee-text';
     span.textContent = content;
     track.appendChild(span);
-    track.classList.remove('track-scroll');
     setupMarquee();
 }
 
@@ -629,7 +632,7 @@ function renderWords(words) {
     if (slist.length) {
         html += '<div class="d-lines">' + slist.map(function(s) {
             var zh = s.meaning ? '<div class="d-line-zh">' + escHtml(s.meaning) + '</div>' : '';
-            return '<div class="d-line"><div class="d-line-en">' + escHtml(s.word) + '</div>' + zh + '</div>';
+            return '<div class="d-line"><div class="d-line-en"><span class="d-line-scroll">' + escHtml(s.word) + '</span></div>' + zh + '</div>';
         }).join('') + '</div>';
     }
     if (elist.length) {
@@ -656,6 +659,7 @@ function applyWordsHtml(zone, html) {
             zone.classList.remove('is-refreshing');
             fitWords();
             fitWordMarquees();
+            fitSentences();
             marqueeAfterFonts();
         }, 130);
     } else {
@@ -663,6 +667,7 @@ function applyWordsHtml(zone, html) {
         zone.dataset.rendered = '1';
         fitWords();
         fitWordMarquees();
+        fitSentences();
         marqueeAfterFonts();
     }
 }
@@ -833,8 +838,57 @@ function fitWordMarquees() {
     });
 }
 
-/** 字体加载完成后再测量一次（异步 Google Fonts 会改变宽度） */
-/** 重建公告跑马灯：先还原成单份文本再重新测量。
+/** 滚动速度随文本长度自适应（px/s）：短文本不至于飞快，长文本不至于磨蹭 */
+function marqueeSpeedFor(len) {
+    return Math.max(48, Math.min(130, 45 + len * 1.6));
+}
+
+/**
+ * 句子：像单词一样按卡片宽度自适应字号（短句放大占满卡片），
+ * 最小字号仍放不下的长句自动滚动（跑马灯，速度按长度自适应）。
+ */
+function fitSentences() {
+    var zone = document.getElementById('dWords');
+    if (!zone) return;
+    var els = zone.querySelectorAll('.d-line-en');
+    if (!els.length) return;
+    var probe = document.createElement('span');
+    probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;left:-9999px;top:0;';
+    document.body.appendChild(probe);
+    els.forEach(function(el) {
+        if (typeof resetScrollMarquee === 'function') resetScrollMarquee(el);
+        el.classList.remove('scrollable');
+        el.style.fontSize = '';
+        var text = (el.textContent || '').trim();
+        if (!text) return;
+        var avail = el.clientWidth;
+        if (avail <= 40) return;
+        var scs = getComputedStyle(el);
+        probe.style.fontFamily = scs.fontFamily;
+        probe.style.fontWeight = scs.fontWeight;
+        // 二分求「刚好占满」的字号（上限 72 / 下限 30）
+        var lo = 36, hi = 88;
+        for (var i = 0; i < 10; i++) {
+            var mid = (lo + hi) / 2;
+            probe.style.fontSize = mid + 'px';
+            probe.textContent = text;
+            if (probe.getBoundingClientRect().width <= avail) lo = mid; else hi = mid;
+        }
+        var fs = Math.max(36, Math.floor(lo));
+        el.style.fontSize = fs + 'px';
+        probe.style.fontSize = fs + 'px';
+        probe.textContent = text;
+        var textW = probe.getBoundingClientRect().width;
+        var over = textW - avail;
+        if (over > 4 && typeof applyScrollMarquee === 'function') {
+            var speed = marqueeSpeedFor(text.length);
+            applyScrollMarquee(el, over + 16, Math.max(4, (over + 16) / speed), 0.8);
+        }
+    });
+    document.body.removeChild(probe);
+}
+
+/** 字体加载完成后再测量一次（异步 Google Fonts 会改变宽度） *//** 重建公告跑马灯：先还原成单份文本再重新测量。
  *  字体/宽度变化后必须重测，否则会停在「判成不溢出 → 不滚动」的状态。 */
 function rebuildMarquee() {
     var track = document.getElementById('dMarqueeTrack');
@@ -855,6 +909,7 @@ function marqueeAfterFonts() {
         if (document.fonts && document.fonts.ready) {
             document.fonts.ready.then(function() {
                 setTimeout(fitWordMarquees, 120);
+                setTimeout(fitSentences, 130);
                 setTimeout(fitHomework, 140);
                 setTimeout(rebuildMarquee, 160);
             });
@@ -901,7 +956,7 @@ function applyDisplayMode(mode, persist) {
     // 切换后重新排版（隐藏状态下测不到尺寸，必须等可见后再算）
     setTimeout(function() {
         if (isHw) { renderHomework(lastHomework); }
-        else { fitWords(); fitWordMarquees(); }
+        else { fitWords(); fitWordMarquees(); fitSentences(); }
     }, 30);
 }
 
@@ -912,15 +967,11 @@ function switchDisplayMode(mode) {
 
 var currentMode = loadDisplayMode();
 
-/** 渲染作业：每科一条横条，内容过长走跑马灯（速度按溢出量自适应，约 30px/s） */
+/** 渲染作业：每科一条横条，内容过长走跑马灯（速度按文本长度自适应） */
 function renderHomework(hw) {
     var list = document.getElementById('dHomeworkList');
-    var dateEl = document.getElementById('dHomeworkDate');
     if (!list) return;
     var items = (hw && hw.items) || [];
-    if (dateEl && hw && hw.date) {
-        dateEl.textContent = hw.date + ' 周' + weekdayCn(hw.date);
-    }
     if (!items.length) {
         list.innerHTML = '<div class="d-placeholder">今天还没有布置作业</div>';
         return;
@@ -953,8 +1004,11 @@ function fitHomework() {
         var textW = span.getBoundingClientRect().width;
         var over = textW - avail;
         if (over > 4 && typeof applyScrollMarquee === 'function') {
-            // 30px/s 的观感最稳：太慢像卡住，太快后排看不清
-            applyScrollMarquee(wrap, over + 24, Math.max(5, (over + 24) / 30), 0.6);
+            // 速度按内容长度自适应：短句约 60px/s，长段落最高 130px/s（原固定 30px/s 偏慢）
+            var textLen = (span.textContent || '').trim().length;
+            var gap = 32;
+            var speed = marqueeSpeedFor(textLen);
+            applyScrollMarquee(wrap, over + gap, Math.max(4, (over + gap) / speed), 0.6);
         }
     }
 }
@@ -962,7 +1016,7 @@ function fitHomework() {
 let _marqueeResizeTimer = null;
 window.addEventListener('resize', () => {
     clearTimeout(_marqueeResizeTimer);
-    _marqueeResizeTimer = setTimeout(function() { fitWords(); fitWordMarquees(); }, 150);
+    _marqueeResizeTimer = setTimeout(function() { fitWords(); fitWordMarquees(); fitSentences(); }, 150);
 });
 
 function escHtml(s) {
@@ -983,13 +1037,26 @@ function initDivider() {
         root.style.setProperty('--content-left', pct + '%');
     }
     function load() {
+        // 服务端值已在首屏写入 --content-left（换设备/重启壁纸都不丢）；
+        // 只有服务端没存过（内联样式为空）时才用本机 localStorage 兜底。
+        if (root.style.getPropertyValue('--content-left')) return;
         try {
-            var saved = parseFloat(localStorage.getItem('display_left_pct'));
+            var saved = parseFloat(localStorage.getItem('display_left_pct_' + (typeof DISPLAY_CID !== 'undefined' ? DISPLAY_CID : '')));
             if (isFinite(saved)) applyPct(clampPct(saved));
         } catch (e) {}
     }
     function save(pct) {
-        try { localStorage.setItem('display_left_pct', String(pct)); } catch (e) {}
+        try { localStorage.setItem('display_left_pct_' + (typeof DISPLAY_CID !== 'undefined' ? DISPLAY_CID : ''), String(pct)); } catch (e) {}
+        try {
+            var fd = new FormData();
+            fd.append('action', 'save_layout');
+            fd.append('left_pct', String(pct));
+            fd.append('csrf_token', (typeof CSRF_TOKEN !== 'undefined' ? CSRF_TOKEN : ''));
+            var token = new URLSearchParams(location.search).get('token');
+            var url = 'display.php' + (DISPLAY_CID ? '?id=' + encodeURIComponent(DISPLAY_CID) : '');
+            if (token) url += (url.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent(token);
+            fetch(url, { method: 'POST', body: fd, cache: 'no-store' }).catch(function() {});
+        } catch (e) {}
     }
     divider.addEventListener('pointerdown', function(ev) {
         ev.preventDefault();
@@ -1011,7 +1078,7 @@ function initDivider() {
         applyPct(pct);
         save(Math.round(pct * 10) / 10);
         startX = null;
-        setTimeout(function() { fitWords(); fitWordMarquees(); }, 50);
+        setTimeout(function() { fitWords(); fitWordMarquees(); fitSentences(); fitHomework(); }, 50);
     });
     divider.addEventListener('pointercancel', function() {
         divider.classList.remove('dragging');
@@ -1129,9 +1196,9 @@ function init() {
     // 恢复上次的显示模式（最近任务 / 作业），并先把服务端直出的作业渲染出来
     applyDisplayMode(currentMode, false);
     renderHomework(lastHomework);
-    setTimeout(function() { fitWords(); fitWordMarquees(); fitHomework(); }, 0);
+    setTimeout(function() { fitWords(); fitWordMarquees(); fitSentences(); fitHomework(); }, 0);
     marqueeAfterFonts();
-    window.addEventListener('load', function() { setTimeout(function() { fitWords(); fitWordMarquees(); fitHomework(); }, 60); marqueeAfterFonts(); });
+    window.addEventListener('load', function() { setTimeout(function() { fitWords(); fitWordMarquees(); fitSentences(); fitHomework(); }, 60); marqueeAfterFonts(); });
 }
 
 /* 选择页标记需要口令/已认证信息 */

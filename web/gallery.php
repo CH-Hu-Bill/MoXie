@@ -23,56 +23,58 @@ $gallery = Database::getClassData($classId, 'gallery');
 if (!is_array($gallery)) $gallery = [];
 
 // 自愈：过滤掉图片文件已丢失的条目，并清理 gallery.json
+// 2.4.0：旧数据里单独存 compressed_image 的条目在这里提升为正式 image，
+//       原文件写库成功后删除（服务器只保留压缩后的版本）。
 // 清理在文件锁内进行（updateClassData），避免与 save_gallery 并发时用旧数组覆盖丢条目
 $validGallery = [];
 $cleaned = false;
+$oldToDelete = [];
 foreach ($gallery as $item) {
-    $imgFile = $item['image'] ?? '';
-    if ($imgFile !== '' && Database::getUploadedImagePath($classId, $imgFile) !== null) {
-        $live = (string)($item['live_video'] ?? '');
-        if ($live !== '' && Database::getUploadedImagePath($classId, $live) === null) {
-            unset($item['live_video']);
-            $item['type'] = 'image';
-            $cleaned = true;
-        }
-        $compressed = (string)($item['compressed_image'] ?? '');
-        if ($compressed !== '' && Database::getUploadedImagePath($classId, $compressed) === null) {
-            unset($item['compressed_image']);
-            $item['compression_status'] = 'failed';
-            $item['compression_error'] = '压缩文件已丢失，已回退原视频';
-            $cleaned = true;
-        }
-        $validGallery[] = $item;
-    } else {
+    $imgFile = (string)($item['image'] ?? '');
+    if ($imgFile === '' || Database::getUploadedImagePath($classId, $imgFile) === null) { $cleaned = true; continue; }
+    $live = (string)($item['live_video'] ?? '');
+    if ($live !== '' && Database::getUploadedImagePath($classId, $live) === null) {
+        unset($item['live_video']);
+        $item['type'] = 'image';
         $cleaned = true;
     }
+    $old = null;
+    [$item, $promoted] = galleryPromoteCompressed($classId, $item, $old);
+    if ($promoted) {
+        $cleaned = true;
+        if ($old !== null) $oldToDelete[] = $old;
+    }
+    $validGallery[] = $item;
 }
 if ($cleaned) {
-    Database::updateClassData($classId, 'gallery', function($latest) use ($classId) {
+    $writeOld = [];
+    $res = Database::updateClassData($classId, 'gallery', function ($latest) use ($classId, &$writeOld) {
         if (!is_array($latest)) return null;
         $valid = [];
         foreach ($latest as $item) {
-            $imgFile = $item['image'] ?? '';
-            if ($imgFile !== '' && Database::getUploadedImagePath($classId, $imgFile) !== null) {
-                $live = (string)($item['live_video'] ?? '');
-                if ($live !== '' && Database::getUploadedImagePath($classId, $live) === null) {
-                    unset($item['live_video']);
-                    $item['type'] = 'image';
-                }
-                $compressed = (string)($item['compressed_image'] ?? '');
-                if ($compressed !== '' && Database::getUploadedImagePath($classId, $compressed) === null) {
-                    unset($item['compressed_image']);
-                    $item['compression_status'] = 'failed';
-                    $item['compression_error'] = '压缩文件已丢失，已回退原视频';
-                }
-                $valid[] = $item;
+            $imgFile = (string)($item['image'] ?? '');
+            if ($imgFile === '' || Database::getUploadedImagePath($classId, $imgFile) === null) continue;
+            $live = (string)($item['live_video'] ?? '');
+            if ($live !== '' && Database::getUploadedImagePath($classId, $live) === null) {
+                unset($item['live_video']);
+                $item['type'] = 'image';
             }
+            $old = null;
+            [$item, $promoted] = galleryPromoteCompressed($classId, $item, $old);
+            if ($promoted && $old !== null) $writeOld[] = $old;
+            $valid[] = $item;
         }
         return $valid;
     });
+    if ($res !== false) {
+        foreach (array_unique(array_merge($oldToDelete, $writeOld)) as $oldName) {
+            galleryCleanupPromotedOld($classId, $oldName);
+        }
+    }
     $gallery = $validGallery;
 }
 $csrfToken = csrfToken();
+$galleryVideoPreview = (Database::getSettings()['gallery_video_preview_' . $classId] ?? '1') !== '0';
 
 // ========== ?json=1 数据接口（供上传成功后局部刷新网格，不整页跳转） ==========
 if (reqGet('json') === '1') {
@@ -246,15 +248,10 @@ if (isset($_POST['action']) && $_POST['action'] === 'compress_tick') {
     $error = '';
     try {
         $fields = galleryCompressVideo($classId, $claimed, $claimed['quality'], 15);
-        Database::updateClassData($classId, 'gallery', function ($latest) use ($claimed, $fields) {
-            if (!is_array($latest)) return null;
-            foreach ($latest as $i => $it) {
-                if (!is_array($it) || (string)($it['id'] ?? '') !== $claimed['id']) continue;
-                $latest[$i] = array_merge($it, $fields);
-                return $latest;
-            }
-            return null;
-        });
+        // 压缩件替换正式文件并删除原视频（只保留压缩版）
+        if (!galleryCompressApply($classId, $claimed['id'], $fields)) {
+            throw new RuntimeException('压缩结果写入失败', 2);
+        }
     } catch (Throwable $e) {
         if ($e->getCode() === 2) {
             // 时间不够：退回 pending，留待下次（不写 failed）
@@ -678,12 +675,6 @@ body.lb-open #galSortBtn { display: none !important; }
     </div>
 </div>
 
-<!-- 压缩前后对比：左右各一个播放器/图片 -->
-<div id="compareModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:6600;align-items:center;justify-content:center;padding:4vh 3vw;box-sizing:border-box;">
-    <button class="btn" onclick="closeCompare()" style="position:fixed;top:18px;right:18px;width:44px;height:44px;border-radius:50%;font-size:21px;z-index:2;">×</button>
-    <div id="comparePanels" style="display:flex;gap:16px;width:100%;height:100%;align-items:stretch;"></div>
-</div>
-
 <script src="common.js?v=15"></script>
 <script>
 var classId = <?php echo json_encode($classId, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
@@ -707,7 +698,7 @@ var LW_LIMIT_LABEL = {
 var galleryData = <?php echo json_encode($gallery, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 // 描述不内嵌到 HTML onclick 属性（含换行/过长会破坏 JS 导致卡片打不开），统一存映射表按 id 取
 var galleryDescMap = {};
-var galleryCompareMap = {};
+var GALLERY_VIDEO_PREVIEW = <?php echo $galleryVideoPreview ? 'true' : 'false'; ?>;
 var _compressPollTimer = null;
 var galleryHighlightId = <?php echo json_encode(preg_match('/\A[a-f0-9]{32}\z/D', (string)reqGet('highlight')) ? (string)reqGet('highlight') : '', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 var galleryHighlightCleared = false;
@@ -755,67 +746,62 @@ function renderGallery() {
         galleryDescMap[item.id] = item.description;
         var effectiveFile = galleryEffectiveFile(item);
         var url = 'upload.php?class_id=' + classId + '&file=' + effectiveFile;
-        var originalUrl = 'upload.php?class_id=' + classId + '&file=' + item.image;
         var dateText = formatDate(item.uploaded_at);
         var isGif = /\.gif$/i.test(effectiveFile);
         var isMp4 = /\.mp4$/i.test(effectiveFile);
         var isLive = item.type === 'live' && !!item.live_video;
+        // 2.4.0：视频压缩中（等待/处理中）禁止播放，占位提示；压缩完成后才可播放（只保留压缩版）
+        var compressing = (item.compression_status === 'pending' || item.compression_status === 'processing');
+        var compressedDone = item.compression_status === 'done' && Number(item.compressed_size || 0) > 0;
         var liveUrl = isLive ? ('upload.php?class_id=' + classId + '&file=' + item.live_video) : '';
         var detailUrl = isLive ? liveUrl : url;
         var detailIsMp4 = isMp4 || isLive;
         var detailThumb = isMp4 ? ('video_thumb.php?class_id=' + classId + '&file=' + effectiveFile) : (isLive ? url : '');
-        galleryCompareMap[item.id] = item.compressed_image ? {
-            original: originalUrl,
-            compressed: url,
-            isVideo: isMp4,
-            thumb: detailThumb
-        } : null;
         var media;
         // 占位层 z-index:2 位于媒体之上；媒体加载完成后由 hideGalleryPlaceholder 隐藏
         var placeholder = '<div class="gallery-placeholder" style="position:absolute;top:0;left:0;right:0;bottom:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#c9c2b6;font-size:29px;pointer-events:none;"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg><span style="font-size:13px;color:#bbb;margin-top:4px;">加载中…</span></div>';
-        if (isMp4) {
-            // 视频卡片：首帧缩略图（ffmpeg）+ 原生 poster 双保险。
-            // - 首帧图先加载并显示（onload 隐藏占位）——先加载首帧，用户立刻看到预览；
-            // - 视频缓冲期间由原生 poster 继续显示首帧（video 背景透明，绝不黑屏）；
-            // - 占位只在真正开始播放时才隐藏（onplaying），缓冲慢时仍能看到"加载中…"；
-            // - preload=metadata + IntersectionObserver 视口调度：进视口才 play() 下载/解码，
-            //   不再首屏全量并发下载所有视频（多解码器并发是点开视频卡顿的根源）。
+        if (compressing) {
+            media = '<div style="position:absolute;top:0;left:0;right:0;bottom:0;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#f2ede4;color:#8a8378;font-size:15px;font-family:var(--font-body);">'
+                + '<span class="cmp-spin"></span>'
+                + '<span>' + (item.compression_status === 'processing' ? '视频压缩中…' : '等待压缩…') + '</span>'
+                + '<span style="font-size:12px;color:#a8a19a;">压缩完成后可播放</span></div>';
+            placeholder = '';
+        } else if (isMp4) {
             var thumbUrl = 'video_thumb.php?class_id=' + classId + '&file=' + effectiveFile;
+            var playOverlay = GALLERY_VIDEO_PREVIEW ? '' : '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:1;pointer-events:none;"><span style="width:52px;height:52px;border-radius:50%;background:rgba(0,0,0,.45);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;padding-left:4px;box-sizing:border-box;">▶</span></div>';
             media = '<img class="video-poster" src="' + thumbUrl + '" alt="" style="position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;object-fit:cover;z-index:1;" onload="hideGalleryPlaceholder(this)" onerror="this.hidden=true">'
-                + '<video src="' + url + '" poster="' + thumbUrl + '" muted loop playsinline preload="metadata" style="position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;object-fit:cover;pointer-events:none;background:transparent;z-index:1;" onplaying="hideGalleryPlaceholder(this)" onerror="galleryVideoError(this)"></video>';
+                + playOverlay
+                + (GALLERY_VIDEO_PREVIEW
+                    ? '<video src="' + url + '" poster="' + thumbUrl + '" muted loop playsinline preload="metadata" style="position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;object-fit:cover;pointer-events:none;background:transparent;z-index:1;" onplaying="hideGalleryPlaceholder(this)" onerror="galleryVideoError(this)"></video>'
+                    : '');
         } else if (isLive) {
-            // 实况卡片：静态图打底 + 实况视频叠在上层，进视口静音循环播放（与 MP4 卡片共用同一套调度）。
-            // - 视频未出首帧前 opacity:0，仍显示静态图，不会黑屏；
-            // - 播放失败（onerror）直接隐藏视频层，退回静态图；
-            // - pointer-events:none，点击仍然整卡打开灯箱。
             media = '<img src="' + url + '" alt="" loading="lazy" style="position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;object-fit:cover;z-index:1;" onload="hideGalleryPlaceholder(this)" onerror="markGalleryError(this)">'
-                + '<video src="' + liveUrl + '" muted loop playsinline preload="none" style="position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;object-fit:cover;pointer-events:none;background:transparent;z-index:1;opacity:0;transition:opacity .25s ease;" onplaying="this.style.opacity=1;hideGalleryPlaceholder(this)" onerror="this.hidden=true"></video>';
+                + (GALLERY_VIDEO_PREVIEW
+                    ? '<video src="' + liveUrl + '" muted loop playsinline preload="none" style="position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;object-fit:cover;pointer-events:none;background:transparent;z-index:1;opacity:0;transition:opacity .25s ease;" onplaying="this.style.opacity=1;hideGalleryPlaceholder(this)" onerror="this.hidden=true"></video>'
+                    : '');
         } else {
             media = '<img src="' + url + '" alt="" loading="lazy" style="display:block;width:100%;height:auto;opacity:0;transition:opacity .35s ease;position:relative;z-index:1;" onload="this.style.opacity=1;hideGalleryPlaceholder(this)" onerror="this.style.opacity=0;markGalleryError(this)">';
         }
-        return '<div class="card gallery-card rotate-' + (idx % 2 === 0 ? '1' : '-1') + '" data-id="' + item.id + '" onclick="openLightbox(\'' + detailUrl + '\', \'' + item.id + '\', ' + detailIsMp4 + ', \'' + detailThumb + '\')" style="overflow:hidden;cursor:pointer;padding:0;break-inside:avoid;margin-bottom:20px;">'
+        var cardClick = compressing
+            ? 'notifyCompressing()'
+            : 'openLightbox(\'' + detailUrl + '\', \'' + item.id + '\', ' + detailIsMp4 + ', \'' + detailThumb + '\')';
+        var badges = (isGif ? '<span class="gif-badge">GIF</span>' : '')
+            + (isMp4 ? '<span class="gif-badge mp4-badge">MP4</span>' : '')
+            + (isLive ? '<span class="gif-badge" style="background:var(--blue);">实况</span>' : '')
+            + (compressing ? '<span class="gif-badge" style="background:#b87500;">压缩中</span>' : '')
+            + (compressedDone ? '<span class="gif-badge" style="background:#2d7a46;">已压缩</span>' : '')
+            + (item.compression_status === 'failed' ? '<span class="gif-badge" style="background:#c0392b;">压缩失败</span>' : '');
+        return '<div class="card gallery-card rotate-' + (idx % 2 === 0 ? '1' : '-1') + '" data-id="' + item.id + '" onclick="' + cardClick + '" style="overflow:hidden;cursor:pointer;padding:0;break-inside:avoid;margin-bottom:20px;">'
             + '<div class="img-wrap" style="width:100%;aspect-ratio:' + (detailIsMp4 ? '4/3' : 'auto') + ';min-height:180px;overflow:hidden;background:#f0f0f0;position:relative;">'
             + placeholder
             + media
-            + (isGif ? '<span class="gif-badge">GIF</span>' : '')
-            + (isMp4 ? '<span class="gif-badge mp4-badge">MP4</span>' : '')
-            + (isLive ? '<span class="gif-badge" style="background:var(--blue);">实况</span>' : '')
-            + (item.compressed_image
-                ? '<span class="gif-badge" style="background:#2d7a46;">已压缩</span>'
-                : ((item.compression_status === 'pending')
-                    ? '<span class="gif-badge" style="background:#8f887e;">等待压缩</span>'
-                    : (item.compression_status === 'processing'
-                        ? '<span class="gif-badge" style="background:#b87500;">压缩中</span>'
-                    : (item.compression_status === 'failed'
-                        ? '<span class="gif-badge" style="background:#c0392b;">压缩失败</span>'
-                        : ''))))
+            + badges
             + '</div>'
             + '<div class="info" style="padding:14px 16px;">'
             + '<div class="desc" style="font-size:16px;line-height:1.6;color:var(--pencil);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;">' + (item.description ? escapeHtml(item.description) : '<span style="color:#bbb;">未填写描述</span>') + '</div>'
             + (item.uploader_name ? '<div style="font-size:13px;color:#999;margin-top:5px;">上传者：' + escapeHtml(item.uploader_name) + '</div>' : '')
             + '<div class="meta" style="font-size:14px;color:#888;margin-top:8px;display:flex;justify-content:space-between;align-items:center;"><span class="date"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg> ' + dateText + '</span>'
             + '<span style="display:flex;gap:6px;">'
-            + (item.compressed_image ? '<button class="btn btn-sm" onclick="event.stopPropagation();openCompare(\'' + item.id + '\')" style="padding:2px 8px;">对比</button>' : '')
             + '<button class="btn btn-sm" onclick="event.stopPropagation();editGallery(\'' + item.id + '\')" style="padding:2px 10px;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><path d="M17 3a2.828 2.828 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg></button>'
             + '<button class="btn btn-danger btn-sm" onclick="event.stopPropagation();deleteGallery(\'' + item.id + '\')">🗑️</button></span>'
             + '</div></div></div>';
@@ -1104,43 +1090,11 @@ function closeLightbox() {
     if (tip) tip.style.display = 'none';
 }
 document.addEventListener('keydown', function(e) {
-    if (e.key === 'Escape') { closeLightbox(); closeCompare(); }
+    if (e.key === 'Escape') { closeLightbox(); }
 });
 
-function comparePanel(label, url, isVideo, thumb) {
-    var media = isVideo
-        ? '<video src="' + url + '" controls playsinline preload="metadata"' + (thumb ? ' poster="' + thumb + '"' : '') + ' style="width:100%;height:calc(100% - 34px);background:#000;border:2px solid var(--pencil);border-radius:var(--wobbly-sm);"></video>'
-        : '<img src="' + url + '" alt="" style="width:100%;height:calc(100% - 34px);object-fit:contain;background:#111;border:2px solid var(--pencil);border-radius:var(--wobbly-sm);">';
-    return '<div style="flex:1;min-width:0;height:100%;display:flex;flex-direction:column;gap:8px;">'
-        + '<div style="color:#fff;text-align:center;font-size:16px;">' + label + '</div>'
-        + media
-        + '</div>';
-}
-
-function openCompare(id) {
-    var info = galleryCompareMap[id];
-    if (!info) return;
-    closeLightbox();
-    var modal = document.getElementById('compareModal');
-    var panels = document.getElementById('comparePanels');
-    panels.innerHTML = comparePanel('原文件', info.original, info.isVideo, info.thumb)
-        + comparePanel('压缩后', info.compressed, info.isVideo, info.thumb);
-    modal.style.display = 'flex';
-    // 暂停网格预览，避免同时解码多路视频
-    document.querySelectorAll('.gallery-card video').forEach(function(v) { try { v.pause(); } catch (e) {} });
-}
-
-function closeCompare() {
-    var modal = document.getElementById('compareModal');
-    if (!modal) return;
-    modal.style.display = 'none';
-    var panels = document.getElementById('comparePanels');
-    if (panels) {
-        panels.querySelectorAll('video').forEach(function(v) {
-            try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
-        });
-        panels.innerHTML = '';
-    }
+function notifyCompressing() {
+    if (typeof showToast === 'function') showToast('视频正在压缩中，完成后即可播放', 'warn');
 }
 
 /* 灯箱描述自动滚动（来回往返式，参考单词跑马灯）：缓慢滚到底 → 停留 → 缓慢滚回顶部 → 停留，循环。
@@ -1243,14 +1197,20 @@ function addFiles(list) {
     Array.prototype.forEach.call(list || [], function (f) {
         if (!f) return;
         var isVideo = isVideoFile(f);
-        pendingFiles.push({
+        var p = {
             file: f,
             url: isVideo ? '' : URL.createObjectURL(f),
             compressedFile: null,
             compressedUrl: '',
             compressing: false,
             compressError: ''
-        });
+        };
+        ensureCompressState(p);
+        // 2.4.0：超过建议值的图片选完就自动生成一次压缩预览，先看效果再调参数
+        if (!isVideo && isImageFile(f) && !isGifFile(f) && f.size > LW_LIMITS.imageRecommend) {
+            p.needAutoPreview = true;
+        }
+        pendingFiles.push(p);
         added++;
     });
     if (!added) return;
@@ -1482,7 +1442,7 @@ function compressCardHtml(p, i) {
     } else {
         rightHtml = ''
             + '<div class="cmp-row"><span class="cmp-lb">压缩强度</span>'
-            + '<input type="range" min="60" max="95" step="1" value="' + q + '" oninput="onQualityInput(' + i + ',this.value)">'
+            + '<input type="range" min="60" max="95" step="1" value="' + q + '" oninput="onQualityInput(' + i + ',this.value)" onchange="previewCompress(' + i + ')">'
             + '<span class="cmp-qv">' + q + '%</span></div>'
             + '<div class="cmp-est" id="cmpEst' + i + '">' + estimate + '</div>'
             + (isMp4
@@ -1640,6 +1600,15 @@ function renderPending() {
     setTimeout(function () {
         pendingFiles.forEach(function (pp, ii) { if (overRecommend(pp)) updateEstimate(ii); });
     }, 400);
+    // 自动生成一次压缩预览（每张图只自动触发一次，之后由用户点按钮或拖滑块刷新）
+    setTimeout(function () {
+        pendingFiles.forEach(function (pp, ii) {
+            if (!pp || !pp.needAutoPreview) return;
+            pp.needAutoPreview = false;
+            if (!pp.compressOn || isVideoFile(pp.file) || pp.compressedFile || pp.compressing) return;
+            previewCompress(ii);
+        });
+    }, 60);
 }
 
 function uploadOneFile(file, desc, multi, compress, quality) {

@@ -45,20 +45,27 @@ if (!is_array($gallery)) $gallery = [];
 
 // 自愈：过滤丢失的图片，并清理 gallery.json
 $valid = [];
+$eligible = [];
 $cleaned = false;
 foreach ($gallery as $item) {
     $imgFile = $item['image'] ?? '';
-    if ($imgFile !== '' && Database::getUploadedImagePath($classId, $imgFile) !== null) {
-        $valid[] = $item;
-    } else {
+    if ($imgFile === '' || Database::getUploadedImagePath($classId, $imgFile) === null) {
         $cleaned = true;
+        continue;
     }
+    $valid[] = $item;
+    // 压缩中的视频不对外提供（避免被播放造成卡死）
+    $st = (string)($item['compression_status'] ?? '');
+    if (in_array($st, ['pending', 'processing'], true)) continue;
+    // 老数据优先返回压缩后的版本
+    $comp = (string)($item['compressed_image'] ?? '');
+    if ($comp !== '' && Database::getUploadedImagePath($classId, $comp) !== null) $item['image'] = $comp;
+    $eligible[] = $item;
 }
 if ($cleaned) {
     Database::saveClassData($classId, 'gallery', $valid);
-    $gallery = $valid;
 }
-
+$gallery = $eligible;
 $total = count($gallery);
 $baseUrl = lwBaseUrl() . rtrim(dirname($_SERVER['SCRIPT_NAME']), '/') . '/';
 

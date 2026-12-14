@@ -160,6 +160,10 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_settings') {
         exit;
     }
     $settings['gallery_api_key_' . $classId] = $galleryKeyEnabled ? $galleryApiKey : '';
+    // 图集视频小窗预览（按班级；'0'=关闭，列表里只显示首帧，点击才播放）
+    if (isset($_POST['gallery_video_preview'])) {
+        $settings['gallery_video_preview_' . $classId] = (reqPost('gallery_video_preview') === '1') ? '1' : '0';
+    }
     // 展示大屏 token（按班级存储，用于带 token 链接免口令直达壁纸页）
     if (isset($_POST['display_token'])) {
         $displayToken = trim(reqPost('display_token'));
@@ -206,6 +210,7 @@ $followRepeat = $settings['follow_repeat_' . $classId] ?? $settings['follow_repe
 $followBuffer = $settings['follow_buffer_' . $classId] ?? $settings['follow_buffer'] ?? 0.5;
 $galleryApiKey = (string)($settings['gallery_api_key_' . $classId] ?? '');
 $galleryApiEnabled = $galleryApiKey !== '';
+$galleryVideoPreview = ($settings['gallery_video_preview_' . $classId] ?? '1') !== '0';
 $displayToken = (string)($settings['display_token_' . $classId] ?? '');
 // AI 配置（按班级）
 $aiCfg = $settings['ai_' . $classId] ?? null;
@@ -486,6 +491,18 @@ $classMusicUrl = music_get_class_url($classId);
         </div>
         <div class="card mb-3 st-card" data-group="share">
             <div style="font-size:18px;font-weight:bold;color:var(--pencil);margin-bottom:16px;padding-bottom:8px;border-bottom:2px solid var(--old-paper);">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--pencil)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;"><rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10 9 15 12 10 15"/></svg>图集视频小窗预览
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+                <input type="checkbox" id="galleryVideoPreview" <?php echo $galleryVideoPreview ? 'checked' : ''; ?> style="width:18px;height:18px;accent-color:var(--red);cursor:pointer;">
+                <label for="galleryVideoPreview" style="font-size:16px;color:var(--pencil);cursor:pointer;">在图集列表中自动播放视频小窗预览</label>
+            </div>
+            <div style="font-size:14px;color:#888;line-height:1.8;">
+                关闭后：图集列表里的视频只显示首帧缩略图，点击进详情才播放；适合性能较弱的电脑/手机（减少同时解码导致的卡顿）。Web 与 APP 共用此开关。
+            </div>
+        </div>
+        <div class="card mb-3 st-card" data-group="share">
+            <div style="font-size:18px;font-weight:bold;color:var(--pencil);margin-bottom:16px;padding-bottom:8px;border-bottom:2px solid var(--old-paper);">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--pencil)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>展示大屏
             </div>
             <div style="font-size:15px;color:#666;line-height:1.7;margin-bottom:12px;">
@@ -699,6 +716,7 @@ $classMusicUrl = music_get_class_url($classId);
             fd.append('en_font', document.getElementById('enFont').value);
             fd.append('mindmap_mode', document.getElementById('mindmapMode').value);
             fd.append('music_url', document.getElementById('musicUrl').value.trim());
+            fd.append('gallery_video_preview', document.getElementById('galleryVideoPreview').checked ? '1' : '0');
             fd.append('csrf_token', CSRF_TOKEN);
             const d = await (await fetch('settings.php?id=<?php echo $classId; ?>', { method: 'POST', body: fd })).json();
             if (!d.success) {

@@ -57,27 +57,6 @@
   color: #8a8178;
 }
 
-/* ---------- 视图头 ---------- */
-.hw-view-head {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-bottom: 16px;
-}
-.hw-view-title {
-  font-family: var(--font-heading);
-  font-size: 30px;
-  color: var(--pencil);
-}
-.hw-view-date {
-  font-family: var(--font-mono);
-  font-size: 16px;
-  color: var(--blue);
-  background: var(--white);
-  border: 2px solid var(--pencil);
-  border-radius: var(--wobbly-sm);
-  padding: 2px 10px;
-}
 
 /* ---------- 当天作业卡片（自适应网格，撑满不留大片空白） ---------- */
 .hw-board {
@@ -491,7 +470,7 @@
   .hw-pad-tip { display: none; }
 }
 
-/* ---------- 顶部栏只显示状态（不放切换框，避免挤占公告跑马灯） ---------- */
+/* ---------- 顶部栏：位置标题在居中标题 / 公告态左侧小标签，右侧只显示状态 ---------- */
 .hw-status {
   font-family: var(--font-body); font-size: 14px; color: #7b746b;
   white-space: nowrap; max-width: 30vw;
@@ -501,22 +480,6 @@
   /* 窄屏优先保证公告可读，状态文字让位 */
   .hw-status { display: none; }
 }
-
-/* ---------- 页内返回（视图切换入口，替代顶部栏按钮） ---------- */
-.hw-view-head {
-  display: flex; align-items: center; gap: 12px;
-  margin: 0 0 14px;
-}
-.hw-back-home {
-  appearance: none; display: inline-flex; align-items: center; gap: 4px;
-  border: 2px solid var(--pencil); background: var(--white); color: var(--pencil);
-  font-family: var(--font-heading); font-size: 15px; padding: 4px 12px 4px 8px;
-  border-radius: var(--wobbly-sm); cursor: pointer; box-shadow: 2px 2px 0 var(--pencil);
-  white-space: nowrap;
-}
-.hw-back-home:hover { background: var(--post-it); }
-.hw-back-home:active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--pencil); }
-.hw-view-title { font-family: var(--font-heading); font-size: 18px; color: var(--pencil); }
 
 /* ---------- 历史视图：左右各自独立滚动（参照默写记录 .content-split） ---------- */
 /* 2.2.x：原来左侧用 position:sticky，滚的是整个文档 → 左右一起滚。
@@ -532,13 +495,9 @@
   padding-bottom: 18px;
   box-sizing: border-box;
 }
-/* 页内返回条占一行，剩下的高度才给左右两栏 */
-.hw-content.is-split .hw-view-history { height: 100%; display: flex; flex-direction: column; min-height: 0; }
-.hw-content.is-split .hw-view-head { flex: 0 0 auto; }
+.hw-content.is-split .hw-view-history { height: 100%; }
 .hw-content.is-split .hw-history-split {
-  flex: 1 1 auto;
-  height: auto;
-  min-height: 0;
+  height: 100%;
   align-items: stretch;
   grid-template-columns: 300px minmax(0, 1fr);
 }

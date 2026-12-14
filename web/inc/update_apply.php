@@ -249,6 +249,37 @@ function lwRunMigrationsCli(string $newWebDir, string $dataDir): array {
  *
  * @return array{ok:bool,version:string,message:string,backup_dir:string}
  */
+
+/**
+ * Windows 安装版兼容（2.4.0）：
+ * 用后台「一键更新」只会替换 web/，scripts/ 下的新静默启动器不会跟着更新，
+ * 2.3.1 及以前注册的计划任务仍是 cmd.exe /c cron-jobs.bat，会每分钟闪黑窗。
+ * 这里在 Windows 上补写 run-cron-hidden.vbs（缺失时）并尝试把后台任务改成
+ * wscript 隐藏启动；没有权限/任务不存在时静默忽略，不影响更新结果。
+ */
+function lwRepairWindowsSilentJobs(string $webDir): void {
+    if (PHP_OS_FAMILY !== 'Windows') return;
+    $root = dirname($webDir);
+    $scripts = $root . DIRECTORY_SEPARATOR . 'scripts';
+    if (!is_dir($scripts)) return;
+    $vbs = $scripts . DIRECTORY_SEPARATOR . 'run-cron-hidden.vbs';
+    if (!is_file($vbs)) {
+        // 与 scripts/run-cron-hidden.vbs 保持一致（ASCII + CRLF）
+        @file_put_contents($vbs, base64_decode('JyBMYXVuY2ggY3Jvbi1qb2JzLmJhdCB3aXRoIGEgaGlkZGVuIGNvbnNvbGUgd2luZG93Lg0KJw0KJyBUYXNrIFNjaGVkdWxlciBzdGFydHMgdGhpcyB0aHJvdWdoOg0KJyAgIHdzY3JpcHQuZXhlIC8vQiAiPGluc3RhbGwgZGlyPlxzY3JpcHRzXHJ1bi1jcm9uLWhpZGRlbi52YnMiDQonIFdpbmRvdyBzdHlsZSAwID0gaGlkZGVuLCBzbyB0aGUgZXZlcnktbWludXRlIGpvYiBuZXZlciBmbGFzaGVzIGENCicgYmxhY2sgY29uc29sZSB3aW5kb3cgb24gdGhlIGNsYXNzcm9vbSBwcm9qZWN0b3IuDQonDQonIFdhaXQgPSBUcnVlIGtlZXBzIHRoZSB0YXNrIGluIHRoZSAiUnVubmluZyIgc3RhdGUgd2hpbGUgcGhwIHdvcmtzLA0KJyB3aGljaCAodG9nZXRoZXIgd2l0aCBNdWx0aXBsZUluc3RhbmNlcz1JZ25vcmVOZXcpIHByZXZlbnRzIG92ZXJsYXAuDQpTZXQgZnNvID0gQ3JlYXRlT2JqZWN0KCJTY3JpcHRpbmcuRmlsZVN5c3RlbU9iamVjdCIpDQpTZXQgc2ggID0gQ3JlYXRlT2JqZWN0KCJXU2NyaXB0LlNoZWxsIikNCnNjcmlwdERpciA9IGZzby5HZXRQYXJlbnRGb2xkZXJOYW1lKFdTY3JpcHQuU2NyaXB0RnVsbE5hbWUpDQpzaC5SdW4gIiIiIiAmIHNjcmlwdERpciAmICJcY3Jvbi1qb2JzLmJhdCIiIiwgMCwgVHJ1ZQ0K'));
+    }
+    if (!is_file($vbs) || !function_exists('proc_open')) return;
+    if (!function_exists('mb_convert_encoding')) return;
+    $vbsPs = str_replace("'", "''", $vbs);
+    $ps = "Set-ScheduledTask -TaskName 'ListenWrite Background Jobs' -Action (New-ScheduledTaskAction -Execute 'wscript.exe' -Argument '//B \"" . $vbsPs . "\"') -ErrorAction SilentlyContinue";
+    $enc = base64_encode(mb_convert_encoding($ps, 'UTF-16LE', 'UTF-8'));
+    $cmd = 'powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ' . $enc;
+    $proc = @proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    if (is_resource($proc)) {
+        foreach ($pipes as $pipe) @fclose($pipe);
+        @proc_close($proc);
+    }
+}
+
 function lwApplyWebUpdate(array $release, string $webDir = ''): array {
     $webDir = $webDir !== '' ? $webDir : dirname(__DIR__);
     $dataDir = $webDir . DIRECTORY_SEPARATOR . 'data';
@@ -316,6 +347,7 @@ function lwApplyWebUpdate(array $release, string $webDir = ''): array {
             throw new RuntimeException('复制程序文件失败');
         }
         if (function_exists('opcache_reset')) @opcache_reset();
+        try { lwRepairWindowsSilentJobs($webDir); } catch (Throwable $e) {}
         lwSetMaintenance(false, '', $dataDir);
         lwWriteUpdateStatus(['stage' => 'done', 'message' => '已更新到 v' . $version . '，请刷新页面', 'version' => $version, 'backup_dir' => $backup['dir']], $dataDir);
         lwRemoveTree($staging);

@@ -12,6 +12,9 @@ class GalleryItem {
   final int width;
   final int height;
 
+  /// 视频是否仍在服务端压缩中（等待/处理中）：此时禁止播放，列表显示占位
+  final bool compressing;
+
   GalleryItem({
     required this.id,
     required this.imageUrl,
@@ -25,12 +28,16 @@ class GalleryItem {
     this.liveVideoUrl = '',
     this.width = 0,
     this.height = 0,
+    this.compressing = false,
   });
 
   factory GalleryItem.fromJson(Map<String, dynamic> json) {
     final type = json['type'] ?? '';
     final imageUrl = json['image_url'] ?? '';
     final liveVideoUrl = (json['live_video_url'] ?? '').toString();
+    final cStatus = (json['compression_status'] ?? '').toString();
+    final compressing = json['compressing'] == true ||
+        cStatus == 'pending' || cStatus == 'processing';
     return GalleryItem(
       id: json['id'] ?? '',
       imageUrl: imageUrl,
@@ -46,6 +53,7 @@ class GalleryItem {
       liveVideoUrl: liveVideoUrl,
       width: (json['width'] is num) ? (json['width'] as num).toInt() : 0,
       height: (json['height'] is num) ? (json['height'] as num).toInt() : 0,
+      compressing: compressing,
     );
   }
 
@@ -61,5 +69,6 @@ class GalleryItem {
         'uploader_name': uploaderName,
         'width': width,
         'height': height,
+        'compressing': compressing,
       };
 }

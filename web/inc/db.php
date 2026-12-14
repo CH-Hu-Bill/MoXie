@@ -964,6 +964,8 @@ class Database {
                 || (($task['label'] ?? '') === '周末大礼包' && $isCurrentWeekend);
             if (($task['status'] ?? '') === 'pending' && $taskDate < $today && !$isCurrentWeekendTask) {
                 $tasks[$tid]['status'] = 'cancelled';
+                // 自动取消：最后操作时间记为任务当日结束
+                $tasks[$tid]['cancelled_at'] = $taskDate . ' 23:59:59';
                 $changed = true;
             }
         }

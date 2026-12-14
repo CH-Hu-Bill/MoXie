@@ -230,7 +230,7 @@ try {
 $pageTitle = '作业';
 require 'inc/head.php';
 ?>
-<link rel="stylesheet" href="homework.css?v=2">
+<link rel="stylesheet" href="homework.css?v=3">
 <body>
 <script>
 var CSRF_TOKEN = '<?php echo $csrfToken; ?>';
@@ -276,25 +276,11 @@ require 'inc/header.php';
 
   <!-- ===== 当天作业 ===== -->
   <div class="hw-view" id="hwToday" style="display:none;">
-    <div class="hw-view-head">
-      <button type="button" class="hw-back-home" onclick="showHome()">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-        返回
-      </button>
-      <span class="hw-view-title">And now · 今天</span>
-    </div>
     <div class="hw-board" id="hwBoard"></div>
   </div>
 
   <!-- ===== 历史 ===== -->
   <div class="hw-view hw-view-history" id="hwHistory" style="display:none;">
-    <div class="hw-view-head">
-      <button type="button" class="hw-back-home" onclick="showHome()">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-        返回
-      </button>
-      <span class="hw-view-title">历史 · 按日期翻看</span>
-    </div>
     <div class="hw-history-split">
       <div class="hw-cal-wrap">
         <div class="hw-cal-head">
@@ -385,6 +371,6 @@ require 'inc/header.php';
 <!-- 顶部返回键依赖 common.js 的 showOkOverlayThen；此前漏引导致按钮失效 -->
 <script src="common.js?v=15"></script>
 <script src="lib/homework_pad.js?v=1"></script>
-<script src="homework.js?v=2"></script>
+<script src="homework.js?v=3"></script>
 </body>
 </html>

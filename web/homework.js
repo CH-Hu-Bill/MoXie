@@ -65,7 +65,26 @@
     if (el) el.classList.toggle('is-split', !!on);
   }
 
+  var currentView = 'home';
+
+  // 顶部栏标题显示当前所在位置（有公告时显示在左侧小标签 #statusPageName，否则显示在居中标题 #pageTitle）
+  function updateTopTitle(view) {
+    var text = view === 'today' ? '作业 · And now' : (view === 'history' ? '作业 · 历史' : '作业');
+    var title = $('pageTitle');
+    if (title) title.textContent = text;
+    var tag = $('statusPageName');
+    if (tag) tag.textContent = text;
+  }
+
+  // 顶部返回键分级：子视图 → 回作业首页；首页 → 回主界面（只保留顶部栏这一个返回键）
+  function hwGoBack() {
+    if (currentView !== 'home') { showHome(); return; }
+    if (typeof showOkOverlayThen === 'function') showOkOverlayThen('main.php?id=' + encodeURIComponent(HW_CID));
+    else location.href = 'main.php?id=' + encodeURIComponent(HW_CID);
+  }
+
   function showHomeView(view) {
+    currentView = view;
     $('hwHome').style.display = 'none';
     $('hwToday').style.display = view === 'today' ? '' : 'none';
     $('hwHistory').style.display = view === 'history' ? '' : 'none';
@@ -80,6 +99,7 @@
       else $('hwHistoryBody').innerHTML = emptyHistoryHtml();
     }
     updateNav(view);
+    updateTopTitle(view);
     var wrap = document.querySelector('.hw-content');
     if (wrap) wrap.scrollTop = 0;
     // 记住当前视图，刷新后仍停留原处（不改变浏览器历史，避免返回键混乱）
@@ -91,12 +111,14 @@
   }
 
   function showHome() {
+    currentView = 'home';
     $('hwHome').style.display = '';
     $('hwToday').style.display = 'none';
     $('hwHistory').style.display = 'none';
     $('hwFab').style.display = 'none';
     setSplitMode(false);
     updateNav('home');
+    updateTopTitle('home');
     var wrap = document.querySelector('.hw-content');
     if (wrap) wrap.scrollTop = 0;
     try {
@@ -422,6 +444,7 @@
   // ---------- 初始化 ----------
   window.showHomeView = showHomeView;
   window.showHome = showHome;
+  window.hwGoBack = hwGoBack;
   window.openSubjectPicker = openSubjectPicker;
   window.closeSubjectPicker = closeSubjectPicker;
   window.openEditor = openEditor;
@@ -433,6 +456,10 @@
   window.aiRecognize = aiRecognize;
   window.calShift = calShift;
   window.selectDate = selectDate;
+
+  // 顶部返回键统一由本页接管：子视图回作业首页，首页回主界面
+  var backBtn = document.querySelector('.status-bar .back-btn');
+  if (backBtn) backBtn.setAttribute('onclick', 'hwGoBack()');
 
   initCal();
   if (HW_INIT_VIEW === 'today') showHomeView('today');

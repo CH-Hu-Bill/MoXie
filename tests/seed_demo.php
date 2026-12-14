@@ -97,6 +97,7 @@ $words = [
     ['id' => 'w5', 'type' => 'word', 'word' => 'celebrate', 'meaning' => '庆祝', 'pos' => 'v.', 'created_at' => $today],
     ['id' => 'w6', 'type' => 'word', 'word' => 'brave', 'meaning' => '勇敢的', 'pos' => 'adj.', 'created_at' => $today],
     ['id' => 'w7', 'type' => 'word', 'word' => 'although', 'meaning' => '虽然', 'pos' => 'conj.', 'created_at' => $today],
+    ['id' => 'w8', 'type' => 'sentence', 'word' => 'The quick brown fox jumps over the lazy dog near the river bank.', 'meaning' => '敏捷的棕色狐狸跳过河边的懒狗。', 'pos' => '', 'created_at' => $today],
 ];
 jwrite($cdir . '/words.json', $words);
 
@@ -109,6 +110,16 @@ jwrite($cdir . '/tasks.json', [
         'status' => 'completed',
         'created_at' => $today . ' 08:00:00',
         'completed_at' => $today . ' 08:20:00',
+        'weekend_week' => '',
+    ],
+    // 今天稍后创建的未完成任务（含句子）：用于验证「未完成 > 已完成」「最近 > 以前」与句子大字滚动
+    't2' => [
+        'id' => 't2',
+        'date' => $today,
+        'label' => '句子默写',
+        'word_ids' => ['w8'],
+        'status' => 'pending',
+        'created_at' => $today . ' 15:00:00',
         'weekend_week' => '',
     ],
 ]);
@@ -168,14 +179,16 @@ jwrite($cdir . '/homework.json', [
 // 图集：放一张演示图，覆盖「有图」分支（空图集是另一条独立分支）
 $uploads = $cdir . '/uploads';
 if (!is_dir($uploads)) mkdir($uploads, 0775, true);
-$demoPng = $uploads . '/demo-shot.png';
+// 文件名必须满足上传校验规则：32 位十六进制 + 扩展名
+$demoName = str_repeat('d', 32) . '.png';
+$demoPng = $uploads . '/' . $demoName;
 if (!is_file($demoPng) || $force) {
     file_put_contents($demoPng, base64_decode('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'));
 }
 jwrite($cdir . '/gallery.json', [
     [
         'id' => 'g1',
-        'image' => 'demo-shot.png',
+        'image' => $demoName,
         'description' => '演示图片（自动化测试用）',
         'uploaded_at' => $today . ' 08:30:00',
         'type' => 'image',

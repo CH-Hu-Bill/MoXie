@@ -554,7 +554,8 @@ body {
 .word-card .word {
   overflow: hidden; white-space: nowrap; width: 100%;
   font-size: 38px; font-weight: 700; color: var(--pencil);
-  line-height: 1.15; margin-bottom: 5px;
+  /* 1.15 + overflow:hidden 会切掉 y/g/p 等下伸笔画（单词底部一撇被挡）；留出下伸空间 */
+  line-height: 1.32; padding-bottom: 0.14em; margin-bottom: calc(5px - 0.1em);
   font-family: var(--font-heading);
   letter-spacing: 0.5px;
 }
@@ -568,7 +569,7 @@ body {
 }
 .word-card .meaning {
   overflow: hidden; white-space: nowrap; width: 100%;
-  font-size: 23px; color: #555; line-height: 1.35; margin-bottom: 3px;
+  font-size: 23px; color: #555; line-height: 1.4; padding-bottom: 0.08em; margin-bottom: calc(3px - 0.04em);
   font-family: var(--font-body);
 }
 .word-card .meaning.scrollable {
@@ -764,9 +765,14 @@ body {
 .task-item { padding: 14px 18px; border-bottom: 1px solid var(--old-paper); cursor: pointer; transition: all 0.15s; position: relative; }
 .task-item:hover { background: var(--old-paper); }
 .task-item.active { background: var(--post-it); border-left: 3px solid var(--blue); }
-.task-item .date { font-size: 16px; color: var(--pencil); margin-bottom: 5px; font-weight: 500; }
+.task-item .date { font-size: 16px; color: var(--pencil); margin-bottom: 5px; font-weight: 500; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.task-item .date .task-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-item .date .task-time { font-size: 13px; color: #999; font-weight: 400; white-space: nowrap; flex-shrink: 0; }
 .task-item .date .label-tag { display: inline-block; font-size: 12px; color: var(--blue); background: var(--old-paper); padding: 1px 8px; border-radius: var(--wobbly-sm); margin-left: 6px; vertical-align: middle; font-weight: 500; }
-.task-item.cancelled .date { color: #b0b0b0; text-decoration: line-through; }
+/* 已取消：只划掉任务名称，不要把右侧“最后操作时间”一起划掉（会重叠看不清） */
+.task-item.cancelled .date { color: #b0b0b0; }
+.task-item.cancelled .date .task-name { text-decoration: line-through; }
+.task-item.cancelled .date .task-time { color: #bbb; }
 .task-item .status { font-size: 14px; display: flex; align-items: center; gap: 4px; }
 .task-item .status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
 .task-item .status.completed { color: var(--blue); }

@@ -213,7 +213,7 @@ if ($selectedTask) {
                 <?php if ($selectedDate !== ''): ?>
                     <?php echo $selectedDate; ?> · <?php echo count($dayTasks); ?> 个任务
                 <?php else: ?>
-                    历史记录（<?php echo count($completedTasks); ?> 条）
+                    按日期查看
                 <?php endif; ?>
             </div>
 
@@ -221,25 +221,21 @@ if ($selectedTask) {
                 <?php if (empty($dayTasks)): ?>
                     <div class="empty-state" style="padding:26px;"><div>这一天没有任务</div></div>
                 <?php else: ?>
-                    <?php foreach ($dayTasks as $task): ?>
+                    <?php foreach ($dayTasks as $task):
+                        $isDone = ($task['status'] ?? '') === 'completed';
+                        $opRaw = (string)($isDone ? ($task['completed_at'] ?? ($task['created_at'] ?? '')) : ($task['cancelled_at'] ?? ($task['created_at'] ?? '')));
+                        $opTs = $opRaw !== '' ? strtotime($opRaw) : false;
+                        $opText = $opTs ? (date('Y-m-d', $opTs) === $selectedDate ? date('H:i', $opTs) : date('m-d H:i', $opTs)) : '';
+                        $taskName = !empty($task['label']) ? (string)$task['label'] : '任务';
+                    ?>
                         <div class="task-item <?php echo $task['status']; ?> <?php echo $selectedTaskId === $task['id'] ? 'active' : ''; ?>" onclick="showOkOverlayThen('history.php?id=<?php echo $classId; ?>&date=<?php echo $selectedDate; ?>&task_id=<?php echo $task['id']; ?>')">
-                            <div class="date"><?php if (!empty($task['label'])): ?><span class="label-tag"><?php echo htmlspecialchars($task['label']); ?></span><?php else: ?>任务<?php endif; ?> <span style="font-size:12px;color:#999;"><?php echo htmlspecialchars(substr((string)($task['created_at'] ?? ''), 11, 5)); ?></span></div>
+                            <div class="date"><span class="task-name"><?php echo htmlspecialchars($taskName); ?></span><?php if ($opText !== ''): ?><span class="task-time">最后操作 <?php echo htmlspecialchars($opText); ?></span><?php endif; ?></div>
                             <div class="status <?php echo $task['status']; ?>"><?php echo $task['status'] === 'completed' ? '已完成' : '已取消'; ?></div>
                         </div>
                     <?php endforeach; ?>
                 <?php endif; ?>
             <?php else: ?>
-                <?php if (empty($completedTasks)): ?>
-                    <div class="empty-state" style="padding:40px;"><div>暂无记录</div></div>
-                <?php else: ?>
-                    <div class="sidebar-header" style="border-top:2px solid var(--old-paper);">全部记录</div>
-                    <?php foreach (array_slice($completedTasks, 0, 40) as $task): ?>
-                        <div class="task-item <?php echo $task['status']; ?>" onclick="showOkOverlayThen('history.php?id=<?php echo $classId; ?>&task_id=<?php echo $task['id']; ?>')">
-                            <div class="date"><?php echo $task['date']; ?><?php if (!empty($task['label'])): ?> <span class="label-tag"><?php echo htmlspecialchars($task['label']); ?></span><?php endif; ?></div>
-                            <div class="status <?php echo $task['status']; ?>"><?php echo $task['status'] === 'completed' ? '已完成' : '已取消'; ?></div>
-                        </div>
-                    <?php endforeach; ?>
-                <?php endif; ?>
+                <div class="empty-state" style="padding:26px;"><div>请在左侧日历中选择日期</div></div>
             <?php endif; ?>
         </div>
         <div class="main-panel" id="mainPanel">

@@ -145,6 +145,7 @@ function appGalleryItemOut(array $item, string $classId, string $base): array {
             'width' => (int)($item['width'] ?? 0),
             'height' => (int)($item['height'] ?? 0),
             'compression_status' => (string)($item['compression_status'] ?? ''),
+            'compressing' => in_array((string)($item['compression_status'] ?? ''), ['pending', 'processing'], true),
         ];
     }
 
@@ -161,5 +162,6 @@ function appGalleryItemOut(array $item, string $classId, string $base): array {
         'width' => (int)($item['width'] ?? 0),
         'height' => (int)($item['height'] ?? 0),
         'compression_status' => (string)($item['compression_status'] ?? ''),
+        'compressing' => in_array((string)($item['compression_status'] ?? ''), ['pending', 'processing'], true),
     ];
 }

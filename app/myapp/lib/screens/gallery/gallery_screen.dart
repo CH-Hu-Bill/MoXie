@@ -4,7 +4,6 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'dart:async';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:video_compress/video_compress.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
@@ -76,6 +75,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
   // 排序（搜索统一走主界面搜索，这里只保留排序）
   String _order = 'desc'; // desc=最新在前
+  bool _videoPreview = true; // 班级设置：图集视频是否小窗预览
 
   /// 排序后的展示列表
   List<GalleryItem> get _shownItems {
@@ -205,6 +205,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
         }
         _page = page;
         _hasMore = data['has_more'] ?? false;
+        if (data['video_preview'] is bool) _videoPreview = data['video_preview'] as bool;
         _loading = false;
         _remoteLoadDone = true;
       });
@@ -252,6 +253,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
         }
         _page = page;
         _hasMore = data['has_more'] ?? false;
+        if (data['video_preview'] is bool) _videoPreview = data['video_preview'] as bool;
         _loading = false;
         _remoteLoadDone = true;
       });
@@ -298,7 +300,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
         a.isLive == b.isLive &&
         a.liveVideoUrl == b.liveVideoUrl &&
         a.width == b.width &&
-        a.height == b.height;
+        a.height == b.height &&
+        a.compressing == b.compressing;
   }
 
   Future<void> _pickAndUploadMedia() async {
@@ -371,6 +374,12 @@ class _GalleryScreenState extends State<GalleryScreen> {
   }
 
   void _viewImage(GalleryItem item) {
+    if (item.compressing) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('视频正在压缩中，完成后即可播放')),
+      );
+      return;
+    }
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -774,7 +783,44 @@ class _GalleryScreenState extends State<GalleryScreen> {
                                                   topLeft: Radius.circular(18),
                                                   topRight: Radius.circular(18),
                                                 ),
-                                                child: item.isVideo
+                                                child: item.compressing
+                                                    ? Container(
+                                                        color:
+                                                            AppColors.oldPaper,
+                                                        child: const Center(
+                                                          child: Column(
+                                                            mainAxisSize:
+                                                                MainAxisSize
+                                                                    .min,
+                                                            children: [
+                                                              SizedBox(
+                                                                width: 24,
+                                                                height: 24,
+                                                                child:
+                                                                    CircularProgressIndicator(
+                                                                  color: AppColors
+                                                                      .red,
+                                                                  strokeWidth:
+                                                                      2,
+                                                                ),
+                                                              ),
+                                                              SizedBox(
+                                                                  height: 8),
+                                                              Text(
+                                                                '视频压缩中…',
+                                                                style: TextStyle(
+                                                                  fontSize:
+                                                                      12,
+                                                                  color:
+                                                                      AppColors
+                                                                          .muted,
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ),
+                                                        ),
+                                                      )
+                                                    : item.isVideo
                                                     ? (item.thumbUrl.isNotEmpty
                                                         ? _VideoThumbView(
                                                             thumbUrl:
@@ -782,10 +828,24 @@ class _GalleryScreenState extends State<GalleryScreen> {
                                                             videoUrl:
                                                                 item.imageUrl,
                                                           )
-                                                        : _VideoThumbnail(
-                                                            videoUrl:
-                                                                item.imageUrl,
-                                                          ))
+                                                        : (_videoPreview
+                                                            ? _VideoThumbnail(
+                                                                videoUrl: item
+                                                                    .imageUrl,
+                                                              )
+                                                            : Container(
+                                                                color: AppColors
+                                                                    .oldPaper,
+                                                                child: const Center(
+                                                                  child: Icon(
+                                                                    Icons
+                                                                        .videocam,
+                                                                    size: 40,
+                                                                    color: AppColors
+                                                                        .muted,
+                                                                  ),
+                                                                ),
+                                                              )))
                                                     : item.isGif
                                                         ? _GifThumbnail(
                                                             imageUrl:
@@ -1846,6 +1906,12 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
       } catch (_) {}
     }
     if (mounted) setState(() => _preparing = false);
+    // 2.4.0：超建议值的图片自动生成一次压缩预览，用户先看到压缩效果再调参数上传
+    for (final p in widget.files) {
+      if (!p.isVideo && !p.isGif && p.overRecommend && p.compressOn) {
+        _generatePreview(p);
+      }
+    }
   }
 
   int _maxFor(_GalleryPendingFile p) {
@@ -2363,6 +2429,9 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
                 activeColor: AppColors.blue,
                 onChanged:
                     _uploading ? null : (v) => setState(() => p.compressQuality = v.round()),
+                onChangeEnd: (_) {
+                  if (!_uploading && !p.compressing) _generatePreview(p);
+                },
               ),
             ),
             Text('$q%',
