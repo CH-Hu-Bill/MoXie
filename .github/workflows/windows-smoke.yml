@@ -57,6 +57,10 @@ jobs:
         shell: pwsh
         run: php scripts/check_page_deps.php
 
+      - name: AI text parse regression
+        shell: pwsh
+        run: php tests/ai_parse_test.php
+
       - name: Seed demo data
         shell: pwsh
         run: php tests/seed_demo.php --force
