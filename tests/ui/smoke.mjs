@@ -12,6 +12,9 @@
  * 退出码 0=全部通过，1=有失败（CI 直接卡住发布）。
  */
 import { chromium } from 'playwright';
+import { fileURLToPath } from 'node:url';
+
+const PHOTO_FIXTURE = fileURLToPath(new URL('./fixtures/small-photo.jpg', import.meta.url));
 
 const BASE = (process.env.LW_BASE_URL || 'http://127.0.0.1:8770').replace(/\/+$/, '');
 const CID = process.env.LW_CLASS_ID || 'demo001';
@@ -144,13 +147,15 @@ try {
   const sidebarText = (await page.locator('.hist-side').innerText()) || '';
   check(!sidebarText.includes('全部记录'), '默认视图仍列出全部任务（应只用日期选择）');
   check(!sidebarText.includes('历史记录（'), '默认视图仍显示“历史记录（N 条）”全量列表');
-  // 选一个有任务的日期：任务卡显示“最后操作”时间
-  const taskDay = page.locator('.hist-day.has-task').last();
+  // 选今天（有任务）：任务卡显示“最后操作”时间；跨天任务按最后操作日归到今天
+  const taskDay = page.locator('.hist-day.has-task.is-today');
+  check(await taskDay.count() > 0, '今天应有历史任务（种子数据含今日已完成任务）');
   if (await taskDay.count()) {
     await taskDay.click();
     await page.waitForSelector('.hist-side .task-item');
-    const cardText = (await page.locator('.hist-side .task-item').first().innerText()) || '';
-    check(cardText.includes('最后操作'), `任务卡未显示最后操作时间：${cardText}`);
+    const sideText = (await page.locator('.hist-side').innerText()) || '';
+    check(sideText.includes('最后操作'), `任务卡未显示最后操作时间：${sideText}`);
+    check(sideText.includes('跨天任务'), `跨天任务（昨天创建今天完成）应归到今天：${sideText}`);
   }
   assertNoConsoleErrors('默写记录');
 
@@ -170,6 +175,85 @@ try {
   await page.waitForTimeout(800);
   check(await page.locator('#galleryGrid .gallery-card').count() > 0, '图集页没有渲染卡片');
   check((await page.locator('body').innerText()).indexOf('对比') < 0, '图集卡片仍出现“对比”按钮（应只在上传预览时对比）');
+
+  // 上传卡片：未超建议值默认「不压缩」；占位文案正确；点压缩→生成预览→单图查看；
+  // 改强度不自动刷新预览，点「更新预览」才刷新
+  const galleryBefore = await page.locator('#galleryGrid .gallery-card').count();
+  await page.click('#uploadFab');
+  await page.setInputFiles('#galleryImage', PHOTO_FIXTURE);
+  await page.waitForSelector('.cmp-card');
+  const activeChoice = (await page.locator('.cmp-choice.is-active').first().innerText()).trim();
+  check(activeChoice === '不压缩', `未超建议值的图片默认应选「不压缩」，实际：${activeChoice}`);
+  const phText = await page.evaluate(() => {
+    const els = document.querySelectorAll('.cmp-card .cmp-thumb-empty');
+    return els.length ? els[els.length - 1].innerText.trim() : '';
+  });
+  check(phText.includes('选择压缩后查看预览图'), `不压缩时预览占位文案不正确：${phText}`);
+  await page.click('.cmp-choice:text-is("压缩")');
+  await page.waitForTimeout(150);
+  check(await page.locator('.cmp-preview-btn').count() === 1, '选择压缩后应出现「生成预览」按钮');
+  await page.click('.cmp-preview-btn');
+  await page.waitForFunction(
+    () => window.pendingFiles && pendingFiles[0] && pendingFiles[0].compressedFile && !pendingFiles[0].compressing,
+    null,
+    { timeout: 15000 }
+  );
+  await page.waitForTimeout(150);
+  check(await page.locator('.cmp-card .cmp-thumb img').count() >= 2, '压缩后应显示原图与预览图两张缩略图');
+  await page.locator('.cmp-card .cmp-thumb').nth(1).click();
+  await page.waitForSelector('#cmpViewerModal', { state: 'visible' });
+  check((await page.locator('#cmpViewerLabel').innerText()).includes('预览'), '点击预览图应打开单图查看（预览）');
+  await page.click('.cmp-viewer-close');
+  await page.locator('.cmp-card .cmp-thumb').nth(0).click();
+  await page.waitForSelector('#cmpViewerModal', { state: 'visible' });
+  check((await page.locator('#cmpViewerLabel').innerText()).includes('原图'), '点击原图应打开单图查看（原图）');
+  await page.click('.cmp-viewer-close');
+  const oldPreviewUrl = await page.evaluate(() => pendingFiles[0].compressedUrl);
+  await page.locator('.cmp-card input[type=range]').evaluate((el) => {
+    el.value = '70';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.waitForTimeout(300);
+  const afterDrag = await page.evaluate(() => ({
+    url: pendingFiles[0].compressedUrl,
+    q: pendingFiles[0].compressQuality,
+    pq: pendingFiles[0].previewQuality,
+    est: (document.querySelector('.cmp-est') || {}).textContent || '',
+  }));
+  check(afterDrag.url === oldPreviewUrl, '改压缩强度时不应自动重新生成预览图');
+  check(afterDrag.q === 70 && afterDrag.pq === 80, `拖动强度后预览质量应保持不变：${JSON.stringify(afterDrag)}`);
+  check(afterDrag.est.includes('更新预览'), `改强度后应提示点「更新预览」：${afterDrag.est}`);
+  await page.click('.cmp-preview-btn');
+  await page.waitForFunction(() => pendingFiles[0].previewQuality === 70 && !pendingFiles[0].compressing, null, { timeout: 15000 });
+  check(await page.evaluate(() => pendingFiles[0].compressedUrl) !== oldPreviewUrl, '点「更新预览」后应刷新预览图');
+
+  // 上传中取消：停止后续上传并给出「已上传 X 个，已取消 Y 个」提示
+  await page.fill('#galleryDesc', '自动化取消测试');
+  await page.route(/gallery\.php\?id=/, async (route) => {
+    const req = route.request();
+    if (req.method() === 'POST' && (req.headers()['content-type'] || '').includes('multipart/form-data')) {
+      await new Promise((r) => setTimeout(r, 1200));
+      // 模拟上传途中取消：不要继续转发到服务端，避免测试数据被真实写入
+      try { await route.abort(); } catch (_) {}
+    } else {
+      await route.continue();
+    }
+  });
+  await page.click('#uploadBtn');
+  await page.waitForFunction(() => typeof uploadingNow !== 'undefined' && uploadingNow === true, null, { timeout: 5000 });
+  await page.click('#uploadCancelBtn');
+  await page.waitForFunction(
+    () => {
+      const t = document.getElementById('toast');
+      return t && /已上传\s*0\s*个，已取消\s*1\s*个/.test(t.textContent || '');
+    },
+    null,
+    { timeout: 8000 }
+  );
+  check((await page.locator('#uploadModal').evaluate((el) => el.style.display)) === 'none', '取消上传后应关闭上传弹窗');
+  await page.unroute(/gallery\.php\?id=/);
+  await page.waitForTimeout(700);
+  check(await page.locator('#galleryGrid .gallery-card').count() === galleryBefore, '取消上传后不应新增图集条目');
   assertNoConsoleErrors('图集页');
 
   // ==================== 展示大屏 ====================
@@ -200,21 +284,30 @@ try {
   check(await page.locator('.d-hw-row').count() > 0, '作业视图没有渲染作业');
   const hwScroll = await page.evaluate(() => {
     try {
-      const wrap = document.querySelector('.d-hw-content');
-      if (!wrap) return null;
-      const inner = wrap.querySelector('.d-hw-scroll');
-      if (!inner || !inner.__marqueeAnim) return { animated: false };
-      const timing = inner.__marqueeAnim.effect.getTiming();
-      const kf = inner.__marqueeAnim.effect.getKeyframes();
-      const m = String(kf[1].transform || '').match(/-?([0-9.]+)px/);
-      const dist = m ? parseFloat(m[1]) : 0;
-      return { animated: true, speed: dist / (timing.duration / 1000) };
+      const marquee = document.querySelector('.d-hw-marquee');
+      if (!marquee) return { animated: false };
+      const cs = getComputedStyle(marquee);
+      const dur = parseFloat(cs.animationDuration) || 0;
+      const copies = marquee.querySelectorAll('.d-hw-scroll').length;
+      const fullW = marquee.getBoundingClientRect().width;
+      const half = fullW / 2;
+      const speed = dur > 0 ? half / dur : 0;
+      return {
+        animated: cs.animationName === 'dHwMarquee' && cs.animationIterationCount === 'infinite',
+        direction: cs.animationDirection,
+        timing: cs.animationTimingFunction,
+        copies,
+        speed,
+      };
     } catch (e) {
       return { animated: false, error: String(e) };
     }
   });
-  check(hwScroll && hwScroll.animated, '作业长文本没有开启滚动');
+  check(hwScroll && hwScroll.animated, '作业长文本没有开启循环滚动');
   if (hwScroll && hwScroll.animated) {
+    check(hwScroll.direction === 'normal', `作业应单向循环滚动，实际方向：${hwScroll.direction}`);
+    check(hwScroll.timing === 'linear', `作业循环应为匀速线性，实际：${hwScroll.timing}`);
+    check(hwScroll.copies === 2, `作业无缝循环应包含两份文本，实际：${hwScroll.copies}`);
     check(hwScroll.speed >= 55, `作业滚动速度过慢：${Math.round(hwScroll.speed)}px/s（应随文本长度加快）`);
   }
   // 分割线位置服务端持久化：保存 42% 后刷新应保持
@@ -232,6 +325,27 @@ try {
   const leftVar = await page.evaluate(() => getComputedStyle(document.getElementById('displayRoot')).getPropertyValue('--content-left'));
   check(String(leftVar).trim().startsWith('42'), `刷新后分割线位置未保持，实际：${leftVar}`);
   assertNoConsoleErrors('展示大屏');
+
+  // 减少动效（Windows 关闭系统动画时 Edge 会启用）下公告仍保持循环滚动
+  const rmCtx = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
+  const rmPage = await rmCtx.newPage();
+  try {
+    await rmPage.goto(`${BASE}/display.php?id=${CID}`, { waitUntil: 'load' });
+    await rmPage.waitForTimeout(900);
+    const annMotion = await rmPage.evaluate(() => {
+      const el = document.querySelector('.d-marquee-marquee') || document.querySelector('.d-marquee-text');
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      return { name: cs.animationName, duration: parseFloat(cs.animationDuration) || 0, iterations: cs.animationIterationCount };
+    });
+    check(annMotion !== null, '渲染动效下：展示页公告节点缺失');
+    if (annMotion) {
+      check(annMotion.name !== 'none', '减少动效下展示页公告没有应用动画');
+      check(annMotion.iterations === 'infinite' && annMotion.duration > 1, `减少动效下展示页公告动画被压缩：${JSON.stringify(annMotion)}`);
+    }
+  } finally {
+    await rmCtx.close();
+  }
 } catch (e) {
   fail('执行中断：' + (e?.stack || e?.message || String(e)));
 } finally {

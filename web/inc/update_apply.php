@@ -9,35 +9,17 @@ require_once __DIR__ . '/maintenance.php';
 
 function lwHttpGet(string $url, int $timeout = 60): ?string {
     if (!function_exists('curl_init')) return null;
-    $ch = curl_init($url);
-    $options = [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_FOLLOWLOCATION => true,
-        CURLOPT_TIMEOUT => $timeout,
-        CURLOPT_USERAGENT => 'ListenWrite/' . LW_WEB_VERSION,
-    ];
-    $ca = lwCaBundle();
-    if ($ca !== null) $options[CURLOPT_CAINFO] = $ca;
-    curl_setopt_array($ch, $options);
-    $body = curl_exec($ch);
-    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
-    return ($body !== false && $code === 200) ? (string)$body : null;
+    $r = lwCurlGet($url, [], $timeout);
+    return ($r['body'] !== false && $r['code'] === 200) ? (string)$r['body'] : null;
 }
 
-function lwDownloadFile(string $url, string $dest, int $timeout = 1800): bool {
-    $GLOBALS['lw_last_download_error'] = '';
-    if (!lwIsAllowedAssetUrl($url)) {
-        $GLOBALS['lw_last_download_error'] = '下载地址不合法';
-        return false;
-    }
-    $dir = dirname($dest);
-    if (!is_dir($dir)) @mkdir($dir, 0750, true);
+/**
+ * 单次下载尝试。
+ * @return array{0:bool,1:string,2:int,3:int} [是否成功, 错误信息, HTTP 状态码, curl errno]
+ */
+function lwDownloadAttempt(string $url, string $dest, int $timeout, ?string $ca, bool $insecure): array {
     $fh = @fopen($dest, 'wb');
-    if (!$fh) {
-        $GLOBALS['lw_last_download_error'] = '无法写入临时文件';
-        return false;
-    }
+    if (!$fh) return [false, '无法写入临时文件', 0, 0];
     $ch = curl_init($url);
     $options = [
         CURLOPT_FILE => $fh,
@@ -48,20 +30,51 @@ function lwDownloadFile(string $url, string $dest, int $timeout = 1800): bool {
         CURLOPT_LOW_SPEED_TIME => 180,
         CURLOPT_USERAGENT => 'ListenWrite/' . LW_WEB_VERSION,
     ];
-    $ca = lwCaBundle();
-    if ($ca !== null) $options[CURLOPT_CAINFO] = $ca;
+    if ($insecure) {
+        $options[CURLOPT_SSL_VERIFYPEER] = false;
+        $options[CURLOPT_SSL_VERIFYHOST] = 0;
+    } elseif ($ca !== null) {
+        $options[CURLOPT_CAINFO] = $ca;
+    }
     curl_setopt_array($ch, $options);
     $ok = curl_exec($ch);
     $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $err = curl_error($ch);
+    $errno = (int)curl_errno($ch);
+    $err = (string)curl_error($ch);
     curl_close($ch);
     fclose($fh);
     if ($ok === false || $code !== 200 || !is_file($dest) || filesize($dest) === 0) {
-        $GLOBALS['lw_last_download_error'] = 'HTTP ' . $code . ($err !== '' ? '：' . $err : '');
+        $msg = 'HTTP ' . $code . ($err !== '' ? '：' . $err : '');
         @unlink($dest);
+        return [false, $msg, $code, $errno];
+    }
+    return [true, '', $code, $errno];
+}
+
+function lwDownloadFile(string $url, string $dest, int $timeout = 1800): bool {
+    $GLOBALS['lw_last_download_error'] = '';
+    if (!lwIsAllowedAssetUrl($url)) {
+        $GLOBALS['lw_last_download_error'] = '下载地址不合法';
         return false;
     }
-    return true;
+    $dir = dirname($dest);
+    if (!is_dir($dir)) @mkdir($dir, 0750, true);
+    $candidates = lwCaCandidates();
+    $tries = $candidates ? $candidates : [null];
+    $last = [false, '下载失败', 0, 0];
+    foreach ($tries as $ca) {
+        $last = lwDownloadAttempt($url, $dest, $timeout, $ca, false);
+        if ($last[0]) return true;
+        if (!lwIsSslVerifyError((int)$last[3], (string)$last[1])) {
+            $GLOBALS['lw_last_download_error'] = (string)$last[1];
+            return false;
+        }
+    }
+    // 所有 CA 都证书失败：兼容模式（跳过证书校验）再试一次
+    $last = lwDownloadAttempt($url, $dest, $timeout, null, true);
+    if ($last[0]) return true;
+    $GLOBALS['lw_last_download_error'] = (string)$last[1];
+    return false;
 }
 
 /**

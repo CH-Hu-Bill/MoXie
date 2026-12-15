@@ -325,7 +325,7 @@ $csrfToken = csrfToken();
 $pageTitle = '展示大屏';
 require 'inc/head.php';
 ?>
-<link rel="stylesheet" href="display.css?v=14">
+<link rel="stylesheet" href="display.css?v=15">
 </head>
 <body>
 <script>
@@ -481,6 +481,6 @@ var DISPLAY_HOMEWORK=<?php echo json_encode($homeworkData, JSON_UNESCAPED_UNICOD
 })();
 </script>
 <script src="common.js?v=15"></script>
-<script src="display.js?v=22"></script>
+<script src="display.js?v=24"></script>
 </body>
 </html>

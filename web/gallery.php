@@ -332,6 +332,15 @@ if (isset($_POST['action']) && $_POST['action'] === 'upload_chunk') {
     echo json_encode(['success' => true, 'index' => $index]); exit;
 }
 
+if (isset($_POST['action']) && $_POST['action'] === 'upload_cancel') {
+    header('Content-Type: application/json; charset=UTF-8');
+    requireCsrf();
+    $uid = (string)reqPost('upload_id');
+    if (!preg_match('/\A[a-f0-9]{32}\z/D', $uid)) { echo json_encode(['success' => false, 'error' => '分片参数无效']); exit; }
+    galleryChunkCleanup($classId, $uid);
+    echo json_encode(['success' => true]); exit;
+}
+
 if (isset($_POST['action']) && $_POST['action'] === 'upload_finish') {
     header('Content-Type: application/json; charset=UTF-8');
     requireCsrf();
@@ -504,7 +513,7 @@ body.lb-open #galSortBtn { display: none !important; }
     overflow: hidden; background: var(--old-paper);
 }
 .cmp-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.cmp-thumb[onclick] { cursor: zoom-in; }
+.cmp-thumb[onclick] { cursor: pointer; }
 .cmp-thumb-empty { display: flex; align-items: center; justify-content: center; }
 .cmp-ph { font-size: 13px; color: #8f887e; text-align: center; line-height: 1.6; padding: 0 8px; }
 .cmp-tag {
@@ -513,11 +522,6 @@ body.lb-open #galSortBtn { display: none !important; }
     background: rgba(0,0,0,.6); color: #fff;
 }
 .cmp-tag-prev { background: rgba(45,122,70,.85); }
-.cmp-zoom {
-    position: absolute; right: 6px; top: 6px;
-    font-size: 13px; padding: 1px 6px; border-radius: 999px;
-    background: rgba(0,0,0,.55); color: #fff;
-}
 .cmp-spin {
     display: inline-block; width: 12px; height: 12px; margin-right: 4px;
     border: 2px solid #c9c2b6; border-top-color: var(--pencil);
@@ -539,6 +543,7 @@ body.lb-open #galSortBtn { display: none !important; }
     font-family: var(--font-heading); font-size: 15px; padding: 8px 0; cursor: pointer;
 }
 .cmp-choice.is-active { background: var(--pencil); color: var(--white); }
+.cmp-choice:disabled, .cmp-choice.is-disabled { opacity: .45; cursor: not-allowed; }
 .cmp-right {
     display: flex; flex-direction: column; gap: 8px; justify-content: center;
     min-width: 0; padding: 8px 10px;
@@ -567,23 +572,23 @@ body.lb-open #galSortBtn { display: none !important; }
 .cmp-preview-btn:hover:not(:disabled) { background: var(--post-it); }
 .cmp-preview-btn:disabled { opacity: .6; cursor: progress; }
 
-/* 原图/预览放大对比层 */
-#cmpCompareModal {
+/* 原图/预览单图查看层（点击任意一张图片即可打开查看，不做放大镜按钮） */
+#cmpViewerModal {
     position: fixed; inset: 0; z-index: 9300; display: none;
     align-items: center; justify-content: center;
-    background: rgba(0,0,0,.82); padding: 20px; box-sizing: border-box;
+    background: rgba(0,0,0,.86); padding: 20px; box-sizing: border-box;
 }
-.cmp-compare-box {
-    display: flex; gap: 14px; align-items: stretch; max-width: 100%; max-height: 100%;
+.cmp-viewer-box {
+    display: flex; flex-direction: column; gap: 8px; align-items: center;
+    max-width: 100%; max-height: 100%;
 }
-.cmp-compare-col {
-    flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px;
-    background: #fff; border: 2px solid var(--pencil); border-radius: var(--wobbly-sm);
-    padding: 8px; box-sizing: border-box; max-height: 100%;
+.cmp-viewer-box img {
+    max-width: 100%; max-height: calc(100vh - 110px);
+    object-fit: contain; background: #fff;
+    border: 2px solid var(--pencil); border-radius: var(--wobbly-sm);
 }
-.cmp-compare-col img { flex: 1; min-height: 0; object-fit: contain; max-height: calc(100vh - 120px); }
-.cmp-compare-label { font-family: var(--font-body); font-size: 14px; color: var(--pencil); text-align: center; }
-.cmp-compare-close {
+.cmp-viewer-label { font-family: var(--font-body); font-size: 15px; color: #fff; }
+.cmp-viewer-close {
     position: absolute; top: 16px; right: 20px; z-index: 1;
     width: 38px; height: 38px; border-radius: 50%; border: 2px solid #fff;
     background: rgba(0,0,0,.5); color: #fff; font-size: 20px; cursor: pointer;
@@ -593,7 +598,6 @@ body.lb-open #galSortBtn { display: none !important; }
     .cmp-thumb { height: 120px; }
     .cmp-opts { grid-template-columns: 1fr; }
     .cmp-left { flex-direction: row; }
-    .cmp-compare-box { flex-direction: column; }
 }
 </style>
 <div class="content">
@@ -618,7 +622,7 @@ body.lb-open #galSortBtn { display: none !important; }
                 </div>
                 <div style="display:flex;flex-direction:column;gap:8px;flex:0 0 92px;">
                     <button type="button" class="btn btn-primary" onclick="uploadGallery()" id="uploadBtn" style="width:100%;">上传</button>
-                    <button type="button" class="btn" onclick="closeUpload()" style="width:100%;">取消</button>
+                    <button type="button" class="btn" id="uploadCancelBtn" onclick="cancelUploadOrClose()" style="width:100%;">取消</button>
                 </div>
             </div>
             <div id="uploadHint" style="font-size:15px;color:var(--red);min-height:18px;margin-top:6px;flex:0 0 auto;"></div>
@@ -642,20 +646,6 @@ body.lb-open #galSortBtn { display: none !important; }
     <div id="lbMedia" onclick="event.stopPropagation()" style="flex:1 1 58%;min-width:0;height:100%;display:flex;align-items:center;justify-content:center;position:relative;">
         <img id="lbImg" src="" alt="" style="display:none;max-width:100%;max-height:100%;border:3px solid var(--pencil);border-radius:var(--wobbly);box-shadow:var(--shadow-lg);object-fit:contain;">
         <video id="lbVideo" style="display:none;max-width:100%;max-height:100%;border:3px solid var(--pencil);border-radius:var(--wobbly);box-shadow:var(--shadow-lg);background:#000;" controls playsinline preload="auto"></video>
-        <!-- 2.2.x：原图/预览放大对比层 -->
-        <div id="cmpCompareModal" onclick="if(event.target===this)closeCmpPreview()">
-            <button type="button" class="cmp-compare-close" onclick="closeCmpPreview()" aria-label="关闭">×</button>
-            <div class="cmp-compare-box">
-                <div class="cmp-compare-col">
-                    <img id="cmpCompareOrig" alt="原图">
-                    <div class="cmp-compare-label" id="cmpCompareOrigLabel">原图</div>
-                </div>
-                <div class="cmp-compare-col" id="cmpComparePrevWrap">
-                    <img id="cmpComparePrev" alt="压缩预览">
-                    <div class="cmp-compare-label" id="cmpComparePrevLabel">预览</div>
-                </div>
-            </div>
-        </div>
         <div id="lbLoadTip" style="display:none;position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:3;padding:6px 16px;background:rgba(0,0,0,.65);color:#fff;border:1.5px solid rgba(255,255,255,.5);border-radius:999px;font-size:15px;pointer-events:none;white-space:nowrap;">正在加载…</div>
         <!-- 播放失败降级：浏览器解码不了的视频（典型是 H.265/HEVC、4K60）或超大动图，
              元数据能读（进度条有总时长）但画面出不来。这里给明确原因 + 下载出口。 -->
@@ -672,6 +662,15 @@ body.lb-open #galSortBtn { display: none !important; }
     <div id="lbDesc" onclick="event.stopPropagation()" style="flex:0 0 34%;max-width:34%;align-self:stretch;box-sizing:border-box;display:flex;flex-direction:column;min-width:0;padding:14px 18px;background:rgba(0,0,0,0.5);border:2px solid var(--pencil);border-radius:var(--wobbly-sm);color:var(--white);font-size:17px;text-align:center;line-height:1.7;">
         <div style="font-size:14px;opacity:.65;padding-bottom:10px;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg> 描述</div>
         <div id="lbDescScroll" style="flex:1;min-height:0;overflow:hidden;"><span id="lbDescText"></span></div>
+    </div>
+</div>
+
+<!-- 上传前原图/预览图查看层（独立在 lightbox 之外；之前嵌在 lightbox 内导致 display:none 点不开） -->
+<div id="cmpViewerModal" onclick="if(event.target===this)closeCmpPreview()">
+    <button type="button" class="cmp-viewer-close" onclick="closeCmpPreview()" aria-label="关闭">×</button>
+    <div class="cmp-viewer-box">
+        <img id="cmpViewerImg" alt="">
+        <div class="cmp-viewer-label" id="cmpViewerLabel"></div>
     </div>
 </div>
 
@@ -1090,7 +1089,7 @@ function closeLightbox() {
     if (tip) tip.style.display = 'none';
 }
 document.addEventListener('keydown', function(e) {
-    if (e.key === 'Escape') { closeLightbox(); }
+    if (e.key === 'Escape') { closeLightbox(); closeCmpPreview(); }
 });
 
 function notifyCompressing() {
@@ -1146,6 +1145,7 @@ function lbDescScroll() {
 
 // ── 上传（S6.1）：右下角 + 打开弹窗，支持单文件/多文件、图片压缩前后对比 ──
 var pendingFiles = [];
+var uploadJob = { active: false, cancelled: false, ctrl: null };
 var _compressSeq = 0;
 var _compressTimer = null;
 
@@ -1199,7 +1199,7 @@ function addFiles(list) {
         var isVideo = isVideoFile(f);
         var p = {
             file: f,
-            url: isVideo ? '' : URL.createObjectURL(f),
+            url: URL.createObjectURL(f),
             compressedFile: null,
             compressedUrl: '',
             compressing: false,
@@ -1223,6 +1223,7 @@ function onFilesPicked() {
     input.value = '';
 }
 function removePending(i) {
+    if (uploadingNow) return;
     var p = pendingFiles[i];
     if (!p) return;
     revokePending(p);
@@ -1370,9 +1371,10 @@ var COMPRESS_DEFAULT_Q = 80;
 function compressRatio(q) { return q >= 88 ? 0.30 : (q >= 78 ? 0.20 : 0.13); }
 function fmtMB(b) { return (b / 1048576).toFixed(1) + 'MB'; }
 function ensureCompressState(p) {
-    if (typeof p.compressOn === 'undefined') p.compressOn = true; // 默认压缩
+    if (typeof p.compressOn === 'undefined') p.compressOn = overRecommend(p) && !isGifFile(p.file); // 超过建议值默认压缩；未超限默认不压缩
     if (!p.compressQuality) p.compressQuality = COMPRESS_DEFAULT_Q;
     if (typeof p.previewWanted === 'undefined') p.previewWanted = false;
+    if (typeof p.previewQuality === 'undefined') p.previewQuality = 0;
 }
 
 /** 异步算一次预估并只更新该卡片文字（不重绘，避免打断滑块拖动） */
@@ -1380,7 +1382,7 @@ async function updateEstimate(i) {
     var p = pendingFiles[i];
     // 2.3.x：压缩进行中不做预估——同一张大图被并发解码两次会让内存翻倍，
     // 手机/低配电脑上就会「浏览器无法解码这张图片」。
-    if (!p || isVideoFile(p.file) || !p.compressOn || p.compressedFile || p.compressing) return;
+    if (!p || isVideoFile(p.file) || isGifFile(p.file) || !p.compressOn || p.compressedFile || p.compressing) return;
     var q = p.compressQuality;
     if (p.estimateFor === q) return;
     p.estimateFor = q;
@@ -1404,62 +1406,76 @@ function compressCardHtml(p, i) {
     ensureCompressState(p);
     var f = p.file;
     var isMp4 = isVideoFile(f);
+    var isGif = isGifFile(f);
+    var canCompress = !isGif;
     var q = p.compressQuality;
 
-    var origSlot = isMp4
-        ? '<div class="cmp-thumb cmp-thumb-empty"><span class="cmp-ph">🎬 视频原片<br>' + fmtMB(f.size) + '</span></div>'
-        : '<div class="cmp-thumb" onclick="openCmpPreview(' + i + ')" title="点击放大查看原图">'
+    var origSlot;
+    if (isMp4) {
+        origSlot = '<div class="cmp-thumb">'
+            + '<video src="' + p.url + '" muted playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover;display:block;pointer-events:none;"></video>'
+            + '<span class="cmp-tag">原片</span></div>';
+    } else {
+        origSlot = '<div class="cmp-thumb" onclick="openCmpPreview(' + i + ',\'orig\')" title="点击查看原图">'
             + '<img src="' + p.url + '" alt="原图">'
-            + '<span class="cmp-tag">原图</span>'
-            + '<span class="cmp-zoom">🔍</span></div>';
+            + '<span class="cmp-tag">原图</span></div>';
+    }
 
     var prevSlot;
     if (isMp4) {
-        prevSlot = '<div class="cmp-thumb cmp-thumb-empty"><span class="cmp-ph">视频压缩较慢<br>不支持预览<br>上传后自动转码</span></div>';
+        prevSlot = '<div class="cmp-thumb cmp-thumb-empty"><span class="cmp-ph">'
+            + (p.compressOn ? '视频将在上传后压缩转码<br>不支持提前预览' : '视频将上传原片<br>不支持提前预览')
+            + '</span></div>';
+    } else if (isGif) {
+        prevSlot = '<div class="cmp-thumb cmp-thumb-empty"><span class="cmp-ph">GIF 保留动画<br>不支持压缩</span></div>';
     } else if (p.compressedUrl) {
-        prevSlot = '<div class="cmp-thumb" onclick="openCmpPreview(' + i + ')" title="点击放大对比">'
+        prevSlot = '<div class="cmp-thumb" onclick="openCmpPreview(' + i + ',\'prev\')" title="点击查看预览图">'
             + '<img src="' + p.compressedUrl + '" alt="压缩预览">'
-            + '<span class="cmp-tag cmp-tag-prev">预览</span>'
-            + '<span class="cmp-zoom">🔍</span></div>';
+            + '<span class="cmp-tag cmp-tag-prev">预览</span></div>';
     } else {
-        prevSlot = '<div class="cmp-thumb cmp-thumb-empty">'
-            + (p.compressing
-                ? '<span class="cmp-ph"><span class="cmp-spin"></span> 正在压缩…</span>'
-                : '<span class="cmp-ph">点右侧「生成预览」<br>查看压缩效果</span>')
-            + '</div>';
+        var phText = p.compressing
+            ? '<span class="cmp-ph"><span class="cmp-spin"></span> 正在压缩…</span>'
+            : '<span class="cmp-ph">' + (p.compressOn ? '点右侧「生成预览」<br>查看压缩效果' : '选择压缩后查看预览图') + '</span>';
+        prevSlot = '<div class="cmp-thumb cmp-thumb-empty">' + phText + '</div>';
     }
 
+    var stalePreview = !!(p.compressedFile && p.previewQuality && p.previewQuality !== p.compressQuality);
     var estimate = p.compressedFile
-        ? '压缩后 ' + fmtMB(p.compressedFile.size) + '（实测）'
+        ? (stalePreview
+            ? '强度已改为 ' + q + '%，点「更新预览」刷新'
+            : '压缩后 ' + fmtMB(p.compressedFile.size) + '（实测）')
         : (p.estimateBytes
             ? '预估约 ' + fmtMB(p.estimateBytes) + '（原 ' + fmtMB(f.size) + '）'
             : '预估约 ' + fmtMB(Math.round(f.size * compressRatio(q))) + '（原 ' + fmtMB(f.size) + '）');
 
     var rightHtml;
     if (!p.compressOn) {
-        // 不压缩：占位提醒
-        rightHtml = '<div class="cmp-right-empty">将上传原始文件<br><b>' + fmtMB(f.size) + '</b></div>';
+        rightHtml = '<div class="cmp-right-empty">'
+            + (isGif ? 'GIF 保留动画，将上传原文件<br><b>' + fmtMB(f.size) + '</b>' : '将上传原始文件<br><b>' + fmtMB(f.size) + '</b>')
+            + '</div>';
     } else {
         rightHtml = ''
             + '<div class="cmp-row"><span class="cmp-lb">压缩强度</span>'
-            + '<input type="range" min="60" max="95" step="1" value="' + q + '" oninput="onQualityInput(' + i + ',this.value)" onchange="previewCompress(' + i + ')">'
+            + '<input type="range" min="60" max="95" step="1" value="' + q + '" oninput="onQualityInput(' + i + ',this.value)">'
             + '<span class="cmp-qv">' + q + '%</span></div>'
             + '<div class="cmp-est" id="cmpEst' + i + '">' + estimate + '</div>'
             + (isMp4
                 ? '<div class="cmp-note">视频将在上传后由服务器转码为 H.264（兼容性最好），完成后自动生效</div>'
                 : '<button type="button" class="cmp-preview-btn" onclick="previewCompress(' + i + ')"' + (p.compressing ? ' disabled' : '') + '>'
-                    + (p.compressedUrl ? '重新生成预览' : '生成预览') + '</button>');
+                    + (p.compressedUrl ? '更新预览' : '生成预览') + '</button>');
     }
+
+    var compressChoice = canCompress
+        ? '<button type="button" class="cmp-choice' + (p.compressOn ? ' is-active' : '') + '" onclick="setCompressOn(' + i + ',1)">压缩</button>'
+        : '<button type="button" class="cmp-choice is-disabled" disabled title="GIF 保留动画，不支持压缩">压缩</button>';
+    var noCompressChoice = '<button type="button" class="cmp-choice' + (!p.compressOn ? ' is-active' : '') + '" onclick="setCompressOn(' + i + ',0)">不压缩</button>';
 
     return '<div class="cmp-card" data-idx="' + i + '">'
         + '<div class="cmp-name" title="' + escapeHtml(f.name) + '">' + escapeHtml(f.name)
         + ' <span class="cmp-size">' + fmtMB(f.size) + '</span></div>'
         + '<div class="cmp-media">' + origSlot + prevSlot + '</div>'
         + '<div class="cmp-opts">'
-        + '  <div class="cmp-left">'
-        + '    <button type="button" class="cmp-choice' + (p.compressOn ? ' is-active' : '') + '" onclick="setCompressOn(' + i + ',1)">压缩</button>'
-        + '    <button type="button" class="cmp-choice' + (!p.compressOn ? ' is-active' : '') + '" onclick="setCompressOn(' + i + ',0)">不压缩</button>'
-        + '  </div>'
+        + '  <div class="cmp-left">' + compressChoice + noCompressChoice + '</div>'
         + '  <div class="cmp-right">' + rightHtml + '</div>'
         + '</div>'
         + (p.compressError ? '<div class="cmp-err">' + escapeHtml(p.compressError) + '</div>' : '')
@@ -1469,60 +1485,68 @@ function compressCardHtml(p, i) {
 /** 点击原图/预览图：放大对比（并排显示，方便看清差异）。
  *  注意：函数名不能叫 openCompare —— 图集卡片已有一个 openCompare(id)（对比原片/压缩件），
  *  同名会互相覆盖，导致两个功能都失效（点了没反应）。 */
-function openCmpPreview(i) {
+function openCmpPreview(i, which) {
     var p = pendingFiles[i];
     if (!p || isVideoFile(p.file)) return;
-    var modal = document.getElementById('cmpCompareModal');
+    var isPrev = which === 'prev';
+    var f = isPrev ? p.compressedFile : p.file;
+    var url = isPrev ? p.compressedUrl : p.url;
+    if (!f || !url) return;
+    var modal = document.getElementById('cmpViewerModal');
     if (!modal) return;
-    document.getElementById('cmpCompareOrig').src = p.url;
-    var prev = document.getElementById('cmpComparePrev');
-    var prevWrap = document.getElementById('cmpComparePrevWrap');
-    if (p.compressedUrl) {
-        prev.src = p.compressedUrl;
-        prevWrap.style.display = '';
-        document.getElementById('cmpComparePrevLabel').textContent = '预览 ' + fmtMB(p.compressedFile ? p.compressedFile.size : 0);
-    } else {
-        prevWrap.style.display = 'none';
-    }
-    document.getElementById('cmpCompareOrigLabel').textContent = '原图 ' + fmtMB(p.file.size);
+    document.getElementById('cmpViewerImg').src = url;
+    document.getElementById('cmpViewerLabel').textContent = (isPrev ? '预览 ' : '原图 ') + fmtMB(f.size);
     modal.style.display = 'flex';
 }
 function closeCmpPreview() {
-    var modal = document.getElementById('cmpCompareModal');
+    var modal = document.getElementById('cmpViewerModal');
     if (modal) modal.style.display = 'none';
+    var img = document.getElementById('cmpViewerImg');
+    if (img) img.src = '';
 }
 
 function setCompressOn(i, on) {
+    if (uploadingNow) return;
     var p = pendingFiles[i];
     if (!p) return;
     ensureCompressState(p);
+    if (on && isGifFile(p.file)) { showToast('GIF 保留动画，不支持压缩', 'warn'); return; }
     p.compressOn = !!on;
     if (!p.compressOn) {
         if (p.compressedUrl) { try { URL.revokeObjectURL(p.compressedUrl); } catch (e) {} }
-        p.compressedUrl = ''; p.compressedFile = null; p.compressError = '';
+        p.compressedUrl = ''; p.compressedFile = null; p.compressError = ''; p.previewQuality = 0;
     }
     renderPending();
 }
 
 function onQualityInput(i, val) {
+    if (uploadingNow) return;
     var p = pendingFiles[i];
     if (!p) return;
     p.compressQuality = parseInt(val, 10) || COMPRESS_DEFAULT_Q;
-    // 只更新数值与预估，避免整表重绘打断拖动
+    // 只更新数值与预估文字，不自动重新压缩预览（用户点「更新预览」才刷新）
     var card = document.querySelector('.cmp-card[data-idx="' + i + '"]');
     if (!card) return;
     var qv = card.querySelector('.cmp-qv');
     if (qv) qv.textContent = p.compressQuality + '%';
     var est = card.querySelector('.cmp-est');
-    if (est && !p.compressedFile) {
+    if (!est) return;
+    if (p.compressedFile) {
+        if (p.previewQuality && p.previewQuality !== p.compressQuality) {
+            est.textContent = '强度已改为 ' + p.compressQuality + '%，点「更新预览」刷新';
+        } else {
+            est.textContent = '压缩后 ' + fmtMB(p.compressedFile.size) + '（实测）';
+        }
+    } else {
         est.textContent = '预估约 ' + fmtMB(Math.round(p.file.size * compressRatio(p.compressQuality))) + '（原 ' + fmtMB(p.file.size) + '）';
     }
 }
 
-/** 点「预览」才真正压缩（图片）；视频不支持预览 */
+/** 点「生成预览 / 更新预览」才真正压缩（图片）；视频不支持预览 */
 async function previewCompress(i) {
+    if (uploadingNow) return;
     var p = pendingFiles[i];
-    if (!p || isVideoFile(p.file)) return;
+    if (!p || isVideoFile(p.file) || isGifFile(p.file)) return;
     ensureCompressState(p);
     p.compressing = true; p.compressError = '';
     renderPending();
@@ -1534,8 +1558,9 @@ async function previewCompress(i) {
             if (p.compressedUrl) { try { URL.revokeObjectURL(p.compressedUrl); } catch (e) {} }
             p.compressedFile = out;
             p.compressedUrl = URL.createObjectURL(out);
+            p.previewQuality = p.compressQuality;
         } else {
-            p.compressedFile = null; p.compressedUrl = '';
+            p.compressedFile = null; p.compressedUrl = ''; p.previewQuality = 0;
             p.compressError = '已是最优，压缩后反而更大，将上传原图';
         }
     } catch (e) {
@@ -1545,6 +1570,7 @@ async function previewCompress(i) {
             var msg = (e && e.message) ? e.message : '压缩失败';
             p.compressError = msg + '，已自动改为上传原文件（服务端会做安全校验）';
             p.compressOn = false;
+            p.previewQuality = 0;
         }
     } finally {
         if (seq === _compressSeq) { p.compressing = false; renderPending(); }
@@ -1567,52 +1593,64 @@ function renderPending() {
         descHint.textContent = '';
     }
     box.innerHTML = pendingFiles.map(function (p, i) {
-        var f = p.file;
-        var isMp4 = isVideoFile(f);
-        var isGif = isGifFile(f);
-        var maxBytes = isMp4 ? LW_LIMITS.mp4 : (isGif ? LW_LIMITS.gif : LW_LIMITS.image);
-        var tooBig = f.size > maxBytes;
-        var rec = overRecommend(p);
-        var effective = p.compressedFile || f;
-        var effectiveSize = effective.size;
-        var border = tooBig ? 'var(--red)' : 'var(--pencil)';
-        var media;
-        if (isMp4) {
-            media = '<div style="width:100%;height:88px;display:flex;align-items:center;justify-content:center;background:#f0f0f0;font-size:14px;color:#888;">🎬 视频</div>';
-        } else {
-            media = '<img src="' + p.url + '" alt="" style="width:100%;height:88px;object-fit:cover;">';
-        }
-        var tile = '<div style="position:relative;border:2px solid ' + border + ';border-radius:8px;overflow:hidden;background:#fff;">'
-            + media
-            + '<button type="button" onclick="removePending(' + i + ')" title="移除" style="position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;border:none;background:rgba(0,0,0,.55);color:#fff;cursor:pointer;line-height:1;">×</button>'
-            + '<div style="padding:5px 7px;font-size:13px;line-height:1.35;">'
-            + '<div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + escapeHtml(f.name) + '">' + escapeHtml(f.name) + '</div>'
-            + '<div style="color:' + (tooBig ? 'var(--red)' : (rec ? '#b87500' : '#999')) + ';">'
-            + (p.compressedFile ? '原 ' + fmtMB(f.size) + ' → ' + fmtMB(effectiveSize) : fmtMB(f.size) + (tooBig ? ' 超出上限' : (rec ? ' 建议压缩' : '')))
-            + '</div></div></div>';
-        // 2.2.x：超过建议值的文件「只出现一张压缩卡片」（不再先列小卡再补一张，避免重复）
-        return rec
-            ? '<div style="grid-column:1/-1;">' + compressCardHtml(p, i) + '</div>'
-            : tile;
+        // 2.5.0：所有媒体统一用压缩卡片（原图 | 预览图 + 压缩选项）；未超建议值默认「不压缩」
+        return '<div style="grid-column:1/-1;">' + compressCardHtml(p, i) + '</div>';
     }).join('');
     // 图片卡片：延后补齐更准的预估（用户往往马上点「生成预览」，
     // 立即解码会和压缩抢内存；压完就不再需要预估）
     setTimeout(function () {
-        pendingFiles.forEach(function (pp, ii) { if (overRecommend(pp)) updateEstimate(ii); });
+        pendingFiles.forEach(function (pp, ii) {
+            if (pp.compressOn && !isVideoFile(pp.file) && !isGifFile(pp.file) && !pp.compressedFile) updateEstimate(ii);
+        });
     }, 400);
-    // 自动生成一次压缩预览（每张图只自动触发一次，之后由用户点按钮或拖滑块刷新）
+    // 自动生成一次压缩预览（仅超过建议值的图片；每张只自动触发一次，之后由用户点按钮刷新）
     setTimeout(function () {
         pendingFiles.forEach(function (pp, ii) {
             if (!pp || !pp.needAutoPreview) return;
             pp.needAutoPreview = false;
-            if (!pp.compressOn || isVideoFile(pp.file) || pp.compressedFile || pp.compressing) return;
+            if (!pp.compressOn || isVideoFile(pp.file) || isGifFile(pp.file) || pp.compressedFile || pp.compressing) return;
             previewCompress(ii);
         });
     }, 60);
 }
 
+function makeCancelledError() {
+    var e = new Error('已取消上传');
+    e.cancelled = true;
+    return e;
+}
+
+/** 取消/失败时撤回服务端已上传的分片（大视频分片上传专用） */
+async function cancelChunkedUpload(uid) {
+    if (!uid) return;
+    try {
+        var fd = new FormData();
+        fd.append('action', 'upload_cancel');
+        fd.append('upload_id', uid);
+        fd.append('csrf_token', document.getElementById('csrfToken').value);
+        await fetch('gallery.php?id=' + classId, { method: 'POST', body: fd });
+    } catch (e) {}
+}
+
+/** 上传中点击「取消上传」：停止后续文件，中断当前请求；分片上传由调用方 catch 撤回分片 */
+function requestCancelUpload() {
+    if (!uploadingNow) return;
+    uploadJob.cancelled = true;
+    var btn = document.getElementById('uploadCancelBtn');
+    if (btn) { btn.disabled = true; btn.textContent = '正在取消…'; }
+    var hint = document.getElementById('uploadHint');
+    if (hint) hint.textContent = '正在取消上传，撤回已上传的分片…';
+    try { if (uploadJob.ctrl) uploadJob.ctrl.abort(); } catch (e) {}
+}
+
+function cancelUploadOrClose() {
+    if (uploadingNow) { requestCancelUpload(); return; }
+    closeUpload();
+}
+
 function uploadOneFile(file, desc, multi, compress, quality) {
     return new Promise(function (resolve, reject) {
+        if (uploadJob.cancelled) { reject(makeCancelledError()); return; }
         var fd = new FormData();
         fd.append('action', 'save_gallery');
         fd.append('image', file);
@@ -1622,12 +1660,16 @@ function uploadOneFile(file, desc, multi, compress, quality) {
         fd.append('compress_quality', String(quality || 80));
         fd.append('csrf_token', document.getElementById('csrfToken').value);
         var controller = new AbortController();
+        uploadJob.ctrl = controller;
+        var timedOut = false;
         var timeoutMs = file.size > 10 * 1048576 ? 300000 : 60000;
-        var timer = setTimeout(function () { controller.abort(); }, timeoutMs);
+        var timer = setTimeout(function () { timedOut = true; try { controller.abort(); } catch (e) {} }, timeoutMs);
         fetch('gallery.php?id=' + classId, { method: 'POST', body: fd, signal: controller.signal })
             .then(function (resp) { return resp.text(); })
             .then(function (txt) {
                 clearTimeout(timer);
+                if (uploadJob.ctrl === controller) uploadJob.ctrl = null;
+                if (uploadJob.cancelled) { reject(makeCancelledError()); return; }
                 var r;
                 try { r = JSON.parse(txt); } catch (e) { reject(new Error('服务器响应异常')); return; }
                 if (!r.success) { reject(new Error(r.error || '上传失败')); return; }
@@ -1635,23 +1677,34 @@ function uploadOneFile(file, desc, multi, compress, quality) {
             })
             .catch(function (e) {
                 clearTimeout(timer);
-                reject(new Error(e.name === 'AbortError' ? '上传超时' : '网络错误'));
+                if (uploadJob.ctrl === controller) uploadJob.ctrl = null;
+                if (uploadJob.cancelled) { reject(makeCancelledError()); return; }
+                if (e && e.name === 'AbortError' && !timedOut) { reject(makeCancelledError()); return; }
+                reject(new Error(timedOut || (e && e.name === 'AbortError') ? '上传超时' : '网络错误'));
             });
     });
 }
 
-// 2.2.x：上传期间禁止继续添加文件（原来只 disable 按钮，文件选择框仍可加且不会被上传）
+// 上传期间禁止继续添加/移除/改参数（原来只 disable 按钮，其它控件仍可改动 pendingFiles）
 var uploadingNow = false;
 async function uploadGallery() {
     if (uploadingNow) return;
     uploadingNow = true;
+    uploadJob.active = true;
+    uploadJob.cancelled = false;
+    uploadJob.ctrl = null;
     var input = document.getElementById('galleryImage');
     if (input) input.disabled = true;
+    var cancelBtn = document.getElementById('uploadCancelBtn');
+    if (cancelBtn) { cancelBtn.disabled = false; cancelBtn.textContent = '取消上传'; }
     try {
         await uploadGalleryInner();
     } finally {
         uploadingNow = false;
+        uploadJob.active = false;
+        uploadJob.ctrl = null;
         if (input) input.disabled = false;
+        if (cancelBtn) { cancelBtn.disabled = false; cancelBtn.textContent = '取消'; }
     }
 }
 async function uploadGalleryInner() {
@@ -1662,23 +1715,28 @@ async function uploadGalleryInner() {
     var desc = document.getElementById('galleryDesc').value.trim();
     if (pendingFiles.length === 1 && !desc) { showToast('单文件上传请填写描述'); return; }
 
-    for (var i = 0; i < pendingFiles.length; i++) {
-        var pv = pendingFiles[i];
-        var f = pv.compressedFile || pv.file;
-        if (pv.compressing) { showToast('图片正在压缩，请稍候再上传'); return; }
-        var ext = fileExt(f);
-        var isMp4 = isVideoFile(f);
-        var isGif = isGifFile(f);
-        if (!isMp4 && !isGif && ['jpg', 'jpeg', 'png', 'webp'].indexOf(ext) < 0) {
+    for (var v = 0; v < pendingFiles.length; v++) {
+        var pv = pendingFiles[v];
+        ensureCompressState(pv);
+        var vf = pv.file;
+        var vExt = fileExt(vf);
+        var vIsMp4 = isVideoFile(vf);
+        var vIsGif = isGifFile(vf);
+        if (!vIsMp4 && !vIsGif && ['jpg', 'jpeg', 'png', 'webp'].indexOf(vExt) < 0) {
             showToast('不支持的文件格式：' + pv.file.name);
             return;
         }
-        var maxBytes = isMp4 ? LW_LIMITS.mp4 : (isGif ? LW_LIMITS.gif : LW_LIMITS.image);
-        if (!pv.compressedFile && pv.file.size > maxBytes) {
+        var vMax = vIsMp4 ? LW_LIMITS.mp4 : (vIsGif ? LW_LIMITS.gif : LW_LIMITS.image);
+        // 图片选了压缩：上传前会按当前强度压一次，所以这里不要求必须已生成预览
+        var vWillCompressImage = !vIsMp4 && !vIsGif && pv.compressOn && isImageFile(vf);
+        if (!pv.compressedFile && !vWillCompressImage && vf.size > vMax) {
             showToast('「' + pv.file.name + '」超过大小上限' + (isImageFile(pv.file) ? '，请压缩或移除' : ''));
             return;
         }
-        if (f.size > maxBytes) { showToast('「' + pv.file.name + '」压缩后仍超过大小上限'); return; }
+        if (pv.compressedFile && pv.compressedFile.size > vMax) {
+            showToast('「' + pv.file.name + '」压缩后仍超过大小上限');
+            return;
+        }
     }
 
     var multi = pendingFiles.length > 1 ? '1' : '0';
@@ -1687,26 +1745,43 @@ async function uploadGalleryInner() {
     btn.disabled = true;
     try {
         for (var j = 0; j < pendingFiles.length; j++) {
+            if (uploadJob.cancelled) break;
             var item = pendingFiles[j];
             ensureCompressState(item);
             var mp42 = isVideoFile(item.file);
-            // 图片：若选了压缩但还没点过「预览」，上传前先压一次（带进度提示）
-            if (!mp42 && item.compressOn && overRecommend(item) && !item.compressedFile) {
-                btn.textContent = '压缩中 ' + (j + 1) + '/' + pendingFiles.length + '…';
-                if (hint) hint.textContent = '正在压缩「' + item.file.name + '」…';
-                try {
-                    var outC = await compressImageFile(item.file, item.compressQuality);
-                    if (outC) { item.compressedFile = outC; item.compressedUrl = ''; }
-                } catch (eC) {
-                    item.compressError = eC.message || '压缩失败';
+            var gif2 = isGifFile(item.file);
+            // 图片：选了压缩但还没预览，或改了强度后没更新预览 → 上传前按当前强度压一次
+            if (!mp42 && !gif2 && item.compressOn && isImageFile(item.file)) {
+                var needCmp = !item.compressedFile || (item.previewQuality && item.previewQuality !== item.compressQuality);
+                if (needCmp) {
+                    btn.textContent = '压缩中 ' + (j + 1) + '/' + pendingFiles.length + '…';
+                    if (hint) hint.textContent = '正在压缩「' + item.file.name + '」…';
+                    try {
+                        var outC = await compressImageFile(item.file, item.compressQuality);
+                        if (uploadJob.cancelled) break;
+                        item.compressedFile = outC || null;
+                        item.previewQuality = item.compressQuality;
+                        if (!outC) item.compressError = '已是最优，压缩后反而更大，将上传原图';
+                    } catch (eC) {
+                        item.compressedFile = null;
+                        item.previewQuality = 0;
+                        item.compressError = (eC && eC.message) ? eC.message : '压缩失败';
+                    }
+                    if (hint) hint.textContent = '';
                 }
-                if (hint) hint.textContent = '';
             }
+            if (uploadJob.cancelled) break;
             var file = item.compressedFile || item.file;
+            var maxBytes = mp42 ? LW_LIMITS.mp4 : (gif2 ? LW_LIMITS.gif : LW_LIMITS.image);
+            if (file.size > maxBytes) {
+                failCount++;
+                if (hint) hint.textContent = '「' + item.file.name + '」超过大小上限';
+                continue;
+            }
             btn.textContent = '上传中 ' + (j + 1) + '/' + pendingFiles.length;
             var compressQuality = item.compressQuality || COMPRESS_DEFAULT_Q;
-            // 视频的 wantCompress 交给服务端转码；图片已经在前端压好，无需再传给服务端
-            var wantCompress = mp42 && item.compressOn && overRecommend(item);
+            // 视频选压缩（不论是否超过建议值）都交给服务端转码；GIF 不压缩
+            var wantCompress = mp42 && item.compressOn;
             if (wantCompress) askedVideoCompress = true;
             try {
                 var result;
@@ -1715,9 +1790,11 @@ async function uploadGalleryInner() {
                 } else {
                     result = await uploadOneFile(file, desc, multi, wantCompress, compressQuality);
                 }
+                if (uploadJob.cancelled) break;
                 if (result && result.compress_warning && hint) hint.textContent = result.compress_warning;
                 okCount++;
             } catch (err) {
+                if (uploadJob.cancelled || (err && err.cancelled)) break;
                 failCount++;
                 if (hint) hint.textContent = '「' + item.file.name + '」失败：' + (err.message || '网络错误');
             }
@@ -1725,6 +1802,17 @@ async function uploadGalleryInner() {
     } finally {
         btn.disabled = false;
         btn.textContent = '上传';
+    }
+    if (uploadJob.cancelled) {
+        var cancelledCount = pendingFiles.length - okCount - failCount;
+        if (cancelledCount < 0) cancelledCount = 0;
+        showToast('已上传 ' + okCount + ' 个，已取消 ' + cancelledCount + ' 个' + (failCount ? '，失败 ' + failCount + ' 个' : ''));
+        closeUpload();
+        if (okCount > 0) {
+            await refreshGalleryGrid();
+            if (askedVideoCompress) pollCompressTicks();
+        }
+        return;
     }
     if (okCount > 0) {
         showToast('上传完成 ' + okCount + ' 个' + (failCount ? '，失败 ' + failCount + ' 个' : ''));
@@ -1779,36 +1867,68 @@ async function uploadChunkedGallery(file, desc, multi, compress, quality) {
     var bytes = new Uint8Array(16);
     (window.crypto || window.msCrypto).getRandomValues(bytes);
     var uid = Array.prototype.map.call(bytes, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
-    for (var i = 0; i < total; i++) {
-        var blob = file.slice(i * CHUNK, Math.min(file.size, (i + 1) * CHUNK));
-        var fd = new FormData();
-        fd.append('action', 'upload_chunk');
-        fd.append('upload_id', uid);
-        fd.append('index', String(i));
-        fd.append('total', String(total));
-        fd.append('chunk', blob, 'part');
-        fd.append('csrf_token', csrf);
-        var resp = await fetch('gallery.php?id=' + classId, { method: 'POST', body: fd });
-        var txt = await resp.text();
-        var r = null;
-        try { r = JSON.parse(txt); } catch (e) { throw new Error('服务器响应异常（HTTP ' + resp.status + '）'); }
-        if (!r.success) throw new Error(r.error || ('第 ' + (i + 1) + ' 片上传失败'));
-        if (hint) hint.textContent = file.name + '：' + Math.round((i + 1) / total * 100) + '%（' + (i + 1) + '/' + total + ' 片）';
+
+    async function postWithAbort(fd, timeoutMs) {
+        if (uploadJob.cancelled) throw makeCancelledError();
+        var controller = new AbortController();
+        uploadJob.ctrl = controller;
+        var timedOut = false;
+        var timer = setTimeout(function () { timedOut = true; try { controller.abort(); } catch (e) {} }, timeoutMs);
+        try {
+            var resp = await fetch('gallery.php?id=' + classId, { method: 'POST', body: fd, signal: controller.signal });
+            var txt = await resp.text();
+            if (uploadJob.cancelled) throw makeCancelledError();
+            return { resp: resp, txt: txt };
+        } catch (e) {
+            if (uploadJob.cancelled) throw makeCancelledError();
+            if (e && e.cancelled) throw e;
+            if (e && e.name === 'AbortError') throw new Error(timedOut ? '上传超时' : '已取消上传');
+            throw new Error('网络错误');
+        } finally {
+            clearTimeout(timer);
+            if (uploadJob.ctrl === controller) uploadJob.ctrl = null;
+        }
     }
-    if (hint) hint.textContent = file.name + '：正在拼装与校验…';
-    var fd2 = new FormData();
-    fd2.append('action', 'upload_finish');
-    fd2.append('upload_id', uid);
-    fd2.append('total', String(total));
-    fd2.append('description', desc);
-    fd2.append('multi', multi || '0');
-    fd2.append('compress', compress ? '1' : '0');
-    fd2.append('compress_quality', String(quality || 80));
-    fd2.append('csrf_token', csrf);
-    var r2 = await (await fetch('gallery.php?id=' + classId, { method: 'POST', body: fd2 })).json();
-    if (!r2.success) throw new Error(r2.error || '拼装失败');
-    if (hint) hint.textContent = '';
-    return r2;
+
+    try {
+        for (var i = 0; i < total; i++) {
+            if (uploadJob.cancelled) throw makeCancelledError();
+            var blob = file.slice(i * CHUNK, Math.min(file.size, (i + 1) * CHUNK));
+            var fd = new FormData();
+            fd.append('action', 'upload_chunk');
+            fd.append('upload_id', uid);
+            fd.append('index', String(i));
+            fd.append('total', String(total));
+            fd.append('chunk', blob, 'part');
+            fd.append('csrf_token', csrf);
+            var res = await postWithAbort(fd, 120000);
+            var r = null;
+            try { r = JSON.parse(res.txt); } catch (e) { throw new Error('服务器响应异常（HTTP ' + res.resp.status + '）'); }
+            if (!r.success) throw new Error(r.error || ('第 ' + (i + 1) + ' 片上传失败'));
+            if (hint) hint.textContent = file.name + '：' + Math.round((i + 1) / total * 100) + '%（' + (i + 1) + '/' + total + ' 片）';
+        }
+        if (uploadJob.cancelled) throw makeCancelledError();
+        if (hint) hint.textContent = file.name + '：正在拼装与校验…';
+        var fd2 = new FormData();
+        fd2.append('action', 'upload_finish');
+        fd2.append('upload_id', uid);
+        fd2.append('total', String(total));
+        fd2.append('description', desc);
+        fd2.append('multi', multi || '0');
+        fd2.append('compress', compress ? '1' : '0');
+        fd2.append('compress_quality', String(quality || 80));
+        fd2.append('csrf_token', csrf);
+        var res2 = await postWithAbort(fd2, 300000);
+        var r2 = null;
+        try { r2 = JSON.parse(res2.txt); } catch (e) { throw new Error('服务器响应异常（HTTP ' + res2.resp.status + '）'); }
+        if (!r2.success) throw new Error(r2.error || '拼装失败');
+        if (hint) hint.textContent = '';
+        return r2;
+    } catch (e) {
+        // 取消或失败都撤回服务端已上传的分片（大视频取消时要求撤回已上传部分）
+        await cancelChunkedUpload(uid);
+        throw e;
+    }
 }
 
 async function deleteGallery(id) {

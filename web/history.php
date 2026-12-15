@@ -61,6 +61,24 @@ if (isset($_POST['action']) && $_POST['action'] === 'pron_list') {
 $tasks = Database::autoCancelExpiredTasks($classId);
 $today = date('Y-m-d');
 
+// 2.5.0：历史任务归属日期由「最后操作时间」决定（完成/取消时间），
+// 避免跨天任务（昨天创建、今天完成）出现在昨天；旧数据缺时间时回退任务日期/创建时间。
+$historyOpRaw = function (array $t): string {
+    $isDone = ($t['status'] ?? '') === 'completed';
+    $raw = (string)($isDone ? ($t['completed_at'] ?? '') : ($t['cancelled_at'] ?? ''));
+    if ($raw === '' || !preg_match('/\A\d{4}-\d{2}-\d{2}/', $raw)) {
+        $raw = (string)($t['date'] ?? '');
+    }
+    if ($raw === '' || !preg_match('/\A\d{4}-\d{2}-\d{2}/', $raw)) {
+        $raw = (string)($t['created_at'] ?? '');
+    }
+    return $raw;
+};
+$historyOpDate = function (array $t) use ($historyOpRaw): string {
+    $raw = $historyOpRaw($t);
+    return preg_match('/\A\d{4}-\d{2}-\d{2}/', $raw) ? substr($raw, 0, 10) : '';
+};
+
 $completedTasks = array_filter($tasks, function($t) use ($searchQ, $words) {
     if ($t['status'] !== 'completed' && $t['status'] !== 'cancelled') return false;
     if ($searchQ === '') return true;
@@ -70,16 +88,20 @@ $completedTasks = array_filter($tasks, function($t) use ($searchQ, $words) {
     }
     return false;
 });
-usort($completedTasks, function($a, $b) { return $b['date'] <=> $a['date']; });
+usort($completedTasks, function($a, $b) use ($historyOpRaw) {
+    $ta = strtotime($historyOpRaw($a)) ?: 0;
+    $tb = strtotime($historyOpRaw($b)) ?: 0;
+    return $tb <=> $ta;
+});
 $selectedTaskId = reqGet('task_id');
 $selectedTask = null;
 if ($selectedTaskId && isset($tasks[$selectedTaskId])) { $selectedTask = $tasks[$selectedTaskId]; }
 
 // ===== 2.2：任务查看改为「日历选日期 → 选任务 → 看内容」 =====
-// 按日期分组（同一日期可能有多个任务：不同标签 / 已完成或已取消）
+// 按「最后操作日期」分组（同一日期可能有多个任务：不同标签 / 已完成或已取消）
 $tasksByDate = [];
 foreach ($completedTasks as $t) {
-    $d = (string)($t['date'] ?? '');
+    $d = $historyOpDate($t);
     if ($d === '') continue;
     $tasksByDate[$d][] = $t;
 }
@@ -88,7 +110,7 @@ krsort($tasksByDate);
 // 当前选中日期：优先 ?date=，其次由 ?task_id= 反推（兼容旧链接）
 $selectedDate = reqGet('date');
 if (!preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $selectedDate)) $selectedDate = '';
-if ($selectedDate === '' && $selectedTask !== null) $selectedDate = (string)($selectedTask['date'] ?? '');
+if ($selectedDate === '' && $selectedTask !== null) $selectedDate = $historyOpDate($selectedTask);
 
 // 日历所在月份：?month=YYYY-MM，否则跟随选中日期 / 当月
 $calMonth = reqGet('month');
@@ -222,8 +244,7 @@ if ($selectedTask) {
                     <div class="empty-state" style="padding:26px;"><div>这一天没有任务</div></div>
                 <?php else: ?>
                     <?php foreach ($dayTasks as $task):
-                        $isDone = ($task['status'] ?? '') === 'completed';
-                        $opRaw = (string)($isDone ? ($task['completed_at'] ?? ($task['created_at'] ?? '')) : ($task['cancelled_at'] ?? ($task['created_at'] ?? '')));
+                        $opRaw = $historyOpRaw($task);
                         $opTs = $opRaw !== '' ? strtotime($opRaw) : false;
                         $opText = $opTs ? (date('Y-m-d', $opTs) === $selectedDate ? date('H:i', $opTs) : date('m-d H:i', $opTs)) : '';
                         $taskName = !empty($task['label']) ? (string)$task['label'] : '任务';

@@ -985,31 +985,36 @@ function renderHomework(hw) {
     fitHomework();
 }
 
-/** 作业内容溢出检测：超长时加跑马灯，避免挤成一坨或直接截断 */
+/** 作业内容溢出检测：超长时单向循环滚动（与公告一致，不再往复），速度按文本长度自适应 */
 function fitHomework() {
     var box = document.getElementById('dHomeworkList');
     if (!box || box.offsetParent === null) return;
-    var spans = box.querySelectorAll('.d-hw-scroll');
-    for (var i = 0; i < spans.length; i++) {
-        var span = spans[i];
-        // 容器是 .d-hw-content（overflow:hidden），动画要加在容器上、内部 span 做位移。
-        // 2.2.x 之前把 span 本身当容器传，marqueeSpanOf 找不到内层元素 → 静默不滚动。
-        var wrap = span.parentNode;
-        if (!wrap) continue;
-        if (typeof resetScrollMarquee === 'function') resetScrollMarquee(wrap);
-        else wrap.classList.remove('scrollable');
+    var wraps = box.querySelectorAll('.d-hw-content');
+    for (var i = 0; i < wraps.length; i++) {
+        var wrap = wraps[i];
+        // 还原为单份文本再测量（字体/宽度变化后可重新判断是否溢出）
+        var first = wrap.querySelector('.d-hw-scroll');
+        var text = first ? first.textContent : '';
+        wrap.innerHTML = '';
+        wrap.classList.remove('scrollable');
+        var span = document.createElement('span');
+        span.className = 'd-hw-scroll';
+        span.textContent = text;
+        wrap.appendChild(span);
         var cs = getComputedStyle(wrap);
         var avail = wrap.clientWidth
             - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
         var textW = span.getBoundingClientRect().width;
-        var over = textW - avail;
-        if (over > 4 && typeof applyScrollMarquee === 'function') {
-            // 速度按内容长度自适应：短句约 60px/s，长段落最高 130px/s（原固定 30px/s 偏慢）
-            var textLen = (span.textContent || '').trim().length;
-            var gap = 32;
-            var speed = marqueeSpeedFor(textLen);
-            applyScrollMarquee(wrap, over + gap, Math.max(4, (over + gap) / speed), 0.6);
-        }
+        if (textW <= avail + 4) continue;
+        var gap = 48;
+        var textLen = (text || '').trim().length;
+        var speed = marqueeSpeedFor(textLen);
+        var dur = Math.max(4, (textW + gap) / speed);
+        wrap.classList.add('scrollable');
+        wrap.innerHTML = '<div class="d-hw-marquee" style="--dur:' + dur.toFixed(2) + 's">'
+            + '<span class="d-hw-scroll">' + escHtml(text) + '</span>'
+            + '<span class="d-hw-scroll" aria-hidden="true">' + escHtml(text) + '</span>'
+            + '</div>';
     }
 }
 

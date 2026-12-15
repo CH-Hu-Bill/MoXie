@@ -584,7 +584,22 @@ body {
   color: var(--pencil);
   white-space: nowrap;
 }
-.d-hw-content .d-hw-scroll { display: inline-block; white-space: nowrap; }
+.d-hw-content .d-hw-scroll { display: inline-block; white-space: nowrap; flex-shrink: 0; }
+/* 作业单向无缝循环（两份文本 + translateX(-50%)，与顶部公告同一套逻辑） */
+.d-hw-marquee {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  flex-shrink: 0;
+  width: max-content;
+  animation: dHwMarquee var(--dur, 12s) linear infinite;
+  will-change: transform;
+}
+.d-hw-marquee .d-hw-scroll { padding-right: 48px; }
+@keyframes dHwMarquee {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
 
 /* motto 模式下隐藏轮播图区 */
 .display-root[data-gallery-mode="motto"] .d-gallery { display: none; }
@@ -727,7 +742,17 @@ body {
    长单词若只做溢出截断就看不全（很多 Windows 大屏默认开了"显示动画效果：无"，
    这正是"单词溢出不滚动"的根因）。跑马灯是该页的核心信息展示，保持滚动。 */
 @media (prefers-reduced-motion: reduce) {
-  .d-marquee-track.track-scroll { animation: none; }
+  /* Windows 关闭系统动画（Edge 上报 prefers-reduced-motion: reduce）时，
+     common.css 的全局规则会把 CSS 动画压成 0.001ms/1次 → 公告看起来不滚动。
+     大屏公告与作业跑马灯属于核心信息展示，必须保持滚动。 */
+  .d-marquee-marquee {
+    animation-duration: var(--dur, 8s) !important;
+    animation-iteration-count: infinite !important;
+  }
+  .d-hw-marquee {
+    animation-duration: var(--dur, 12s) !important;
+    animation-iteration-count: infinite !important;
+  }
   .d-gallery-img img { transition: none; }
   .d-divider::after, .d-word, .d-gear { transition: none; }
 }

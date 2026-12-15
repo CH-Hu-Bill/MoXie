@@ -205,7 +205,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
         }
         _page = page;
         _hasMore = data['has_more'] ?? false;
-        if (data['video_preview'] is bool) _videoPreview = data['video_preview'] as bool;
+        if (data['video_preview'] is bool)
+          _videoPreview = data['video_preview'] as bool;
         _loading = false;
         _remoteLoadDone = true;
       });
@@ -253,7 +254,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
         }
         _page = page;
         _hasMore = data['has_more'] ?? false;
-        if (data['video_preview'] is bool) _videoPreview = data['video_preview'] as bool;
+        if (data['video_preview'] is bool)
+          _videoPreview = data['video_preview'] as bool;
         _loading = false;
         _remoteLoadDone = true;
       });
@@ -348,14 +350,23 @@ class _GalleryScreenState extends State<GalleryScreen> {
       ));
     }
     if (pending.isEmpty || !mounted) return;
-    final uploaded = await Navigator.push<bool>(
+    final outcome = await Navigator.push<_GalleryUploadOutcome>(
       context,
       MaterialPageRoute(
         builder: (_) => _GalleryUploadReviewPage(files: pending),
       ),
     );
-    if (uploaded == true) {
-      _loadGallery(reset: true);
+    if (outcome != null) {
+      if (outcome.uploaded > 0) {
+        _loadGallery(reset: true);
+      }
+      if (mounted && (outcome.cancelled > 0 || outcome.failed > 0)) {
+        var msg = '已上传 ${outcome.uploaded} 个，已取消 ${outcome.cancelled} 个';
+        if (outcome.failed > 0) msg += '，失败 ${outcome.failed} 个';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg)),
+        );
+      }
     }
   }
 
@@ -621,7 +632,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
         // 2.3.x：定位失败 → 直接打开该图片/视频详情。
         // 依次尝试：已加载列表 → 搜索页传来的完整对象（focusItem）。
         // 这样即使图集有几千条、目标还没分页加载到，也能立刻看到内容。
-        final item = _items.where((e) => e.id == id).firstOrNull ?? widget.focusItem;
+        final item =
+            _items.where((e) => e.id == id).firstOrNull ?? widget.focusItem;
         setState(() => _highlightId = null);
         if (item != null) {
           _viewImage(item);
@@ -798,8 +810,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
                                                                 height: 24,
                                                                 child:
                                                                     CircularProgressIndicator(
-                                                                  color: AppColors
-                                                                      .red,
+                                                                  color:
+                                                                      AppColors
+                                                                          .red,
                                                                   strokeWidth:
                                                                       2,
                                                                 ),
@@ -808,9 +821,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
                                                                   height: 8),
                                                               Text(
                                                                 '视频压缩中…',
-                                                                style: TextStyle(
-                                                                  fontSize:
-                                                                      12,
+                                                                style:
+                                                                    TextStyle(
+                                                                  fontSize: 12,
                                                                   color:
                                                                       AppColors
                                                                           .muted,
@@ -821,75 +834,83 @@ class _GalleryScreenState extends State<GalleryScreen> {
                                                         ),
                                                       )
                                                     : item.isVideo
-                                                    ? (item.thumbUrl.isNotEmpty
-                                                        ? _VideoThumbView(
-                                                            thumbUrl:
-                                                                item.thumbUrl,
-                                                            videoUrl:
-                                                                item.imageUrl,
-                                                          )
-                                                        : (_videoPreview
-                                                            ? _VideoThumbnail(
+                                                        ? (item.thumbUrl
+                                                                .isNotEmpty
+                                                            ? _VideoThumbView(
+                                                                thumbUrl: item
+                                                                    .thumbUrl,
                                                                 videoUrl: item
                                                                     .imageUrl,
                                                               )
-                                                            : Container(
-                                                                color: AppColors
-                                                                    .oldPaper,
-                                                                child: const Center(
-                                                                  child: Icon(
-                                                                    Icons
-                                                                        .videocam,
-                                                                    size: 40,
+                                                            : (_videoPreview
+                                                                ? _VideoThumbnail(
+                                                                    videoUrl: item
+                                                                        .imageUrl,
+                                                                  )
+                                                                : Container(
                                                                     color: AppColors
-                                                                        .muted,
+                                                                        .oldPaper,
+                                                                    child:
+                                                                        const Center(
+                                                                      child:
+                                                                          Icon(
+                                                                        Icons
+                                                                            .videocam,
+                                                                        size:
+                                                                            40,
+                                                                        color: AppColors
+                                                                            .muted,
+                                                                      ),
+                                                                    ),
+                                                                  )))
+                                                        : item.isGif
+                                                            ? _GifThumbnail(
+                                                                imageUrl: item
+                                                                    .imageUrl)
+                                                            : CachedNetworkImage(
+                                                                imageUrl: item
+                                                                    .imageUrl,
+                                                                cacheKey: MediaCache
+                                                                    .keyOf(item
+                                                                        .imageUrl),
+                                                                cacheManager:
+                                                                    MediaCache
+                                                                        .manager,
+                                                                fit: BoxFit
+                                                                    .cover,
+                                                                placeholder: (_,
+                                                                        __) =>
+                                                                    Container(
+                                                                  color: AppColors
+                                                                      .oldPaper,
+                                                                  child:
+                                                                      const Center(
+                                                                    child:
+                                                                        CircularProgressIndicator(
+                                                                      color: AppColors
+                                                                          .red,
+                                                                      strokeWidth:
+                                                                          2,
+                                                                    ),
                                                                   ),
                                                                 ),
-                                                              )))
-                                                    : item.isGif
-                                                        ? _GifThumbnail(
-                                                            imageUrl:
-                                                                item.imageUrl)
-                                                        : CachedNetworkImage(
-                                                            imageUrl:
-                                                                item.imageUrl,
-                                                            cacheKey: MediaCache
-                                                                .keyOf(item
-                                                                    .imageUrl),
-                                                            cacheManager: MediaCache.manager,
-                                                            fit: BoxFit.cover,
-                                                            placeholder:
-                                                                (_, __) =>
+                                                                errorWidget: (_,
+                                                                        __,
+                                                                        ___) =>
                                                                     Container(
-                                                              color: AppColors
-                                                                  .oldPaper,
-                                                              child:
-                                                                  const Center(
-                                                                child:
-                                                                    CircularProgressIndicator(
                                                                   color:
                                                                       AppColors
-                                                                          .red,
-                                                                  strokeWidth:
-                                                                      2,
+                                                                          .muted,
+                                                                  child:
+                                                                      const Center(
+                                                                    child: Icon(
+                                                                      Icons
+                                                                          .broken_image,
+                                                                      size: 40,
+                                                                    ),
+                                                                  ),
                                                                 ),
                                                               ),
-                                                            ),
-                                                            errorWidget:
-                                                                (_, __, ___) =>
-                                                                    Container(
-                                                              color: AppColors
-                                                                  .muted,
-                                                              child:
-                                                                  const Center(
-                                                                child: Icon(
-                                                                  Icons
-                                                                      .broken_image,
-                                                                  size: 40,
-                                                                ),
-                                                              ),
-                                                            ),
-                                                          ),
                                               ),
                                               if (item.isLive)
                                                 Positioned(
@@ -1819,6 +1840,17 @@ class _VideoViewerState extends State<_VideoViewer> {
   }
 }
 
+class _GalleryUploadOutcome {
+  final int uploaded;
+  final int cancelled;
+  final int failed;
+  const _GalleryUploadOutcome({
+    required this.uploaded,
+    required this.cancelled,
+    required this.failed,
+  });
+}
+
 class _GalleryPendingFile {
   final File file;
   final String name;
@@ -1829,26 +1861,39 @@ class _GalleryPendingFile {
   String? thumbPath;
 
   // ── 2.2 压缩上传 ──
-  /// 是否压缩（默认压缩；用户可切「不压缩」）
-  bool compressOn = true;
+  /// 是否压缩：超过建议值默认压缩；未超限默认不压缩；GIF/实况不压缩
+  bool compressOn = false;
+
   /// 压缩强度 60~95，默认 80（与 Web 端一致）
   int compressQuality = 80;
-  /// 前端压好的文件（图片）；视频不走这里，交给服务端转码
+
+  /// 前端压好的文件（图片预览 / 上传时本地压好的视频）
   File? compressedFile;
+
+  /// 生成预览时使用的强度（改了强度未点「更新预览」时用于提示）
+  int previewQuality = 0;
+
   /// 预估压缩后体积（仅用于展示）
   int estimatedBytes = 0;
+
   /// 正在生成预览（本地压缩中）
   bool compressing = false;
+
   /// 压缩失败/无收益时的提示
   String? compressError;
 
-  static const imageRecommend = 5 * 1024 * 1024;   // 图片建议 5MB
-  static const videoRecommend = 40 * 1024 * 1024;  // 视频建议 40MB
+  static const imageRecommend = 5 * 1024 * 1024; // 图片建议 5MB
+  static const videoRecommend = 40 * 1024 * 1024; // 视频建议 40MB
 
-  /// 是否超过建议值（GIF 不参与压缩，保留动画）
+  /// 是否支持压缩（GIF 保留动画、实况照片保持原样，不参与压缩）
+  bool get supportsCompress => !isGif && liveVideo == null;
+
+  /// 是否超过建议值
   bool get overRecommend {
-    if (isGif) return false;
-    return isVideo ? originalSize > videoRecommend : originalSize > imageRecommend;
+    if (!supportsCompress) return false;
+    return isVideo
+        ? originalSize > videoRecommend
+        : originalSize > imageRecommend;
   }
 
   _GalleryPendingFile({
@@ -1880,6 +1925,8 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
   final _api = ApiService();
   final _uploadValue = ValueNotifier<double>(0);
   final _uploadLabel = ValueNotifier<String>('准备上传...');
+  final _cancelling = ValueNotifier<bool>(false);
+  LwCancelToken? _activeCancel;
   bool _preparing = true;
   bool _uploading = false;
 
@@ -1893,9 +1940,11 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
 
   @override
   void dispose() {
+    _activeCancel?.cancel();
     _desc.dispose();
     _uploadValue.dispose();
     _uploadLabel.dispose();
+    _cancelling.dispose();
     super.dispose();
   }
 
@@ -1904,11 +1953,13 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
       try {
         p.originalSize = await p.file.length();
       } catch (_) {}
+      // 未超建议值默认「不压缩」；超过建议值默认「压缩」
+      p.compressOn = p.supportsCompress && p.overRecommend;
     }
     if (mounted) setState(() => _preparing = false);
-    // 2.4.0：超建议值的图片自动生成一次压缩预览，用户先看到压缩效果再调参数上传
+    // 超建议值的图片自动生成一次压缩预览，用户先看到压缩效果再调参数上传
     for (final p in widget.files) {
-      if (!p.isVideo && !p.isGif && p.overRecommend && p.compressOn) {
+      if (!p.isVideo && p.supportsCompress && p.overRecommend && p.compressOn) {
         _generatePreview(p);
       }
     }
@@ -1987,7 +2038,9 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
         src.path,
         quality: quality >= 88
             ? VideoQuality.HighestQuality
-            : (quality >= 78 ? VideoQuality.MediumQuality : VideoQuality.LowQuality),
+            : (quality >= 78
+                ? VideoQuality.MediumQuality
+                : VideoQuality.LowQuality),
         deleteOrigin: false,
         frameRate: 30,
         includeAudio: true,
@@ -2022,7 +2075,13 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
       return;
     }
     for (final p in widget.files) {
-      if (p.originalSize > _maxFor(p)) {
+      final limit = _maxFor(p);
+      if (p.compressedFile != null && p.compressedFile!.lengthSync() > limit) {
+        _toast('「${p.name}」压缩后仍超过大小上限');
+        return;
+      }
+      final canShrink = p.supportsCompress && p.compressOn && !p.isVideo;
+      if (p.compressedFile == null && p.originalSize > limit && !canShrink) {
         _toast('「${p.name}」超过大小上限');
         return;
       }
@@ -2034,73 +2093,111 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
     }
     final multi = widget.files.length > 1;
     final desc = _desc.text.trim();
+    final cancelToken = LwCancelToken();
+    _activeCancel = cancelToken;
+    _cancelling.value = false;
     setState(() => _uploading = true);
     _uploadValue.value = 0;
     _uploadLabel.value = '准备上传...';
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (_) => AlertDialog(
-        backgroundColor: AppColors.background,
-        shape: RoundedRectangleBorder(
-          borderRadius: AppTheme.wobblyRadius,
-          side: const BorderSide(color: AppColors.border, width: 2),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ValueListenableBuilder<double>(
-              valueListenable: _uploadValue,
-              builder: (_, value, __) => LinearProgressIndicator(
-                value: value <= 0 ? null : value.clamp(0.0, 1.0).toDouble(),
-                minHeight: 8,
-                color: AppColors.blue,
-                backgroundColor: AppColors.oldPaper,
+      builder: (_) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          backgroundColor: AppColors.background,
+          shape: RoundedRectangleBorder(
+            borderRadius: AppTheme.wobblyRadius,
+            side: const BorderSide(color: AppColors.border, width: 2),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ValueListenableBuilder<double>(
+                valueListenable: _uploadValue,
+                builder: (_, value, __) => LinearProgressIndicator(
+                  value: value <= 0 ? null : value.clamp(0.0, 1.0).toDouble(),
+                  minHeight: 8,
+                  color: AppColors.blue,
+                  backgroundColor: AppColors.oldPaper,
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            ValueListenableBuilder<String>(
-              valueListenable: _uploadLabel,
-              builder: (_, label, __) => Text(
-                label,
-                style: AppTheme.bodyStyle.copyWith(fontSize: 13),
+              const SizedBox(height: 12),
+              ValueListenableBuilder<String>(
+                valueListenable: _uploadLabel,
+                builder: (_, label, __) => Text(
+                  label,
+                  style: AppTheme.bodyStyle.copyWith(fontSize: 13),
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 10),
+              ValueListenableBuilder<bool>(
+                valueListenable: _cancelling,
+                builder: (_, cancelling, __) => Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: cancelling
+                        ? null
+                        : () {
+                            _cancelling.value = true;
+                            _uploadLabel.value = '正在取消上传…';
+                            cancelToken.cancel();
+                          },
+                    child: Text(cancelling ? '正在取消…' : '取消上传'),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
+    final total = widget.files.length;
+    var okCount = 0;
+    var failCount = 0;
+    String? errorMsg;
     try {
-      final total = widget.files.length;
       for (var i = 0; i < total; i++) {
+        cancelToken.throwIfCancelled();
         final p = widget.files[i];
         final base = i / total;
         _uploadLabel.value = '上传中 ${i + 1}/$total：${p.name}';
         _uploadValue.value = base;
 
-        // 2.2.x：超过建议值的文件先本地压缩（失败静默回退原文件，不阻断上传）。
-        // 已生成过预览图的文件直接上传预览图，不再压第二遍。
+        // 选了压缩：先确保用当前强度压好（没预览过或改了强度未更新预览时补压）
         File toSend = p.compressedFile ?? p.file;
-        final needCompress = p.compressOn && p.overRecommend && p.compressedFile == null;
+        final needCompress = p.compressOn &&
+            p.supportsCompress &&
+            (p.compressedFile == null ||
+                (p.previewQuality > 0 &&
+                    p.previewQuality != p.compressQuality));
         if (needCompress && p.isVideo) {
           _uploadLabel.value = '压缩视频中 ${i + 1}/$total：${p.name}';
           final small = await _compressVideo(p.file, p.compressQuality);
+          if (cancelToken.cancelled) break;
           if (small != null) {
             p.compressedFile = small;
+            p.previewQuality = p.compressQuality;
             toSend = small;
           }
-        } else if (needCompress && !p.isGif) {
+        } else if (needCompress && !p.isVideo && !p.isGif) {
           _uploadLabel.value = '压缩图片中 ${i + 1}/$total：${p.name}';
           final small = await _compressImage(p.file, p.compressQuality);
+          if (cancelToken.cancelled) break;
           if (small != null) {
             p.compressedFile = small;
+            p.previewQuality = p.compressQuality;
             toSend = small;
+          } else {
+            p.compressedFile = null;
+            p.previewQuality = 0;
           }
         }
+        cancelToken.throwIfCancelled();
         final sendSize = await toSend.length();
-        // 2.2.x：视频已在本地压好，不再让服务端转码
-        final askVideoCompress = false;
+        // 视频已在本地压好，不再让服务端转码
+        const askVideoCompress = false;
 
         if (p.liveVideo != null) {
           await _api.saveGallery(
@@ -2109,6 +2206,7 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
             desc,
             liveVideo: p.liveVideo,
             multi: multi,
+            cancelToken: cancelToken,
           );
         } else if (sendSize > 16 * 1024 * 1024) {
           await _api.saveGalleryChunked(
@@ -2118,6 +2216,7 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
             multi: multi,
             compress: askVideoCompress,
             compressQuality: p.compressQuality,
+            cancelToken: cancelToken,
             onProgress: (fraction) {
               if (!mounted) return;
               _uploadValue.value =
@@ -2135,108 +2234,73 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
             multi: multi,
             compress: askVideoCompress,
             compressQuality: p.compressQuality,
+            cancelToken: cancelToken,
           );
         }
+        okCount++;
         _uploadValue.value = ((i + 1) / total).clamp(0.0, 1.0).toDouble();
       }
-      if (!mounted) return;
-      Navigator.pop(context);
-      Navigator.pop(context, true);
     } on ApiException catch (e) {
-      if (!mounted) return;
-      Navigator.pop(context);
-      _toast(e.message.isEmpty ? '上传失败' : e.message);
+      if (!cancelToken.cancelled) {
+        failCount++;
+        errorMsg = e.message.isEmpty ? '上传失败' : e.message;
+      }
     } catch (_) {
-      if (!mounted) return;
-      Navigator.pop(context);
-      _toast('网络错误，请检查网络后重试');
+      if (!cancelToken.cancelled) {
+        failCount++;
+        errorMsg = '网络错误，请检查网络后重试';
+      }
     } finally {
       if (mounted) setState(() => _uploading = false);
+      _activeCancel = null;
     }
+    if (!mounted) return;
+    Navigator.pop(context); // 关闭进度弹窗
+    if (cancelToken.cancelled) {
+      var cancelledCount = total - okCount - failCount;
+      if (cancelledCount < 0) cancelledCount = 0;
+      Navigator.pop(
+        context,
+        _GalleryUploadOutcome(
+          uploaded: okCount,
+          cancelled: cancelledCount,
+          failed: failCount,
+        ),
+      );
+      return;
+    }
+    if (errorMsg != null) {
+      _toast(errorMsg);
+      return;
+    }
+    Navigator.pop(
+      context,
+      _GalleryUploadOutcome(uploaded: okCount, cancelled: 0, failed: 0),
+    );
   }
 
-  Widget _preview(_GalleryPendingFile p) {
-    return Container(
-      height: 92,
-      decoration: BoxDecoration(
-        color: AppColors.oldPaper,
-        borderRadius: AppTheme.wobblySm,
-        border: Border.all(color: AppColors.border, width: 1.5),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: p.isVideo
-          ? _LocalVideoThumb(file: p.file)
-          : Image.file(
-              p.file,
-              fit: BoxFit.cover,
-              width: double.infinity,
-              cacheWidth: 360,
-            ),
-    );
+  void _deleteQuiet(File f) {
+    Future<void>(() async {
+      try {
+        await f.delete();
+      } catch (_) {}
+    });
+  }
+
+  void _clearPreview(_GalleryPendingFile p) {
+    final old = p.compressedFile;
+    p.compressedFile = null;
+    p.previewQuality = 0;
+    p.compressError = null;
+    if (old != null) _deleteQuiet(old);
   }
 
   Widget _fileCard(_GalleryPendingFile p, int index) {
-    // 2.3.x：超过建议大小的文件只渲染一张「整合卡」——文件名 + 原图/预览图 + 压缩选项。
-    // 原先是在小卡下面再叠一张压缩卡（信息重复），且压缩卡被塞在右侧窄列（约 180px），
-    // 内部「左选项 92px + 右内容」只能分到几十像素 → 文字被压成竖排、滑条只剩一个点。
-    if (p.overRecommend) return _compressCard(p, index);
-    final type = p.liveVideo != null
-        ? '实况照片'
-        : (p.isVideo ? '视频' : (p.isGif ? 'GIF' : '图片'));
-    return HandDrawnCard(
-      padding: const EdgeInsets.all(10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(width: 112, child: _preview(p)),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  p.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTheme.bodyStyle.copyWith(fontSize: 13),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '$type · ${_mb(p.originalSize)}MB',
-                  style: AppTheme.bodyStyle.copyWith(
-                    fontSize: 11,
-                    color: AppColors.muted,
-                  ),
-                ),
-                if (p.originalSize > _maxFor(p))
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      '超过大小上限',
-                      style: AppTheme.bodyStyle.copyWith(
-                        fontSize: 11,
-                        color: AppColors.red,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            tooltip: '移除',
-            onPressed: _uploading ? null : () => _remove(index),
-            icon: const Icon(Icons.close, size: 18),
-          ),
-        ],
-      ),
-    );
+    // 2.5.0：所有媒体统一为「文件名 → 原图 | 预览图 → 压缩选项」卡片；
+    // 未超建议值默认选「不压缩」，超过建议值默认选「压缩」；GIF/实况不压缩。
+    return _compressCard(p, index);
   }
 
-  /// 2.2.x 压缩卡片（与 Web 端统一，从上到下）：
-  ///   文件名 → 原图 | 预览图（都可点击放大对比）→ 压缩选项区
-  ///   选项区左右分割：左「压缩 / 不压缩」；右：不压缩=占位提醒，压缩=强度 + 大小 + 生成预览
-  /// 视频压缩较慢、不支持预览 → 预览位做占位说明。
   Widget _compressCard(_GalleryPendingFile p, int index) {
     return Container(
       padding: const EdgeInsets.all(10),
@@ -2248,7 +2312,6 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 文件名 + 大小 + 移除（整合卡自带，不再另起一张小卡）
           Row(
             children: [
               Expanded(
@@ -2271,7 +2334,6 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
             ],
           ),
           const SizedBox(height: 8),
-          // 原图 | 预览图
           Row(
             children: [
               Expanded(child: _cmpThumb(p, false)),
@@ -2280,7 +2342,6 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
             ],
           ),
           const SizedBox(height: 8),
-          // 选项区：左（压缩/不压缩）右（强度/大小/预览）
           Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -2289,16 +2350,28 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    _miniChoice('压缩', p.compressOn, () {
-                      setState(() => p.compressOn = true);
-                    }),
+                    _miniChoice(
+                      '压缩',
+                      p.compressOn,
+                      p.supportsCompress
+                          ? () {
+                              if (_uploading) return;
+                              setState(() => p.compressOn = true);
+                            }
+                          : null,
+                    ),
                     const SizedBox(height: 6),
-                    _miniChoice('不压缩', !p.compressOn, () {
-                      setState(() {
-                        p.compressOn = false;
-                        p.compressedFile = null;
-                      });
-                    }),
+                    _miniChoice(
+                      '不压缩',
+                      !p.compressOn,
+                      () {
+                        if (_uploading) return;
+                        setState(() {
+                          p.compressOn = false;
+                          _clearPreview(p);
+                        });
+                      },
+                    ),
                   ],
                 ),
               ),
@@ -2311,7 +2384,7 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
                     border: Border.all(color: AppColors.border, width: 1.5),
                     borderRadius: AppTheme.wobblySm,
                   ),
-                  child: p.compressOn
+                  child: p.compressOn && p.supportsCompress
                       ? _cmpControls(p)
                       : _cmpPlaceholder(p),
                 ),
@@ -2331,25 +2404,45 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
     );
   }
 
-  /// 原图 / 预览图缩略位（可点击放大对比）
+  /// 原图 / 预览图缩略位：点击任意一张打开单图查看（不再做放大镜图标）
   Widget _cmpThumb(_GalleryPendingFile p, bool isPreview) {
     final file = isPreview ? p.compressedFile : p.file;
-    final canZoom = !p.isVideo && file != null;
-    final label = isPreview ? '预览' : '原图';
-
-    String placeholder;
-    if (p.isVideo) {
-      placeholder = isPreview
-          ? '视频压缩较慢\n不支持预览\n上传前自动压缩'
-          : '🎬 视频原片\n${_mb(p.originalSize)}MB';
-    } else if (isPreview) {
-      placeholder = p.compressing ? '正在压缩…' : '点右侧「生成预览」\n查看压缩效果';
+    final bool visualReady;
+    Widget? visual;
+    if (isPreview) {
+      visualReady = !p.isVideo && file != null;
+      if (visualReady) visual = Image.file(file, fit: BoxFit.cover);
     } else {
-      placeholder = '原图';
+      visualReady = true;
+      if (p.isVideo) {
+        visual = _LocalVideoThumb(file: p.file);
+      } else {
+        visual = Image.file(p.file, fit: BoxFit.cover);
+      }
     }
 
+    String placeholder = '';
+    if (!visualReady) {
+      if (p.isVideo) {
+        placeholder = p.compressOn ? '上传时本地压缩\n不支持提前预览' : '不压缩将上传原片';
+      } else if (p.isGif || p.liveVideo != null) {
+        placeholder =
+            isPreview ? '${p.isGif ? 'GIF 保留动画' : '实况照片保留原样'}\n不压缩' : '原图';
+      } else if (isPreview) {
+        if (p.compressing) {
+          placeholder = '正在压缩…';
+        } else {
+          placeholder = p.compressOn ? '点下方「生成预览」\n查看压缩效果' : '选择压缩后查看预览图';
+        }
+      } else {
+        placeholder = '原图';
+      }
+    }
+
+    final label = isPreview ? '预览' : (p.isVideo ? '原片' : '原图');
+    final canOpen = !p.isVideo && file != null;
     return GestureDetector(
-      onTap: canZoom ? () => _openCompare(p) : null,
+      onTap: canOpen ? () => _openPreview(file, label) : null,
       child: Container(
         height: 112,
         decoration: BoxDecoration(
@@ -2361,8 +2454,8 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (file != null && !p.isVideo)
-              Image.file(file, fit: BoxFit.cover)
+            if (visual != null)
+              visual
             else
               Center(
                 child: Padding(
@@ -2375,7 +2468,7 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
                   ),
                 ),
               ),
-            if (file != null && !p.isVideo)
+            if (visualReady && (isPreview ? p.compressedFile != null : true))
               Positioned(
                 left: 4,
                 bottom: 4,
@@ -2389,14 +2482,9 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(label,
-                      style: const TextStyle(fontSize: 10, color: Colors.white)),
+                      style:
+                          const TextStyle(fontSize: 10, color: Colors.white)),
                 ),
-              ),
-            if (canZoom)
-              const Positioned(
-                right: 4,
-                top: 4,
-                child: Icon(Icons.zoom_in, size: 16, color: Colors.white70),
               ),
           ],
         ),
@@ -2404,13 +2492,18 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
     );
   }
 
-  /// 选「压缩」时的右侧：强度 + 大小 + 生成预览
+  /// 选「压缩」时的右侧：强度 + 大小 + 生成/更新预览（改强度不自动刷新预览）
   Widget _cmpControls(_GalleryPendingFile p) {
     final q = p.compressQuality;
     final ratio = q >= 88 ? 0.30 : (q >= 78 ? 0.20 : 0.13);
-    final estimate = p.compressedFile != null
-        ? '压缩后 ${_mb(p.compressedFile!.lengthSync())}MB（实测）'
-        : '预估约 ${_mb((p.originalSize * ratio).round())}MB（原 ${_mb(p.originalSize)}MB）';
+    final stale = p.compressedFile != null &&
+        p.previewQuality > 0 &&
+        p.previewQuality != q;
+    final estimate = stale
+        ? '强度已改为 $q%，点「更新预览」刷新'
+        : (p.compressedFile != null
+            ? '压缩后 ${_mb(p.compressedFile!.lengthSync())}MB（实测）'
+            : '预估约 ${_mb((p.originalSize * ratio).round())}MB（原 ${_mb(p.originalSize)}MB）');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -2427,15 +2520,12 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
                 max: 95,
                 divisions: 7,
                 activeColor: AppColors.blue,
-                onChanged:
-                    _uploading ? null : (v) => setState(() => p.compressQuality = v.round()),
-                onChangeEnd: (_) {
-                  if (!_uploading && !p.compressing) _generatePreview(p);
-                },
+                onChanged: _uploading
+                    ? null
+                    : (v) => setState(() => p.compressQuality = v.round()),
               ),
             ),
-            Text('$q%',
-                style: AppTheme.bodyStyle.copyWith(fontSize: 11)),
+            Text('$q%', style: AppTheme.bodyStyle.copyWith(fontSize: 11)),
           ],
         ),
         Text(estimate,
@@ -2444,7 +2534,7 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
         const SizedBox(height: 6),
         if (p.isVideo)
           Text(
-            '视频在本地压缩为 H.264（所有设备都能播放），耗时较长请耐心等待',
+            '视频在上传时本地压缩为 H.264（所有设备都能播放），耗时较长请耐心等待',
             style: AppTheme.bodyStyle
                 .copyWith(fontSize: 11, color: AppColors.muted),
           )
@@ -2452,7 +2542,9 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
           Align(
             alignment: Alignment.centerLeft,
             child: GestureDetector(
-              onTap: (_uploading || p.compressing) ? null : () => _generatePreview(p),
+              onTap: (_uploading || p.compressing)
+                  ? null
+                  : () => _generatePreview(p),
               child: Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -2464,7 +2556,7 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
                 child: Text(
                   p.compressing
                       ? '压缩中…'
-                      : (p.compressedFile != null ? '重新生成预览' : '生成预览'),
+                      : (p.compressedFile != null ? '更新预览' : '生成预览'),
                   style: AppTheme.bodyStyle.copyWith(fontSize: 12),
                 ),
               ),
@@ -2474,24 +2566,33 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
     );
   }
 
-  /// 选「不压缩」时的右侧：占位提醒
+  /// 选「不压缩」/ GIF / 实况时的右侧：占位提醒
   Widget _cmpPlaceholder(_GalleryPendingFile p) {
+    final text = !p.supportsCompress
+        ? (p.isGif
+            ? 'GIF 保留动画，将上传原文件\n${_mb(p.originalSize)}MB'
+            : '实况照片保留原样，将上传原文件\n${_mb(p.originalSize)}MB')
+        : '将上传原始文件\n${_mb(p.originalSize)}MB';
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 12),
         child: Text(
-          '将上传原始文件\n${_mb(p.originalSize)}MB',
+          text,
           textAlign: TextAlign.center,
-          style: AppTheme.bodyStyle
-              .copyWith(fontSize: 12, color: AppColors.muted),
+          style:
+              AppTheme.bodyStyle.copyWith(fontSize: 12, color: AppColors.muted),
         ),
       ),
     );
   }
 
-  /// 点「生成预览」：本地压一次并把结果放到预览位（上传时直接用，不再压第二遍）
+  /// 点「生成预览 / 更新预览」：本地压一次并把结果放到预览位
   Future<void> _generatePreview(_GalleryPendingFile p) async {
-    if (p.isVideo || p.compressing) return;
+    if (!mounted ||
+        p.isVideo ||
+        !p.supportsCompress ||
+        p.compressing ||
+        _uploading) return;
     setState(() {
       p.compressing = true;
       p.compressError = null;
@@ -2502,10 +2603,14 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
       setState(() {
         p.compressing = false;
         if (out != null) {
+          final old = p.compressedFile;
           p.compressedFile = out;
+          p.previewQuality = p.compressQuality;
           p.compressError = null;
+          if (old != null) _deleteQuiet(old);
         } else {
           p.compressedFile = null;
+          p.previewQuality = 0;
           p.compressError = '已是最优，压缩后反而更大，将上传原图';
         }
       });
@@ -2518,19 +2623,20 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
     }
   }
 
-  /// 放大对比原图 / 预览图
-  void _openCompare(_GalleryPendingFile p) {
+  /// 打开单张原图 / 预览图查看（不做并排对比、不显示放大镜按钮）
+  void _openPreview(File file, String label) {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => _CompareScreen(orig: p.file, preview: p.compressedFile),
+        builder: (_) => _MediaPreviewScreen(file: file, label: label),
       ),
     );
   }
 
-  Widget _miniChoice(String label, bool active, VoidCallback onTap) {
+  Widget _miniChoice(String label, bool active, VoidCallback? onTap) {
+    final enabled = onTap != null && !_uploading;
     return GestureDetector(
-      onTap: _uploading ? null : onTap,
+      onTap: enabled ? onTap : null,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
@@ -2542,7 +2648,9 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
           label,
           style: AppTheme.bodyStyle.copyWith(
             fontSize: 11,
-            color: active ? AppColors.white : AppColors.pencil,
+            color: active
+                ? AppColors.white
+                : (onTap == null ? AppColors.muted : AppColors.pencil),
           ),
         ),
       ),
@@ -2689,11 +2797,11 @@ class _LocalVideoThumbState extends State<_LocalVideoThumb> {
   }
 }
 
-/// 原图 / 预览图放大对比页（并排，可双指缩放）
-class _CompareScreen extends StatelessWidget {
-  final File orig;
-  final File? preview;
-  const _CompareScreen({required this.orig, this.preview});
+/// 单张原图 / 预览图查看页（可双指缩放；不做并排对比）
+class _MediaPreviewScreen extends StatelessWidget {
+  final File file;
+  final String label;
+  const _MediaPreviewScreen({required this.file, required this.label});
 
   static String _fmt(File f) {
     final b = f.lengthSync();
@@ -2707,36 +2815,15 @@ class _CompareScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        title: const Text('原图 / 预览对比'),
+        title: Text('$label ${_fmt(file)}'),
         backgroundColor: AppColors.paper,
         foregroundColor: AppColors.pencil,
       ),
-      body: Row(
-        children: [
-          Expanded(child: _col(orig, '原图 ${_fmt(orig)}')),
-          if (preview != null)
-            Expanded(child: _col(preview!, '预览 ${_fmt(preview!)}')),
-        ],
+      body: InteractiveViewer(
+        minScale: 0.5,
+        maxScale: 4,
+        child: Center(child: Image.file(file, fit: BoxFit.contain)),
       ),
-    );
-  }
-
-  Widget _col(File f, String label) {
-    return Column(
-      children: [
-        Expanded(
-          child: InteractiveViewer(
-            minScale: 0.5,
-            maxScale: 4,
-            child: Center(child: Image.file(f, fit: BoxFit.contain)),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(8),
-          child: Text(label,
-              style: const TextStyle(color: Colors.white, fontSize: 13)),
-        ),
-      ],
     );
   }
 }

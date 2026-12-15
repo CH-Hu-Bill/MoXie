@@ -5,6 +5,42 @@ import 'dart:ui' show VoidCallback;
 import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
 
+/// 上传取消令牌：取消时关闭当前请求的 http.Client，并让分片循环尽快停止。
+class LwCancelToken {
+  bool cancelled = false;
+  http.Client? _client;
+
+  void throwIfCancelled() {
+    if (cancelled) {
+      throw ApiException('已取消上传', code: 'CANCELLED');
+    }
+  }
+
+  void attach(http.Client client) {
+    _client = client;
+    if (cancelled) {
+      try {
+        client.close();
+      } catch (_) {}
+    }
+  }
+
+  void detach(http.Client client) {
+    if (identical(_client, client)) _client = null;
+  }
+
+  void cancel() {
+    cancelled = true;
+    final c = _client;
+    _client = null;
+    if (c != null) {
+      try {
+        c.close();
+      } catch (_) {}
+    }
+  }
+}
+
 class ApiException implements Exception {
   final String message;
   final String? code;
@@ -30,7 +66,9 @@ class ApiService {
   String get _baseUrl => ApiConfig.baseUrl;
 
   Future<Map<String, dynamic>> _post(String action,
-      {Map<String, String>? fields, Map<String, dynamic>? body}) async {
+      {Map<String, String>? fields,
+      Map<String, dynamic>? body,
+      LwCancelToken? cancelToken}) async {
     final uri = Uri.parse(ApiConfig.apiEndpoint);
     final request = http.MultipartRequest('POST', uri);
 
@@ -53,12 +91,54 @@ class ApiService {
       request.headers['Authorization'] = 'Bearer $_token';
     }
 
-    final streamedResponse = await request.send().timeout(
-          const Duration(seconds: 30),
-          onTimeout: () => throw ApiException('请求超时，请检查网络连接'),
-        );
-    final response = await http.Response.fromStream(streamedResponse);
+    final response = await _sendRequest(
+      request,
+      const Duration(seconds: 30),
+      '请求超时，请检查网络连接',
+      cancelToken: cancelToken,
+    );
     return _handleResponse(response);
+  }
+
+  Future<http.Response> _sendRequest(
+    http.BaseRequest request,
+    Duration timeout,
+    String timeoutMessage, {
+    LwCancelToken? cancelToken,
+  }) async {
+    cancelToken?.throwIfCancelled();
+    if (cancelToken == null) {
+      final streamedResponse = await request.send().timeout(
+            timeout,
+            onTimeout: () => throw ApiException(timeoutMessage),
+          );
+      return http.Response.fromStream(streamedResponse);
+    }
+    final client = http.Client();
+    cancelToken.attach(client);
+    try {
+      final streamedResponse = await client.send(request).timeout(
+        timeout,
+        onTimeout: () {
+          client.close();
+          throw ApiException(timeoutMessage);
+        },
+      );
+      final response = await http.Response.fromStream(streamedResponse);
+      cancelToken.throwIfCancelled();
+      return response;
+    } catch (e) {
+      if (cancelToken.cancelled) {
+        throw ApiException('已取消上传', code: 'CANCELLED');
+      }
+      if (e is ApiException) rethrow;
+      rethrow;
+    } finally {
+      cancelToken.detach(client);
+      try {
+        client.close();
+      } catch (_) {}
+    }
   }
 
   Future<Map<String, dynamic>> _postWithFile(
@@ -66,8 +146,9 @@ class ApiService {
     Map<String, String> fields,
     String fileField,
     File file,
-    String filename,
-  ) async {
+    String filename, {
+    LwCancelToken? cancelToken,
+  }) async {
     final uri = Uri.parse(ApiConfig.apiEndpoint);
     final request = http.MultipartRequest('POST', uri);
 
@@ -81,19 +162,21 @@ class ApiService {
     request.files.add(await http.MultipartFile.fromPath(fileField, file.path,
         filename: filename));
 
-    final streamedResponse = await request.send().timeout(
-          const Duration(seconds: 60),
-          onTimeout: () => throw ApiException('上传超时，请重试'),
-        );
-    final response = await http.Response.fromStream(streamedResponse);
+    final response = await _sendRequest(
+      request,
+      const Duration(seconds: 60),
+      '上传超时，请重试',
+      cancelToken: cancelToken,
+    );
     return _handleResponse(response);
   }
 
   Future<Map<String, dynamic>> _postWithFiles(
     String action,
     Map<String, String> fields,
-    Map<String, File> files,
-  ) async {
+    Map<String, File> files, {
+    LwCancelToken? cancelToken,
+  }) async {
     final uri = Uri.parse(ApiConfig.apiEndpoint);
     final request = http.MultipartRequest('POST', uri);
 
@@ -117,11 +200,12 @@ class ApiService {
       ));
     }
 
-    final streamedResponse = await request.send().timeout(
-          const Duration(seconds: 300),
-          onTimeout: () => throw ApiException('上传超时，请重试'),
-        );
-    final response = await http.Response.fromStream(streamedResponse);
+    final response = await _sendRequest(
+      request,
+      const Duration(seconds: 300),
+      '上传超时，请重试',
+      cancelToken: cancelToken,
+    );
     return _handleResponse(response);
   }
 
@@ -131,8 +215,9 @@ class ApiService {
     Map<String, String> fields,
     String fileField,
     List<int> bytes,
-    String filename,
-  ) async {
+    String filename, {
+    LwCancelToken? cancelToken,
+  }) async {
     final uri = Uri.parse(ApiConfig.apiEndpoint);
     final request = http.MultipartRequest('POST', uri);
     request.fields['action'] = action;
@@ -143,11 +228,12 @@ class ApiService {
       bytes,
       filename: filename,
     ));
-    final streamedResponse = await request.send().timeout(
-          const Duration(seconds: 120),
-          onTimeout: () => throw ApiException('分片上传超时，请重试'),
-        );
-    final response = await http.Response.fromStream(streamedResponse);
+    final response = await _sendRequest(
+      request,
+      const Duration(seconds: 120),
+      '分片上传超时，请重试',
+      cancelToken: cancelToken,
+    );
     return _handleResponse(response);
   }
 
@@ -504,6 +590,7 @@ class ApiService {
     bool multi = false,
     bool compress = false,
     int compressQuality = 80,
+    LwCancelToken? cancelToken,
   }) {
     final fields = <String, String>{
       'class_id': classId,
@@ -518,7 +605,8 @@ class ApiService {
       fields['is_live'] = '1';
       files['live_video'] = liveVideo;
     }
-    return _postWithFiles('save_gallery', fields, files);
+    return _postWithFiles('save_gallery', fields, files,
+        cancelToken: cancelToken);
   }
 
   /// 分片上传图集文件（8MB/片，支持到 1GB）。
@@ -531,6 +619,7 @@ class ApiService {
     bool compress = false,
     int compressQuality = 80,
     void Function(double progress)? onProgress,
+    LwCancelToken? cancelToken,
   }) async {
     const chunkSize = 8 * 1024 * 1024;
     final length = await file.length();
@@ -541,36 +630,54 @@ class ApiService {
         List.generate(32, (_) => rnd.nextInt(16).toRadixString(16)).join();
     final raf = await file.open();
     try {
-      for (var i = 0; i < total; i++) {
-        await raf.setPosition(i * chunkSize);
-        final bytes = await raf.read(min(chunkSize, length - i * chunkSize));
-        if (bytes.isEmpty) throw ApiException('读取文件失败');
-        await _postMultipartBytes(
-          'upload_gallery_chunk',
-          {
-            'class_id': classId,
-            'upload_id': uid,
-            'index': i.toString(),
-            'total': total.toString(),
-          },
-          'chunk',
-          bytes,
-          'part',
-        );
-        onProgress?.call((i + 1) / total);
+      try {
+        for (var i = 0; i < total; i++) {
+          cancelToken?.throwIfCancelled();
+          await raf.setPosition(i * chunkSize);
+          final bytes = await raf.read(min(chunkSize, length - i * chunkSize));
+          if (bytes.isEmpty) throw ApiException('读取文件失败');
+          await _postMultipartBytes(
+            'upload_gallery_chunk',
+            {
+              'class_id': classId,
+              'upload_id': uid,
+              'index': i.toString(),
+              'total': total.toString(),
+            },
+            'chunk',
+            bytes,
+            'part',
+            cancelToken: cancelToken,
+          );
+          onProgress?.call((i + 1) / total);
+        }
+      } finally {
+        await raf.close();
       }
-    } finally {
-      await raf.close();
+      cancelToken?.throwIfCancelled();
+      return await _post(
+        'upload_gallery_finish',
+        fields: {
+          'class_id': classId,
+          'upload_id': uid,
+          'total': total.toString(),
+          'description': description,
+          if (multi) 'multi': '1',
+          if (compress) 'compress': '1',
+          if (compress) 'compress_quality': compressQuality.toString(),
+        },
+        cancelToken: cancelToken,
+      );
+    } catch (e) {
+      // 取消或失败都撤回服务端已上传的分片（大视频取消时要求撤回已上传部分）
+      try {
+        await _post('upload_gallery_cancel', fields: {
+          'class_id': classId,
+          'upload_id': uid,
+        });
+      } catch (_) {}
+      rethrow;
     }
-    return _post('upload_gallery_finish', fields: {
-      'class_id': classId,
-      'upload_id': uid,
-      'total': total.toString(),
-      'description': description,
-      if (multi) 'multi': '1',
-      if (compress) 'compress': '1',
-      if (compress) 'compress_quality': compressQuality.toString(),
-    });
   }
 
   Future<void> deleteGallery(String classId, String id) {

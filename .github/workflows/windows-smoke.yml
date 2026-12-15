@@ -61,6 +61,12 @@ jobs:
         shell: pwsh
         run: php tests/ai_parse_test.php
 
+      - name: Admin update check (Windows SSL/CA)
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: php tests/update_check_test.php
+
       - name: Seed demo data
         shell: pwsh
         run: php tests/seed_demo.php --force
@@ -72,6 +78,8 @@ jobs:
             '-d','display_errors=1',
             '-d','error_reporting=E_ALL',
             '-d','log_errors=0',
+            '-d','upload_max_filesize=300M',
+            '-d','post_max_size=310M',
             '-S','127.0.0.1:8770','router.php'
           )
           $p = Start-Process -FilePath 'php' -ArgumentList $phpArgs -WorkingDirectory (Join-Path $PWD 'web') -PassThru -WindowStyle Hidden

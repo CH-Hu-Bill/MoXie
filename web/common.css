@@ -967,6 +967,12 @@ body.lb-open .gallery-card img[src$=".gif"] {
     transition-duration: 0.001ms !important;
   }
   .page-loading-spinner { animation: none; border-color: var(--pencil); }
+  /* 顶部公告跑马灯是信息展示而非装饰：Windows 关掉系统动画（Edge 上报 reduce）时
+     仍需保持循环滚动，否则公告会停在开头看不全。 */
+  .status-bar .announcement-marquee {
+    animation-duration: var(--dur, 8s) !important;
+    animation-iteration-count: infinite !important;
+  }
 }
 
 /* GIF 动图角标（图集卡片） */

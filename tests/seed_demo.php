@@ -122,6 +122,17 @@ jwrite($cdir . '/tasks.json', [
         'created_at' => $today . ' 15:00:00',
         'weekend_week' => '',
     ],
+    // 跨天任务：昨天创建、今天完成 → 历史记录应按「最后操作日期（今天）」归属
+    't3' => [
+        'id' => 't3',
+        'date' => $yesterday,
+        'label' => '跨天任务',
+        'word_ids' => ['w4'],
+        'status' => 'completed',
+        'created_at' => $yesterday . ' 16:00:00',
+        'completed_at' => $today . ' 09:30:00',
+        'weekend_week' => '',
+    ],
 ]);
 
 // 顶部公告：用于验证「作业页顶部栏状态显示不挤占公告」

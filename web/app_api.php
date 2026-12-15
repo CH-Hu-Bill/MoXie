@@ -439,7 +439,7 @@ if ($action === 'unbind_class') {
     appJson(['success' => true]);
 }
 
-$classActions = ['verify_class_password', 'get_words', 'get_library_meta', 'get_rev', 'search_word', 'add_word', 'ai_word', 'mark_wrong', 'unmark_wrong', 'toggle_favorite', 'get_favorites', 'get_tasks', 'get_task_detail', 'export_task_csv', 'export_task_text', 'complete_task', 'cancel_task', 'get_completed_tasks', 'search_all', 'export_words_pdf', 'export_wrong_csv', 'export_wrong_text', 'get_wrong_words', 'export_personal_history', 'get_class_history', 'get_personal_history', 'get_authorized_vlogs', 'save_personal_history', 'upload_image', 'get_gallery', 'save_gallery', 'upload_gallery_chunk', 'upload_gallery_finish', 'update_gallery', 'delete_gallery', 'set_consent', 'get_consent', 'get_pronunciations', 'upload_pronunciation', 'delete_pronunciation'];
+$classActions = ['verify_class_password', 'get_words', 'get_library_meta', 'get_rev', 'search_word', 'add_word', 'ai_word', 'mark_wrong', 'unmark_wrong', 'toggle_favorite', 'get_favorites', 'get_tasks', 'get_task_detail', 'export_task_csv', 'export_task_text', 'complete_task', 'cancel_task', 'get_completed_tasks', 'search_all', 'export_words_pdf', 'export_wrong_csv', 'export_wrong_text', 'get_wrong_words', 'export_personal_history', 'get_class_history', 'get_personal_history', 'get_authorized_vlogs', 'save_personal_history', 'upload_image', 'get_gallery', 'save_gallery', 'upload_gallery_chunk', 'upload_gallery_finish', 'upload_gallery_cancel', 'update_gallery', 'delete_gallery', 'set_consent', 'get_consent', 'get_pronunciations', 'upload_pronunciation', 'delete_pronunciation'];
 $classId = null;
 if (in_array($action, $classActions, true)) {
     $classId = appStrictId($_POST['class_id'] ?? '', 'class_id');
@@ -1189,6 +1189,12 @@ switch ($action) {
         if (!is_dir($dir) && !mkdir($dir, 0750, true) && !is_dir($dir)) appError('临时目录不可用');
         if (!@move_uploaded_file($chunk['tmp_name'], $dir . DIRECTORY_SEPARATOR . $index . '.part')) appError('分片保存失败');
         appJson(['success' => true, 'data' => ['index' => $index]]);
+
+    case 'upload_gallery_cancel':
+        $uid = trim((string)reqPost('upload_id'));
+        if (!preg_match('/\A[a-f0-9]{32}\z/D', $uid)) appError('分片参数无效');
+        appGalleryChunkCleanup($classId, $uid);
+        appJson(['success' => true]);
 
     case 'upload_gallery_finish':
         $uid = trim((string)reqPost('upload_id'));
