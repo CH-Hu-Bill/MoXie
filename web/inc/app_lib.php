@@ -139,7 +139,8 @@ function appGalleryItemOut(array $item, string $classId, string $base): array {
             'type' => 'live',
             'description' => (string)($item['description'] ?? ''),
             'uploaded_at' => (string)($item['uploaded_at'] ?? ''),
-            'thumb_url' => $mediaUrl($imgFile),
+            // 2.4.3：列表用 480px 缩略图（?thumb=1），点开大图再加载原图，省流量
+            'thumb_url' => $mediaUrl($imgFile) . '&thumb=1',
             'live_video_url' => $mediaUrl($liveFile),
             'uploader_name' => (string)($item['uploader_name'] ?? ''),
             'width' => (int)($item['width'] ?? 0),
@@ -150,13 +151,19 @@ function appGalleryItemOut(array $item, string $classId, string $base): array {
     }
 
     $isMp4 = $ext === 'mp4';
+    $isGif = $ext === 'gif';
+    // 静态图片/GIF 也返回缩略图地址：GIF 缩略图会丢动画，仍然直接用原图
+    $staticThumb = null;
+    if (!$isMp4 && !$isGif) {
+        $staticThumb = $mediaUrl($effectiveFile) . '&thumb=1';
+    }
     return [
         'id' => (string)($item['id'] ?? ''),
         'image_url' => $mediaUrl($effectiveFile),
         'type' => $ext === 'gif' ? 'gif' : ($isMp4 ? 'mp4' : 'static'),
         'description' => (string)($item['description'] ?? ''),
         'uploaded_at' => (string)($item['uploaded_at'] ?? ''),
-        'thumb_url' => $isMp4 ? ($base . '/video_thumb.php?class_id=' . rawurlencode($classId) . '&file=' . rawurlencode($effectiveFile)) : null,
+        'thumb_url' => $isMp4 ? ($base . '/video_thumb.php?class_id=' . rawurlencode($classId) . '&file=' . rawurlencode($effectiveFile)) : $staticThumb,
         'live_video_url' => null,
         'uploader_name' => (string)($item['uploader_name'] ?? ''),
         'width' => (int)($item['width'] ?? 0),

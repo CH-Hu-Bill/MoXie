@@ -18,6 +18,8 @@ requireClassAuth($classId, $class);
 
 // 每次进页面顺手清掉回收站里过期的条目（成本是读一次小 json）
 try { galleryTrashPurge($classId); } catch (Throwable $e) {}
+// 2.4.3：超时未完成的压缩（没有 worker / 队列卡死）清掉压缩标记并保留原视频，避免一直显示「等待压缩」
+try { galleryCompressExpireStuck($classId, 1800); } catch (Throwable $e) {}
 
 $gallery = Database::getClassData($classId, 'gallery');
 if (!is_array($gallery)) $gallery = [];
@@ -757,6 +759,8 @@ function renderGallery() {
         galleryDescMap[item.id] = item.description;
         var effectiveFile = galleryEffectiveFile(item);
         var url = 'upload.php?class_id=' + classId + '&file=' + effectiveFile;
+        // 2.4.3：网格只加载 480px 缩略图（懒生成并长缓存），点开灯箱再加载原图，省流量
+        var gridThumbUrl = url + '&thumb=1';
         var dateText = formatDate(item.uploaded_at);
         var isGif = /\.gif$/i.test(effectiveFile);
         var isMp4 = /\.mp4$/i.test(effectiveFile);
@@ -786,12 +790,12 @@ function renderGallery() {
                     ? '<video src="' + url + '" poster="' + thumbUrl + '" muted loop playsinline preload="metadata" style="position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;object-fit:cover;pointer-events:none;background:transparent;z-index:1;" onplaying="hideGalleryPlaceholder(this)" onerror="galleryVideoError(this)"></video>'
                     : '');
         } else if (isLive) {
-            media = '<img src="' + url + '" alt="" loading="lazy" style="position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;object-fit:cover;z-index:1;" onload="hideGalleryPlaceholder(this)" onerror="markGalleryError(this)">'
+            media = '<img src="' + gridThumbUrl + '" alt="" loading="lazy" style="position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;object-fit:cover;z-index:1;" onload="hideGalleryPlaceholder(this)" onerror="markGalleryError(this)">'
                 + (GALLERY_VIDEO_PREVIEW
                     ? '<video src="' + liveUrl + '" muted loop playsinline preload="none" style="position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;object-fit:cover;pointer-events:none;background:transparent;z-index:1;opacity:0;transition:opacity .25s ease;" onplaying="this.style.opacity=1;hideGalleryPlaceholder(this)" onerror="this.hidden=true"></video>'
                     : '');
         } else {
-            media = '<img src="' + url + '" alt="" loading="lazy" style="display:block;width:100%;height:auto;opacity:0;transition:opacity .35s ease;position:relative;z-index:1;" onload="this.style.opacity=1;hideGalleryPlaceholder(this)" onerror="this.style.opacity=0;markGalleryError(this)">';
+            media = '<img src="' + gridThumbUrl + '" alt="" loading="lazy" style="display:block;width:100%;height:auto;opacity:0;transition:opacity .35s ease;position:relative;z-index:1;" onload="this.style.opacity=1;hideGalleryPlaceholder(this)" onerror="this.style.opacity=0;markGalleryError(this)">';
         }
         var cardClick = compressing
             ? 'notifyCompressing()'

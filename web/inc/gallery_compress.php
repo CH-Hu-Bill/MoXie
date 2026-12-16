@@ -79,6 +79,78 @@ function galleryCompressReapStale(int $staleSec = 1800): int
 }
 
 /**
+ * 超时放弃压缩（2.4.3）：
+ * 没有任何 worker 处理（未配置计划任务 / ffmpeg 不可用 / 队列被中断）时，
+ * pending/processing 会永远留着，页面一直显示「等待压缩/压缩中」——用户以为卡死。
+ * 原视频本身一直可用，所以超过 $maxAgeSec 仍未完成的直接清掉压缩标记（等同于不压缩上传），
+ * 保留原视频正常播放，不再显示「压缩中 / 压缩失败」。
+ *
+ * 判定时间：processing 且 started_at 有效时看开始时间（正在跑不误杀）；否则看上传时间。
+ *
+ * @param string|null $onlyClass 只处理指定班级；null 处理全部
+ * @param int $maxAgeSec 默认 30 分钟
+ * @return int 处理条数
+ */
+function galleryCompressExpireStuck(?string $onlyClass = null, int $maxAgeSec = 1800): int
+{
+    $expired = 0;
+    $now = time();
+    $classIds = [];
+    if ($onlyClass !== null) {
+        $classIds = [$onlyClass];
+    } else {
+        foreach (Database::getClasses() as $cid => $class) $classIds[] = (string)$cid;
+    }
+    foreach ($classIds as $cid) {
+        if (!preg_match('/\A[A-Za-z0-9][A-Za-z0-9_-]*\z/D', $cid)) continue;
+        try {
+            $gallery = Database::getClassData($cid, 'gallery');
+            if (!is_array($gallery)) continue;
+            $hasStuck = false;
+            foreach ($gallery as $it) {
+                $st = (string)($it['compression_status'] ?? '');
+                if ($st === 'pending' || $st === 'processing') { $hasStuck = true; break; }
+            }
+            if (!$hasStuck) continue;
+            $res = Database::updateClassData($cid, 'gallery', function ($latest) use (&$expired, $maxAgeSec, $now) {
+                if (!is_array($latest)) return null;
+                $changed = false;
+                foreach ($latest as $i => $it) {
+                    if (!is_array($it)) continue;
+                    $st = (string)($it['compression_status'] ?? '');
+                    if ($st !== 'pending' && $st !== 'processing') continue;
+                    $ref = 0;
+                    if ($st === 'processing') {
+                        $s = strtotime((string)($it['compression_started_at'] ?? ''));
+                        if ($s !== false) $ref = $s;
+                    }
+                    if ($ref === 0) {
+                        $u = strtotime((string)($it['uploaded_at'] ?? ''));
+                        $ref = $u !== false ? $u : 0;
+                    }
+                    // 还没超时则保留（没有可判定时间的旧数据视为超时）
+                    if ($ref > 0 && ($now - $ref) <= $maxAgeSec) continue;
+                    unset(
+                        $latest[$i]['compression_status'],
+                        $latest[$i]['compression_started_at'],
+                        $latest[$i]['compression_note'],
+                        $latest[$i]['compression_error'],
+                        $latest[$i]['compression_quality']
+                    );
+                    $changed = true;
+                    $expired++;
+                }
+                return $changed ? $latest : null;
+            });
+            if ($res === false) { /* 写库失败忽略 */ }
+        } catch (Throwable $e) {
+            // 单个班级失败不影响其它班级
+        }
+    }
+    return $expired;
+}
+
+/**
  * 选择可用的 H.264 编码器。
  * 不同 ffmpeg 构建差异很大：官方包有 libx264，部分精简构建只有 libopenh264。
  * 这里探测一次并缓存，避免每次压缩都跑 ffmpeg -encoders。

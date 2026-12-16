@@ -1146,6 +1146,8 @@ switch ($action) {
         }
 
     case 'get_gallery':
+        // 2.4.3：清掉超时未完成的压缩状态（没有 worker / 队列卡死），避免一直显示「压缩中」
+        try { galleryCompressExpireStuck($classId, 1800); } catch (Throwable $e) {}
         $gallery = Database::getClassData($classId, 'gallery');
         if (!is_array($gallery)) $gallery = [];
         $valid = [];

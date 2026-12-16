@@ -819,12 +819,30 @@ class Database {
     }
 
     /**
-     * 删除班级上传图片 (带文件名校验)。
+     * 静态图片列表缩略图路径（2.4.3）：
+     * 列表/搜索只加载 480px 缩略图，点开大图再加载原图，帮用户省流量。
+     * 文件名为 {32位hex}_s.jpg（与视频首帧缩略图 {hex}.jpg 区分）。
+     *
+     * @param string $filename 原图文件名 (32位hex + 扩展名)
+     * @param bool $forWrite 为 true 时返回待生成路径（不要求文件已存在）
+     * @return string|null
+     */
+    public static function getImageThumbPath($classId, $filename, $forWrite = false) {
+        if (!preg_match('/\A([a-f0-9]{32})\.(jpg|png|webp)\z/D', $filename, $m)) return null;
+        $path = self::getThumbsDirectory($classId) . DIRECTORY_SEPARATOR . $m[1] . '_s.jpg';
+        if ($forWrite) return $path;
+        return is_file($path) ? $path : null;
+    }
+
+    /**
+     * 删除班级上传图片 (带文件名校验)，同时顺带清理它的列表缩略图。
      * @param string $classId 班级ID
      * @param string $filename 文件名
      * @return bool 是否删除成功 (文件不存在也返回 true)
      */
     public static function deleteUploadedImage($classId, $filename) {
+        $thumb = self::getImageThumbPath($classId, $filename);
+        if ($thumb !== null) @unlink($thumb);
         $path = self::getUploadedImagePath($classId, $filename);
         if ($path === null) return true;
         return @unlink($path);

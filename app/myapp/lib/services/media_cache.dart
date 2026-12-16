@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -61,30 +62,50 @@ class MediaCache {
     }
   }
 
-  /// 超出上限时按「最久未修改」删除，直到回到上限以内。返回删除的文件数。
+  /// 超出上限时按「最久未使用」淘汰，直到回到上限以内。返回删除的文件数。
+  ///
+  /// 2.4.3：之前直接 unlink 文件，会留下失效的缓存索引（命中后拿到不存在的文件 →
+  /// 图片裂开/重新下载）。现在按索引（lwMediaCache.json）用 key 调 removeFile，
+  /// 索引和文件一起清，缓存命中率才稳定，也避免旧缓存占满存储。
   static Future<int> enforceLimit({int? limitBytes}) async {
     final limit = limitBytes ?? maxBytes;
     try {
       final d = await _dir();
       if (!await d.exists()) return 0;
-      final entries = <({File f, int len, DateTime t})>[];
+      final support = await getApplicationSupportDirectory();
+      final idx = File('${support.path}/lwMediaCache.json');
+      if (!await idx.exists()) return 0;
+      final raw = await idx.readAsString();
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return 0;
+      final entries = <({String key, File file, int len, int touched})>[];
       int total = 0;
-      await for (final e in d.list()) {
-        if (e is! File) continue;
+      for (final e in decoded) {
+        if (e is! Map) continue;
+        final key = (e['key'] ?? e['url'] ?? '').toString();
+        final rel = (e['relativePath'] ?? '').toString();
+        if (key.isEmpty || rel.isEmpty) continue;
+        final f = File('${d.path}/$rel');
         try {
-          final len = await e.length();
-          final t = await e.lastModified();
-          entries.add((f: e, len: len, t: t));
+          if (!await f.exists()) continue;
+          final len = await f.length();
           total += len;
+          entries.add((
+            key: key,
+            file: f,
+            len: len,
+            touched: e['touched'] is int ? e['touched'] as int : 0,
+          ));
         } catch (_) {}
       }
       if (total <= limit) return 0;
-      entries.sort((a, b) => a.t.compareTo(b.t)); // 最旧的在前
+      entries.sort((a, b) => a.touched.compareTo(b.touched)); // 最久未用的在前
       int removed = 0;
       for (final e in entries) {
         if (total <= limit) break;
         try {
-          await e.f.delete();
+          await manager.removeFile(e.key);
+          if (await e.file.exists()) await e.file.delete();
           total -= e.len;
           removed++;
         } catch (_) {}
@@ -95,8 +116,22 @@ class MediaCache {
     }
   }
 
+  static DateTime? _lastLimitCheck;
+
+  /// 节流的容量检查：图集加载后调用即可，无需阻塞 UI。
+  static void maybeEnforceLimit() {
+    final now = DateTime.now();
+    if (_lastLimitCheck != null &&
+        now.difference(_lastLimitCheck!) < const Duration(minutes: 30)) {
+      return;
+    }
+    _lastLimitCheck = now;
+    enforceLimit();
+  }
+
   /// 清空缓存（文件 + 索引）
   static Future<void> clear() async {
+    _lastLimitCheck = null;
     try {
       await manager.emptyCache();
     } catch (_) {}

@@ -70,5 +70,6 @@ class GalleryItem {
         'width': width,
         'height': height,
         'compressing': compressing,
+        'compression_status': compressing ? 'processing' : '',
       };
 }

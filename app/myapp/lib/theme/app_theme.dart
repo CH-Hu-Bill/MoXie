@@ -12,7 +12,9 @@ class AppColors {
 
   static const Color background = paper;
   static const Color foreground = pencil;
-  static const Color muted = oldPaper;
+  // 2.4.3：辅助文字改为可读的中灰（原先是 oldPaper 浅米色，在纸色/白色背景上几乎看不见）
+  static const Color muted = Color(0xFF8f887e);
+  static const Color softLine = Color(0xFFc9c1b4);
   static const Color accent = red;
   static const Color border = pencil;
   static const Color secondaryAccent = blue;
