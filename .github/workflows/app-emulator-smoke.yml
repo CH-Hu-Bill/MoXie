@@ -56,42 +56,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            set -e
-            adb install -r app/myapp/build/app/outputs/flutter-apk/app-debug.apk
-            adb shell am start -n billspace.listenwrite.flutter/.MainActivity
-            sleep 15
-            adb exec-out screencap -p > app/myapp/build/app-launch.png || true
-            echo "--- focus ---"
-            FOCUS=$(adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | head -3)
-            echo "$FOCUS"
-            echo "--- process ---"
-            adb shell ps -A | grep billspace.listenwrite.flutter || true
-            echo "--- flutter / crash log ---"
-            adb logcat -d -s flutter:E AndroidRuntime:E | tail -60 || true
-            if echo "$FOCUS" | grep -q "billspace.listenwrite.flutter"; then
-              echo "APP_LAUNCHED_OK"
-            else
-              echo "APP_NOT_FOREGROUND"
-              adb logcat -d | tail -200
-              exit 1
-            fi
-            if adb logcat -d | grep -q "Process: billspace.listenwrite.flutter"; then
-              echo "APP_FATAL_EXCEPTION"
-              adb logcat -d | grep -A40 "Process: billspace.listenwrite.flutter" | head -80
-              exit 1
-            fi
-            # 尝试点击「保存并进入」，验证从端点页进入登录/首页不崩溃
-            adb shell input tap 540 1405 || true
-            sleep 6
-            adb exec-out screencap -p > app/myapp/build/app-after-setup.png || true
-            echo "--- after tap ---"
-            adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | head -3
-            if adb logcat -d | grep -q "Process: billspace.listenwrite.flutter"; then
-              echo "APP_FATAL_AFTER_SETUP"
-              adb logcat -d | grep -A40 "Process: billspace.listenwrite.flutter" | head -80
-              exit 1
-            fi
-
+            bash scripts/android-emulator-smoke.sh
       - name: Upload launch screenshot
         if: always()
         uses: actions/upload-artifact@v4
