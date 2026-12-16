@@ -15,6 +15,10 @@
  * 注意：只操作演示班级，不会删除真实班级；--force 也只重置 demo001。
  */
 
+// 站点统一使用 Asia/Shanghai（见 web/inc/db.php）；CLI 默认时区可能是 UTC，
+// 必须对齐，否则北京时间 00:00~08:00 期间生成的「今天」会比站点早一天，UI 回归必挂。
+date_default_timezone_set('Asia/Shanghai');
+
 $root = dirname(__DIR__);
 $web  = $root . '/web';
 $data = $web . '/data';
