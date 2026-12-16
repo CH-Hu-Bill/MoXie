@@ -410,10 +410,13 @@ class _SearchScreenState extends State<SearchScreen> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                Text(task.date,
+                Text(
+                    type == 'history'
+                        ? '${task.statusLabel} · 最后操作 ${_taskLastOpText(task)}'
+                        : task.date,
                     style: TextStyle(
                         fontFamily: AppTheme.fontBody,
-                        fontSize: 14,
+                        fontSize: type == 'history' ? 12 : 14,
                         color: AppColors.pencil.withValues(alpha: 0.5))),
               ],
             ),
@@ -437,6 +440,14 @@ class _SearchScreenState extends State<SearchScreen> {
         ),
       ),
     );
+  }
+
+  String _taskLastOpText(TaskMatch t) {
+    final raw = t.lastOpAt.isNotEmpty
+        ? t.lastOpAt
+        : (t.status == 'completed' ? '' : '');
+    final m = RegExp(r'^\d{4}-\d{2}-\d{2}[ T](\d{2}:\d{2})').firstMatch(raw);
+    return m != null ? m.group(1)! : '未知';
   }
 
   Widget _highlightText(String text, String query) {

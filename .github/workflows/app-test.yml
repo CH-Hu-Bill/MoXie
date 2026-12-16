@@ -1,0 +1,42 @@
+name: APP Tests
+
+# APP 云端测试门禁：静态检查 + 全部单元/组件测试（旧数据兼容、取消令牌、图集模型、跑马灯等）
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - '.github/workflows/app-test.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  flutter-test:
+    name: Flutter analyze + test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: app/myapp
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+
+      - name: Create API config
+        run: cp lib/config/api_config.example.dart lib/config/api_config.dart
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze (errors block)
+        run: flutter analyze --no-fatal-warnings --no-fatal-infos
+
+      - name: All Flutter tests
+        run: flutter test

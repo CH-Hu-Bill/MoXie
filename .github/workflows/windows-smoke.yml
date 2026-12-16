@@ -67,6 +67,10 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: php tests/update_check_test.php
 
+      - name: Task legacy data compatibility
+        shell: pwsh
+        run: php tests/task_legacy_test.php
+
       - name: Seed demo data
         shell: pwsh
         run: php tests/seed_demo.php --force

@@ -78,8 +78,8 @@ jobs:
         # 项目存量 warning/info 较多；CI 只阻断真正的 error
         run: flutter analyze --no-fatal-warnings --no-fatal-infos
 
-      - name: Unit tests (gallery item)
-        run: flutter test test/gallery_item_test.dart
+      - name: Unit tests (all)
+        run: flutter test
 
       - name: Build split APKs (release)
         env:
@@ -112,18 +112,15 @@ jobs:
           body: |
             ## v${{ steps.version.outputs.version }}
 
-            ### 2.4.1 更新
-            - **图集上传与 Web 统一**：所有媒体使用「原图 | 预览图 + 压缩选项」卡片；
-              未超过建议大小默认不压缩，超过建议大小默认压缩；GIF / 实况照片保留原样不压缩
-            - **上传预览**：点「生成预览 / 更新预览」才刷新预览图，改强度不会自动重压；
-              点击原图或预览图可单图查看（去掉放大镜图标）
-            - **取消上传**：上传中可取消，停止后续文件并撤回已上传的大文件分片；
-              返回图集页提示「已上传 X 个，已取消 Y 个」
-            - **上传默认值**：未超过建议大小的图片/视频默认选「不压缩」
+            ### 2.4.2 更新
+            - **修复上传预览页崩溃**：压缩卡片布局在滚动列表中触发无限高度约束，已修复并新增组件测试
+            - **历史记录旧数据兼容**：旧任务无操作时间显示「未知」；自动取消显示「到日期自动取消」；
+              历史任务按最后操作日期归组，并显示最后操作时间
+            - **稳定性**：新增旧数据/取消令牌/上传卡片组件测试，APP 端全部测试纳入云端测试门禁
 
             ### 说明
             - 请按手机架构选择安装包：大多数手机选 `arm64-v8a`，较旧手机选 `armeabi-v7a`
-            - 需要 Web 端 2.0.0 及以上（推荐 2.4.1）
+            - 需要 Web 端 2.0.0 及以上（推荐 2.4.2）
           files: |
             app/myapp/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
             app/myapp/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk

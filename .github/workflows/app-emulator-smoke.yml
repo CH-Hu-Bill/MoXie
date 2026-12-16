@@ -1,0 +1,81 @@
+name: APP Emulator Smoke
+
+# Android 云端模拟器冒烟：真实安装 debug APK 并启动，检查进程存活与 FATAL EXCEPTION。
+# 手动触发（workflow_dispatch），不阻塞发布标签。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-emulator:
+    name: Build debug APK + launch on Android emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app/myapp
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+
+      - name: Create API config
+        run: cp lib/config/api_config.example.dart lib/config/api_config.dart
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build debug APK
+        run: flutter build apk --debug
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Launch on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            set -e
+            adb install -r app/myapp/build/app/outputs/flutter-apk/app-debug.apk
+            adb shell am start -W -n billspace.listenwrite.flutter/.MainActivity
+            sleep 12
+            PID=$(adb shell pidof billspace.listenwrite.flutter | tr -d '\r')
+            echo "app pid: $PID"
+            adb exec-out screencap -p > app/myapp/build/app-launch.png || true
+            adb logcat -d -s flutter:E AndroidRuntime:E | tail -80 || true
+            if [ -z "$PID" ]; then echo "APP_NOT_RUNNING"; adb logcat -d | tail -200; exit 1; fi
+            if adb logcat -d -s AndroidRuntime:E | grep -q "FATAL EXCEPTION"; then
+              echo "APP_FATAL_EXCEPTION"
+              adb logcat -d -s AndroidRuntime:E | tail -120
+              exit 1
+            fi
+            adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | head -3
+
+      - name: Upload launch screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-emulator-launch
+          path: app/myapp/build/app-launch.png
+          if-no-files-found: ignore
+          retention-days: 1

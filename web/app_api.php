@@ -79,10 +79,10 @@ function appWordOut($w) {
     $type = $w['type'] ?? 'word';
     if (!in_array($type, ['word', 'sentence', 'essay'], true)) $type = 'word';
     return [
-        'id' => $w['id'],
-        'word' => $w['word'],
-        'meaning' => $w['meaning'],
-        'pos' => $w['pos'] ?? '',
+        'id' => (string)($w['id'] ?? ''),
+        'word' => (string)($w['word'] ?? ''),
+        'meaning' => (string)($w['meaning'] ?? ''),
+        'pos' => (string)($w['pos'] ?? ''),
         'type' => $type,
         'title' => $w['title'] ?? '',
         'mindmap' => $w['mindmap'] ?? '',
@@ -593,10 +593,30 @@ switch ($action) {
                 return isset($map[(string)$wid]);
             }));
             if (count($wordIds) === 0) continue;
-            $list[] = ['id' => $task['id'] ?? $tid, 'date' => $task['date'] ?? '', 'label' => $task['label'] ?? '', 'status' => $status, 'word_count' => count($wordIds), 'weekend_week' => $task['weekend_week'] ?? '', 'created_at' => $task['created_at'] ?? ''];
+            $meta = Database::taskOpMeta($task);
+            $list[] = [
+                'id' => $task['id'] ?? $tid,
+                'date' => $task['date'] ?? '',
+                'label' => $task['label'] ?? '',
+                'status' => $status,
+                'status_label' => Database::taskStatusLabel($task),
+                'auto_cancelled' => $meta['is_auto_cancelled'],
+                'op_date' => $meta['op_date'],
+                'last_op_at' => $meta['op_at'],
+                'completed_at' => $task['completed_at'] ?? '',
+                'cancelled_at' => $task['cancelled_at'] ?? '',
+                'cancel_reason' => $task['cancel_reason'] ?? '',
+                'word_count' => count($wordIds),
+                'weekend_week' => $task['weekend_week'] ?? '',
+                'created_at' => $task['created_at'] ?? '',
+            ];
         }
         if ($type === 'pending') usort($list, function($a, $b) { return $a['date'] <=> $b['date']; });
-        else usort($list, function($a, $b) { return $b['date'] <=> $a['date']; });
+        else usort($list, function($a, $b) {
+            $ka = ($a['last_op_at'] !== '' ? $a['last_op_at'] : ($a['op_date'] . ' 00:00:00'));
+            $kb = ($b['last_op_at'] !== '' ? $b['last_op_at'] : ($b['op_date'] . ' 00:00:00'));
+            return strcmp($kb, $ka);
+        });
         $total = count($list);
         $page = max(1, (int)($_POST['page'] ?? 1));
         $perPage = min(50, max(1, (int)($_POST['per_page'] ?? 10)));
@@ -613,6 +633,7 @@ switch ($action) {
             $tasks[$taskId]['status'] = $newStatus;
             // 记录最后操作时间（默写记录页展示）
             $tasks[$taskId][$newStatus === 'completed' ? 'completed_at' : 'cancelled_at'] = date('Y-m-d H:i:s');
+            if ($newStatus === 'cancelled') $tasks[$taskId]['cancel_reason'] = 'manual';
             $changed = true;
             return $tasks;
         });
@@ -671,7 +692,11 @@ switch ($action) {
             foreach (($task['word_ids'] ?? []) as $wid) if (isset($map[$wid]) && (mb_stripos($map[$wid]['word'], $query) !== false || mb_stripos($map[$wid]['meaning'], $query) !== false)) $matched[] = array_merge(appWordOut($map[$wid]), ['matched' => 'word']);
             if (!$matched) continue;
             $matched = appApplyWrongFlags($matched, $wrongMap);
-            $item = ['id' => $task['id'] ?? $tid, 'date' => $task['date'], 'label' => $task['label'] ?? '', 'status' => $task['status'] ?? '', 'matched_words' => $matched, 'matched' => 'word'];
+            $sm = Database::taskOpMeta($task);
+            $item = ['id' => $task['id'] ?? $tid, 'date' => $task['date'], 'label' => $task['label'] ?? '', 'status' => $task['status'] ?? '',
+                'status_label' => Database::taskStatusLabel($task), 'auto_cancelled' => $sm['is_auto_cancelled'],
+                'op_date' => $sm['op_date'], 'last_op_at' => $sm['op_at'],
+                'matched_words' => $matched, 'matched' => 'word'];
             if (($task['status'] ?? '') === 'pending') { $item['type'] = 'pending_task'; $pending[] = $item; }
             elseif (in_array($task['status'] ?? '', ['completed', 'cancelled'], true)) { $item['type'] = 'history_task'; $history[] = $item; }
         }
@@ -1017,9 +1042,14 @@ switch ($action) {
                 'is_wrong' => isset($wrongMap[$wid]),
             ]);
         }
+        $detailMeta = Database::taskOpMeta($task);
         appJson(['success' => true, 'data' => [
             'id' => $task['id'] ?? $taskId, 'date' => $task['date'] ?? '', 'label' => $task['label'] ?? '',
-            'status' => $task['status'] ?? '', 'words' => $words, 'word_count' => count($words),
+            'status' => $task['status'] ?? '', 'status_label' => Database::taskStatusLabel($task),
+            'auto_cancelled' => $detailMeta['is_auto_cancelled'], 'op_date' => $detailMeta['op_date'],
+            'last_op_at' => $detailMeta['op_at'], 'completed_at' => $task['completed_at'] ?? '',
+            'cancelled_at' => $task['cancelled_at'] ?? '', 'cancel_reason' => $task['cancel_reason'] ?? '',
+            'words' => $words, 'word_count' => count($words),
             'weekend_week' => $task['weekend_week'] ?? '', 'created_at' => $task['created_at'] ?? '',
         ]]);
 

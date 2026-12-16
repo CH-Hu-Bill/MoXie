@@ -88,8 +88,8 @@ foreach ($orderedTasks as $t) {
     if ($foundType['word'] && $foundType['sentence'] && $foundType['essay']) break;
 }
 $lastTaskId = $settings['last_task_id_' . $classId] ?? null;
-$pendingTasks = array_filter($tasks, function($t) { return $t['status'] === 'pending'; });
-$completedTasks = array_filter($tasks, function($t) { return $t['status'] === 'completed'; });
+$pendingTasks = array_filter($tasks, function($t) { return ($t['status'] ?? '') === 'pending'; });
+$completedTasks = array_filter($tasks, function($t) { return ($t['status'] ?? '') === 'completed'; });
 $wordPendingInfo = [];
 foreach ($pendingTasks as $task) { foreach ($task['word_ids'] ?? [] as $wid) { $wordPendingInfo[$wid] = $task['date']; } }
 $wordCompletedInfo = [];

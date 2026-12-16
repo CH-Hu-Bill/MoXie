@@ -156,6 +156,25 @@ try {
     const sideText = (await page.locator('.hist-side').innerText()) || '';
     check(sideText.includes('最后操作'), `任务卡未显示最后操作时间：${sideText}`);
     check(sideText.includes('跨天任务'), `跨天任务（昨天创建今天完成）应归到今天：${sideText}`);
+    check(sideText.includes('旧数据完成') && sideText.includes('最后操作 未知'), `旧版无完成时间应显示「未知」：${sideText}`);
+    check(sideText.includes('旧数据取消') && sideText.includes('已取消'), `旧版今天手动取消应显示已取消：${sideText}`);
+  }
+  // 旧版早于今天且无取消时间的 cancelled → 到日期自动取消 + 未知，归属任务日期
+  const todayStr = await page.evaluate(async (cid) => {
+    const r = await fetch(`display.php?json=1&id=${encodeURIComponent(cid)}`);
+    const j = await r.json();
+    return (j.homework && j.homework.date) || '';
+  }, CID);
+  if (todayStr) {
+    const d = new Date(`${todayStr}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - 1);
+    const yStr = d.toISOString().slice(0, 10);
+    await page.goto(`${BASE}/history.php?id=${CID}&date=${yStr}`, { waitUntil: 'load' });
+    await page.waitForSelector('.hist-cal-grid', { state: 'visible' });
+    const yText = (await page.locator('.hist-side').innerText()) || '';
+    check(yText.includes('旧数据自动取消'), `昨天的旧自动取消任务没有归到昨天：${yText}`);
+    check(yText.includes('到日期自动取消'), `旧自动取消任务未显示「到日期自动取消」：${yText}`);
+    check(yText.includes('最后操作 未知'), `旧自动取消任务时间应为未知：${yText}`);
   }
   assertNoConsoleErrors('默写记录');
 
@@ -254,6 +273,15 @@ try {
   await page.unroute(/gallery\.php\?id=/);
   await page.waitForTimeout(700);
   check(await page.locator('#galleryGrid .gallery-card').count() === galleryBefore, '取消上传后不应新增图集条目');
+
+  // 上传卡片移除按钮
+  await page.click('#uploadFab');
+  await page.setInputFiles('#galleryImage', PHOTO_FIXTURE);
+  await page.waitForSelector('.cmp-card');
+  check(await page.locator('.cmp-card .cmp-remove').count() === 1, '上传卡片缺少移除按钮');
+  await page.click('.cmp-card .cmp-remove');
+  check(await page.locator('.cmp-card').count() === 0, '点击卡片移除按钮后没有从上传列表删除');
+  await page.click('#uploadCancelBtn');
   assertNoConsoleErrors('图集页');
 
   // ==================== 展示大屏 ====================
@@ -308,8 +336,68 @@ try {
     check(hwScroll.direction === 'normal', `作业应单向循环滚动，实际方向：${hwScroll.direction}`);
     check(hwScroll.timing === 'linear', `作业循环应为匀速线性，实际：${hwScroll.timing}`);
     check(hwScroll.copies === 2, `作业无缝循环应包含两份文本，实际：${hwScroll.copies}`);
-    check(hwScroll.speed >= 55, `作业滚动速度过慢：${Math.round(hwScroll.speed)}px/s（应随文本长度加快）`);
+    check(hwScroll.speed >= 75, `作业滚动速度过慢：${Math.round(hwScroll.speed)}px/s（2.4.2 应约 1.5 倍）`);
   }
+
+  // 自动无感刷新：相同数据刷新时不重建公告/作业节点，滚动不被打回开头
+  const markBefore = await page.evaluate(() => {
+    const ann = document.querySelector('.d-marquee-marquee');
+    const rows = Array.from(document.querySelectorAll('.d-hw-row'));
+    if (ann) {
+      ann.__keep = 'ann';
+      const anims = ann.getAnimations ? ann.getAnimations() : [];
+      window.__annAnim = anims[0] || null;
+    }
+    rows.forEach((r, i) => { r.__keep = 'row' + i; });
+    return {
+      annKeep: ann ? ann.__keep : '',
+      annTime: window.__annAnim ? window.__annAnim.currentTime : -1,
+      rowKeep: rows.map((r) => r.__keep),
+    };
+  });
+  await page.evaluate(() => window.lwDisplayRefresh && window.lwDisplayRefresh());
+  await page.waitForTimeout(500);
+  const sameState = await page.evaluate(() => {
+    const ann = document.querySelector('.d-marquee-marquee');
+    const rows = Array.from(document.querySelectorAll('.d-hw-row'));
+    return {
+      annNodeSame: !!ann && ann.__keep === 'ann',
+      annTime: window.__annAnim ? window.__annAnim.currentTime : -1,
+      rowSame: rows.map((r) => r.__keep),
+    };
+  });
+  check(sameState.annNodeSame, '数据未变时自动刷新重建了公告跑马灯节点');
+  if (markBefore.annTime >= 0) {
+    check(sameState.annTime > markBefore.annTime, `数据未变时自动刷新把公告动画重置了：${markBefore.annTime} → ${sameState.annTime}`);
+  }
+  check(JSON.stringify(sameState.rowSame) === JSON.stringify(markBefore.rowKeep), `数据未变时自动刷新重建了作业行节点：${JSON.stringify(markBefore.rowKeep)} → ${JSON.stringify(sameState.rowSame)}`);
+
+  // 局部刷新：只改一科作业内容时，未变化作业行保留原节点与滚动
+  const baseDisplay = await page.evaluate(async () => {
+    const r = await fetch(`display.php?json=1&id=${encodeURIComponent(DISPLAY_CID)}`);
+    return await r.json();
+  });
+  if (baseDisplay && baseDisplay.homework && baseDisplay.homework.items && baseDisplay.homework.items.length >= 2) {
+    const mod = JSON.parse(JSON.stringify(baseDisplay));
+    mod.homework.items[0].content = mod.homework.items[0].content + '（新增要求）';
+    await page.route(/display\.php\?json=1/, async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mod) });
+    });
+    await page.evaluate(() => window.lwDisplayRefresh && window.lwDisplayRefresh());
+    await page.waitForFunction(
+      () => {
+        const first = document.querySelector('.d-hw-row .d-hw-content');
+        return first && (first.textContent || '').includes('（新增要求）');
+      },
+      null,
+      { timeout: 5000 }
+    );
+    const partial = await page.evaluate(() => Array.from(document.querySelectorAll('.d-hw-row')).map((r) => ({ keep: r.__keep || '', text: (r.querySelector('.d-hw-scroll') || {}).textContent || '' })));
+    check(partial[0].text.includes('（新增要求）'), `变化的作业行内容未更新：${partial[0].text}`);
+    check(partial[1].keep === 'row1', `未变化的作业行不应重建，实际标记：${JSON.stringify(partial)}`);
+    await page.unroute(/display\.php\?json=1/);
+  }
+
   // 分割线位置服务端持久化：保存 42% 后刷新应保持
   const saveRes = await page.evaluate(async () => {
     const fd = new FormData();

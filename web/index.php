@@ -160,11 +160,14 @@ if (isset($_POST['action']) && $_POST['action'] === 'import_class') {
     }
     if (!empty($words)) Database::saveWords($newId, array_values($words));
     if (!empty($tasks)) {
-        // 导入的进行中任务若已超过任务日期，视为已完成
+        // 导入的进行中任务若已超过任务日期：按到期自动取消处理（旧版本这里误标成 completed）
         $importToday = date('Y-m-d');
         foreach ($tasks as $tid => $tk) {
             if (($tk['status'] ?? '') === 'pending' && ($tk['date'] ?? '') !== '' && $tk['date'] < $importToday) {
-                $tasks[$tid]['status'] = 'completed';
+                $tasks[$tid]['status'] = 'cancelled';
+                $tasks[$tid]['cancel_reason'] = 'expired';
+                // 导入数据不知道具体取消时间：不伪造 cancelled_at，展示为「未知」
+                unset($tasks[$tid]['cancelled_at']);
             }
         }
         Database::saveTasks($newId, $tasks);

@@ -20,6 +20,13 @@ var reducedMotion = false;
 var lastWords = (typeof DISPLAY_WORDS !== 'undefined' && DISPLAY_WORDS) ? DISPLAY_WORDS : { task: null, words: [], sentences: [], essays: [] };
 /* 作业数据：当天各学科作业（顶部切换栏切到「作业」时展示） */
 var lastHomework = (typeof DISPLAY_HOMEWORK !== 'undefined' && DISPLAY_HOMEWORK) ? DISPLAY_HOMEWORK : { date: '', items: [] };
+/* 公告数据：轮询时只有内容/颜色/ID 变化才重建跑马灯，避免每分钟把正在滚的公告打回开头 */
+var lastAnnouncement = (typeof DISPLAY_ANNOUNCEMENT !== 'undefined') ? DISPLAY_ANNOUNCEMENT : null;
+function announcementFingerprint(a) {
+    if (!a) return 'none';
+    return (a.id || '') + '|' + (a.content || '') + '|' + (a.color || '');
+}
+var lastAnnFp = announcementFingerprint(lastAnnouncement);
 /* 显示模式：task（最近任务）/ homework（作业）。localStorage 记忆，壁纸重启后保持上次选择。 */
 var STORE_DISPLAY_MODE = 'display_mode';
 
@@ -156,7 +163,7 @@ function setupMarquee() {
     var textHtml = textEl.outerHTML;
     track.innerHTML = '<div class="d-marquee-marquee">' + textHtml + textHtml + '</div>';
     var mq = track.querySelector('.d-marquee-marquee');
-    mq.style.setProperty('--dur', Math.max(5, (avail + tw) / 40) + 's');
+    mq.style.setProperty('--dur', Math.max(4, (avail + tw) / 70) + 's');
     track.classList.add('track-scroll');
 }
 
@@ -553,11 +560,21 @@ function refresh() {
                 isContentView = true;
                 root.dataset.view = 'content';
                 var cn = document.getElementById('dClassName');
-                if (cn) cn.textContent = data.class_name || '';
+                if (cn && cn.textContent !== (data.class_name || '')) cn.textContent = data.class_name || '';
                 if (data.bottom_margin) {
-                    root.style.setProperty('--bottom-margin', data.bottom_margin + 'px');
+                    var newBm = data.bottom_margin + 'px';
+                    if (root.style.getPropertyValue('--bottom-margin') !== newBm) {
+                        root.style.setProperty('--bottom-margin', newBm);
+                    }
                 }
-                updateMarquee(data.announcement);
+                // 公告：只变了才更新，否则保持正在滚动的动画不被打断
+                var newAnn = data.announcement || null;
+                var newAnnFp = announcementFingerprint(newAnn);
+                if (newAnnFp !== lastAnnFp) {
+                    lastAnnFp = newAnnFp;
+                    lastAnnouncement = newAnn;
+                    updateMarquee(newAnn);
+                }
                 // 单词内容 diff：用轻量指纹（任务信息+单词序列），无变化跳过重建 DOM
                 var newWords = data.words || { task: null, items: [] };
                 if (wordsFingerprint(newWords) !== wordsFingerprint(lastWords)) {
@@ -599,6 +616,118 @@ function refresh() {
 /* =========================================================
    单词区渲染
    ========================================================= */
+function wordItemKey(type, it) {
+    return (type || 'word') + '|' + (it.word || '') + '|' + (it.meaning || '') + '|' + (it.pos || '') + '|' + (it.title || '');
+}
+function directChild(parent, cls) {
+    if (!parent) return null;
+    for (var c = parent.firstElementChild; c; c = c.nextElementSibling) {
+        if (c.classList && c.classList.contains(cls)) return c;
+    }
+    return null;
+}
+function elementFromHtml(html) {
+    var tmp = document.createElement('div');
+    tmp.innerHTML = html.trim();
+    return tmp.firstElementChild;
+}
+function buildWordCard(w) {
+    var posRow = w.pos ? '<div class="d-word-pos-row"><span class="d-word-pos">' + escHtml(w.pos) + '</span></div>' : '';
+    var mean = w.meaning ? '<div class="d-word-mean"><span class="d-word-scroll">' + escHtml(w.meaning) + '</span></div>' : '';
+    return '<div class="d-word">' + posRow + '<div class="d-word-main"><span class="d-word-scroll">' + escHtml(w.word) + '</span></div>' + mean + '</div>';
+}
+function buildSentenceLine(s) {
+    var zh = s.meaning ? '<div class="d-line-zh">' + escHtml(s.meaning) + '</div>' : '';
+    return '<div class="d-line"><div class="d-line-en"><span class="d-line-scroll">' + escHtml(s.word) + '</span></div>' + zh + '</div>';
+}
+function buildEssayCard(e) {
+    var title = e.title ? '<div class="d-essay-title">' + escHtml(e.title) + '</div>' : '';
+    var zh = e.meaning ? '<div class="d-essay-zh">' + escHtml(e.meaning) + '</div>' : '';
+    return '<div class="d-essay">' + title + '<div class="d-essay-en">' + escHtml(e.word) + '</div>' + zh + '</div>';
+}
+
+/** 只增删/移动变化项，复用未变化节点（保留其滚动动画进度） */
+function patchItemNodes(container, items, buildHtml, type) {
+    var oldNodes = Array.prototype.slice.call(container.children);
+    var byKey = {};
+    oldNodes.forEach(function(n) {
+        var k = n.getAttribute('data-key');
+        if (k !== null && !Object.prototype.hasOwnProperty.call(byKey, k)) byKey[k] = n;
+    });
+    var desired = [];
+    var changed = false;
+    items.forEach(function(it) {
+        var key = wordItemKey(type, it);
+        var node = byKey[key];
+        if (node) {
+            delete byKey[key];
+        } else {
+            node = elementFromHtml(buildHtml(it));
+            node.setAttribute('data-key', key);
+            changed = true;
+        }
+        desired.push(node);
+    });
+    oldNodes.forEach(function(n) {
+        if (desired.indexOf(n) < 0 && n.parentNode === container) {
+            container.removeChild(n);
+            changed = true;
+        }
+    });
+    for (var i = 0; i < desired.length; i++) {
+        var cur = container.children[i] || null;
+        if (cur !== desired[i]) {
+            container.insertBefore(desired[i], cur);
+            changed = true;
+        }
+    }
+    while (container.children.length > desired.length) {
+        container.removeChild(container.lastElementChild);
+        changed = true;
+    }
+    return changed;
+}
+
+function patchWordsHeader(zone, task) {
+    var header = directChild(zone, 'd-words-header');
+    if (!header) {
+        header = document.createElement('div');
+        header.className = 'd-words-header';
+        zone.insertBefore(header, zone.firstChild);
+    }
+    var title = header.querySelector('.d-words-title');
+    if (!title) {
+        title = document.createElement('span');
+        title.className = 'd-words-title';
+        header.appendChild(title);
+    }
+    if (title.textContent !== '最近默写') title.textContent = '最近默写';
+    var dateText = (task && task.date) ? (task.date + ' 周' + weekdayCn(task.date)) : '';
+    var tagText = (task && task.label) ? String(task.label) : '';
+    var dateEl = header.querySelector('.d-words-date');
+    var tagEl = header.querySelector('.d-words-tag');
+    if (dateText) {
+        if (!dateEl) {
+            dateEl = document.createElement('span');
+            dateEl.className = 'd-words-date';
+            header.insertBefore(dateEl, tagEl || null);
+        }
+        if (dateEl.textContent !== dateText) dateEl.textContent = dateText;
+    } else if (dateEl) {
+        dateEl.remove();
+    }
+    if (tagText) {
+        if (!tagEl) {
+            tagEl = document.createElement('span');
+            tagEl.className = 'd-words-tag';
+            header.appendChild(tagEl);
+        }
+        if (tagEl.textContent !== tagText) tagEl.textContent = tagText;
+    } else if (tagEl) {
+        tagEl.remove();
+    }
+}
+
 function renderWords(words) {
     var zone = document.getElementById('dWords');
     if (!zone) return;
@@ -606,69 +735,75 @@ function renderWords(words) {
     var wlist = (words && words.words) || [];
     var slist = (words && words.sentences) || [];
     var elist = (words && words.essays) || [];
-    var header = '<div class="d-words-header"><span class="d-words-title">最近默写</span>';
-    if (task && task.date) {
-        header += '<span class="d-words-date">' + escHtml(task.date) + ' 周' + weekdayCn(task.date) + '</span>';
-    }
-    if (task && task.label) {
-        header += '<span class="d-words-tag">' + escHtml(task.label) + '</span>';
-    }
-    header += '</div>';
-    if (wlist.length === 0 && slist.length === 0 && elist.length === 0) {
-        applyWordsHtml(zone, header + '<div class="d-placeholder">最近暂无默写任务</div>');
+    patchWordsHeader(zone, task);
+    var ph = directChild(zone, 'd-placeholder');
+    var grid = directChild(zone, 'd-word-grid');
+    var lines = directChild(zone, 'd-lines');
+    var essays = directChild(zone, 'd-essays');
+    var total = wlist.length + slist.length + elist.length;
+    if (!total) {
+        if (grid) grid.remove();
+        if (lines) lines.remove();
+        if (essays) essays.remove();
+        if (!ph) {
+            ph = document.createElement('div');
+            ph.className = 'd-placeholder';
+            ph.textContent = '最近暂无默写任务';
+            zone.appendChild(ph);
+        } else if (ph.textContent !== '最近暂无默写任务') {
+            ph.textContent = '最近暂无默写任务';
+        }
         return;
     }
-    var html = header;
+    if (ph) ph.remove();
+
+    var changed = false;
     if (wlist.length) {
-        var cards = wlist.map(function(w) {
-            // 词性独立成行放卡片顶部：不再与单词同行混排（词性过长会把整行挤成省略号，
-            // 并让跑马灯位移量与内容错位失效）；main 现在只含单词，溢出检测/滚动纯净
-            var posRow = w.pos ? '<div class="d-word-pos-row"><span class="d-word-pos">' + escHtml(w.pos) + '</span></div>' : '';
-            var mean = w.meaning ? '<div class="d-word-mean"><span class="d-word-scroll">' + escHtml(w.meaning) + '</span></div>' : '';
-            return '<div class="d-word">' + posRow + '<div class="d-word-main"><span class="d-word-scroll">' + escHtml(w.word) + '</span></div>' + mean + '</div>';
-        }).join('');
-        html += '<div class="d-word-grid">' + cards + '</div>';
+        if (!grid) { grid = document.createElement('div'); grid.className = 'd-word-grid'; }
+        if (patchItemNodes(grid, wlist, buildWordCard, 'word')) changed = true;
+    } else if (grid) {
+        grid.remove(); grid = null; changed = true;
     }
     if (slist.length) {
-        html += '<div class="d-lines">' + slist.map(function(s) {
-            var zh = s.meaning ? '<div class="d-line-zh">' + escHtml(s.meaning) + '</div>' : '';
-            return '<div class="d-line"><div class="d-line-en"><span class="d-line-scroll">' + escHtml(s.word) + '</span></div>' + zh + '</div>';
-        }).join('') + '</div>';
+        if (!lines) { lines = document.createElement('div'); lines.className = 'd-lines'; }
+        if (patchItemNodes(lines, slist, buildSentenceLine, 'sentence')) changed = true;
+    } else if (lines) {
+        lines.remove(); lines = null; changed = true;
     }
     if (elist.length) {
-        html += '<div class="d-essays">' + elist.map(function(e) {
-            var title = e.title ? '<div class="d-essay-title">' + escHtml(e.title) + '</div>' : '';
-            var zh = e.meaning ? '<div class="d-essay-zh">' + escHtml(e.meaning) + '</div>' : '';
-            return '<div class="d-essay">' + title + '<div class="d-essay-en">' + escHtml(e.word) + '</div>' + zh + '</div>';
-        }).join('') + '</div>';
+        if (!essays) { essays = document.createElement('div'); essays.className = 'd-essays'; }
+        if (patchItemNodes(essays, elist, buildEssayCard, 'essay')) changed = true;
+    } else if (essays) {
+        essays.remove(); essays = null; changed = true;
     }
-    applyWordsHtml(zone, html);
-}
 
-/**
- * 写入单词区 HTML。
- * 首次渲染直接写（壁纸首屏要快）；后续刷新先淡出 120ms 再替换，
- * 实现「自动无感刷新」——不会出现内容突然跳变/白闪。
- */
-function applyWordsHtml(zone, html) {
-    if (zone.dataset.rendered === '1') {
-        zone.classList.add('is-refreshing');
-        setTimeout(function() {
-            zone.innerHTML = html;
-            zone.dataset.rendered = '1';
-            zone.classList.remove('is-refreshing');
-            fitWords();
-            fitWordMarquees();
-            fitSentences();
-            marqueeAfterFonts();
-        }, 130);
-    } else {
-        zone.innerHTML = html;
-        zone.dataset.rendered = '1';
+    var desired = [];
+    if (wlist.length) desired.push(grid);
+    if (slist.length) desired.push(lines);
+    if (elist.length) desired.push(essays);
+    var header = directChild(zone, 'd-words-header');
+    var currentSections = [];
+    for (var c = zone.firstElementChild; c; c = c.nextElementSibling) {
+        if (c !== header && c !== ph) currentSections.push(c);
+    }
+    var orderSame = currentSections.length === desired.length;
+    if (orderSame) {
+        for (var oi = 0; oi < desired.length; oi++) {
+            if (currentSections[oi] !== desired[oi]) { orderSame = false; break; }
+        }
+    }
+    if (!orderSame) {
+        var ref = header ? header.nextElementSibling : zone.firstElementChild;
+        desired.forEach(function(sec) {
+            if (ref === sec) { ref = ref.nextElementSibling; return; }
+            zone.insertBefore(sec, ref);
+        });
+        changed = true;
+    }
+    if (changed) {
         fitWords();
         fitWordMarquees();
         fitSentences();
-        marqueeAfterFonts();
     }
 }
 
@@ -800,6 +935,24 @@ function fitWordMarquees() {
     requestAnimationFrame(function() {
         requestAnimationFrame(function() {
             els.forEach(function(el) {
+                var text = el.textContent || '';
+                var fs = parseFloat(getComputedStyle(el).fontSize) || 16;
+                var ff = getComputedStyle(el).fontFamily;
+                var textW = 0;
+                if (text) {
+                    var m = document.createElement('span');
+                    m.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font-size:' + fs + 'px;font-family:' + ff + ';font-weight:' + (getComputedStyle(el).fontWeight || 'normal') + ';';
+                    m.textContent = text;
+                    document.body.appendChild(m);
+                    textW = m.getBoundingClientRect().width;
+                    document.body.removeChild(m);
+                }
+                var availW = el.clientWidth;
+                var over = textW - availW;
+                // 布局/文本未变的元素保留原动画（刷新时只重设变化的部分）
+                var sig = text + '|' + (Math.round(fs * 100) / 100) + '|' + ff + '|' + availW + '|' + Math.round(textW);
+                if (el.__mqSig === sig) return;
+                el.__mqSig = sig;
                 if (typeof resetScrollMarquee === 'function') {
                     resetScrollMarquee(el);
                 } else {
@@ -807,30 +960,15 @@ function fitWordMarquees() {
                     el.style.removeProperty('--mx');
                     el.style.removeProperty('--md');
                 }
-                // 用真实文本宽度测量：scrollWidth 在 ellipsis/overflow 下可能失真
-                var text = el.textContent || '';
-                var over = 0;
-                if (text) {
-                    var fs = parseFloat(getComputedStyle(el).fontSize) || 16;
-                    var ff = getComputedStyle(el).fontFamily;
-                    var m = document.createElement('span');
-                    m.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font-size:' + fs + 'px;font-family:' + ff + ';font-weight:' + (getComputedStyle(el).fontWeight || 'normal') + ';';
-                    m.textContent = text;
-                    document.body.appendChild(m);
-                    var textW = m.getBoundingClientRect().width;
-                    document.body.removeChild(m);
-                    var availW = el.clientWidth;
-                    over = textW - availW;
-                }
                 if (over > 2) {
                     if (typeof applyScrollMarquee === 'function') {
-                        applyScrollMarquee(el, over, Math.max(3, over / 30), 0);
+                        applyScrollMarquee(el, over, Math.max(2.2, (over + 10) / 75), 0);
                     } else {
                         var fs2 = parseFloat(getComputedStyle(el).fontSize) || 16;
                         var overEm = (over + 8) / fs2;
                         el.classList.add('scrollable');
                         el.style.setProperty('--mx', '-' + overEm.toFixed(2) + 'em');
-                        el.style.setProperty('--md', Math.max(3, over / 30) + 's');
+                        el.style.setProperty('--md', Math.max(2.2, (over + 10) / 75) + 's');
                     }
                 }
             });
@@ -840,7 +978,8 @@ function fitWordMarquees() {
 
 /** 滚动速度随文本长度自适应（px/s）：短文本不至于飞快，长文本不至于磨蹭 */
 function marqueeSpeedFor(len) {
-    return Math.max(48, Math.min(130, 45 + len * 1.6));
+    // 2.4.2：整体提速约 1.5 倍（原 48~130px/s → 72~190px/s）
+    return Math.max(72, Math.min(190, 65 + len * 2.0));
 }
 
 /**
@@ -856,9 +995,6 @@ function fitSentences() {
     probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;left:-9999px;top:0;';
     document.body.appendChild(probe);
     els.forEach(function(el) {
-        if (typeof resetScrollMarquee === 'function') resetScrollMarquee(el);
-        el.classList.remove('scrollable');
-        el.style.fontSize = '';
         var text = (el.textContent || '').trim();
         if (!text) return;
         var avail = el.clientWidth;
@@ -866,7 +1002,7 @@ function fitSentences() {
         var scs = getComputedStyle(el);
         probe.style.fontFamily = scs.fontFamily;
         probe.style.fontWeight = scs.fontWeight;
-        // 二分求「刚好占满」的字号（上限 72 / 下限 30）
+        // 二分求「刚好占满」的字号（上限 88 / 下限 36）
         var lo = 36, hi = 88;
         for (var i = 0; i < 10; i++) {
             var mid = (lo + hi) / 2;
@@ -875,14 +1011,19 @@ function fitSentences() {
             if (probe.getBoundingClientRect().width <= avail) lo = mid; else hi = mid;
         }
         var fs = Math.max(36, Math.floor(lo));
-        el.style.fontSize = fs + 'px';
         probe.style.fontSize = fs + 'px';
         probe.textContent = text;
         var textW = probe.getBoundingClientRect().width;
         var over = textW - avail;
+        var sig = text + '|' + avail + '|' + fs + '|' + Math.round(textW);
+        if (el.__lineSig === sig) return;
+        el.__lineSig = sig;
+        el.style.fontSize = fs + 'px';
+        if (typeof resetScrollMarquee === 'function') resetScrollMarquee(el);
+        else el.classList.remove('scrollable');
         if (over > 4 && typeof applyScrollMarquee === 'function') {
             var speed = marqueeSpeedFor(text.length);
-            applyScrollMarquee(el, over + 16, Math.max(4, (over + 16) / speed), 0.8);
+            applyScrollMarquee(el, over + 16, Math.max(3, (over + 16) / speed), 0.8);
         }
     });
     document.body.removeChild(probe);
@@ -955,7 +1096,7 @@ function applyDisplayMode(mode, persist) {
     }
     // 切换后重新排版（隐藏状态下测不到尺寸，必须等可见后再算）
     setTimeout(function() {
-        if (isHw) { renderHomework(lastHomework); }
+        if (isHw) { renderHomework(lastHomework, false); fitHomework(); }
         else { fitWords(); fitWordMarquees(); fitSentences(); }
     }, 30);
 }
@@ -967,55 +1108,131 @@ function switchDisplayMode(mode) {
 
 var currentMode = loadDisplayMode();
 
-/** 渲染作业：每科一条横条，内容过长走跑马灯（速度按文本长度自适应） */
-function renderHomework(hw) {
+function createHwRow(it) {
+    var row = elementFromHtml('<div class="d-hw-row"><div class="d-hw-subject"></div><div class="d-hw-content"><span class="d-hw-scroll"></span></div></div>');
+    row.setAttribute('data-subject', it.subject || '');
+    row.querySelector('.d-hw-subject').textContent = it.label || it.subject || '';
+    row.querySelector('.d-hw-scroll').textContent = it.content || '';
+    return row;
+}
+
+/** 渲染作业：按学科做局部 diff；未变化的学科横条保留节点与滚动进度 */
+function renderHomework(hw, forceFit) {
     var list = document.getElementById('dHomeworkList');
     if (!list) return;
     var items = (hw && hw.items) || [];
+    var ph = directChild(list, 'd-placeholder');
+    var rows = Array.prototype.slice.call(list.querySelectorAll('.d-hw-row'));
     if (!items.length) {
-        list.innerHTML = '<div class="d-placeholder">今天还没有布置作业</div>';
+        rows.forEach(function(r) { if (r.parentNode === list) list.removeChild(r); });
+        if (!ph) {
+            ph = document.createElement('div');
+            ph.className = 'd-placeholder';
+            ph.textContent = '今天还没有布置作业';
+            list.appendChild(ph);
+        } else if (ph.textContent !== '今天还没有布置作业') {
+            ph.textContent = '今天还没有布置作业';
+        }
         return;
     }
-    list.innerHTML = items.map(function(it) {
-        return '<div class="d-hw-row">'
-            + '<div class="d-hw-subject">' + escHtml(it.label || '') + '</div>'
-            + '<div class="d-hw-content"><span class="d-hw-scroll">' + escHtml(it.content || '') + '</span></div>'
-            + '</div>';
-    }).join('');
-    fitHomework();
+    if (ph) ph.remove();
+    var bySubj = {};
+    rows.forEach(function(r) {
+        var s = r.getAttribute('data-subject');
+        if (s !== null && !Object.prototype.hasOwnProperty.call(bySubj, s)) bySubj[s] = r;
+    });
+    var desired = [];
+    var anyChanged = false;
+    items.forEach(function(it) {
+        var subj = it.subject || it.label || '';
+        var row = bySubj[subj];
+        if (row) {
+            delete bySubj[subj];
+            var labelEl = row.querySelector('.d-hw-subject');
+            var contentDiv = row.querySelector('.d-hw-content');
+            var curEl = row.querySelector('.d-hw-scroll');
+            var curContent = curEl ? curEl.textContent : '';
+            var newLabel = it.label || it.subject || '';
+            var newContent = it.content || '';
+            if (labelEl && labelEl.textContent !== newLabel) {
+                labelEl.textContent = newLabel;
+                row.__needsFit = true;
+                anyChanged = true;
+            }
+            if (curContent !== newContent) {
+                contentDiv.classList.remove('scrollable');
+                contentDiv.innerHTML = '<span class="d-hw-scroll"></span>';
+                contentDiv.querySelector('.d-hw-scroll').textContent = newContent;
+                row.__needsFit = true;
+                anyChanged = true;
+            }
+        } else {
+            row = createHwRow(it);
+            row.__needsFit = true;
+            anyChanged = true;
+        }
+        desired.push(row);
+    });
+    Object.keys(bySubj).forEach(function(k) {
+        var r = bySubj[k];
+        if (r.parentNode) { r.parentNode.removeChild(r); anyChanged = true; }
+    });
+    for (var i = 0; i < desired.length; i++) {
+        var cur = list.children[i] || null;
+        if (cur !== desired[i]) {
+            list.insertBefore(desired[i], cur);
+            anyChanged = true;
+        }
+    }
+    while (list.children.length > desired.length) {
+        list.removeChild(list.lastElementChild);
+        anyChanged = true;
+    }
+    if (forceFit) {
+        fitHomework();
+        return;
+    }
+    if (!anyChanged || list.offsetParent === null) return;
+    desired.forEach(function(row) {
+        if (row.__needsFit) fitHomeworkRow(row);
+    });
 }
 
-/** 作业内容溢出检测：超长时单向循环滚动（与公告一致，不再往复），速度按文本长度自适应 */
+/** 单个作业行：溢出则单向无缝循环（两份文本 + translateX(-50%)），速度按长度自适应 */
+function fitHomeworkRow(row) {
+    if (!row) return;
+    var wrap = row.querySelector('.d-hw-content');
+    if (!wrap) return;
+    var first = wrap.querySelector('.d-hw-scroll');
+    var text = first ? first.textContent : '';
+    wrap.innerHTML = '';
+    wrap.classList.remove('scrollable');
+    var span = document.createElement('span');
+    span.className = 'd-hw-scroll';
+    span.textContent = text;
+    wrap.appendChild(span);
+    row.__needsFit = false;
+    var cs = getComputedStyle(wrap);
+    var avail = wrap.clientWidth
+        - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+    var textW = span.getBoundingClientRect().width;
+    if (textW <= avail + 4) return;
+    var gap = 48;
+    var textLen = (text || '').trim().length;
+    var speed = marqueeSpeedFor(textLen);
+    var dur = Math.max(3, (textW + gap) / speed);
+    wrap.classList.add('scrollable');
+    wrap.innerHTML = '<div class="d-hw-marquee" style="--dur:' + dur.toFixed(2) + 's">'
+        + '<span class="d-hw-scroll">' + escHtml(text) + '</span>'
+        + '<span class="d-hw-scroll" aria-hidden="true">' + escHtml(text) + '</span>'
+        + '</div>';
+}
+
 function fitHomework() {
     var box = document.getElementById('dHomeworkList');
     if (!box || box.offsetParent === null) return;
-    var wraps = box.querySelectorAll('.d-hw-content');
-    for (var i = 0; i < wraps.length; i++) {
-        var wrap = wraps[i];
-        // 还原为单份文本再测量（字体/宽度变化后可重新判断是否溢出）
-        var first = wrap.querySelector('.d-hw-scroll');
-        var text = first ? first.textContent : '';
-        wrap.innerHTML = '';
-        wrap.classList.remove('scrollable');
-        var span = document.createElement('span');
-        span.className = 'd-hw-scroll';
-        span.textContent = text;
-        wrap.appendChild(span);
-        var cs = getComputedStyle(wrap);
-        var avail = wrap.clientWidth
-            - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
-        var textW = span.getBoundingClientRect().width;
-        if (textW <= avail + 4) continue;
-        var gap = 48;
-        var textLen = (text || '').trim().length;
-        var speed = marqueeSpeedFor(textLen);
-        var dur = Math.max(4, (textW + gap) / speed);
-        wrap.classList.add('scrollable');
-        wrap.innerHTML = '<div class="d-hw-marquee" style="--dur:' + dur.toFixed(2) + 's">'
-            + '<span class="d-hw-scroll">' + escHtml(text) + '</span>'
-            + '<span class="d-hw-scroll" aria-hidden="true">' + escHtml(text) + '</span>'
-            + '</div>';
-    }
+    var rows = box.querySelectorAll('.d-hw-row');
+    for (var i = 0; i < rows.length; i++) fitHomeworkRow(rows[i]);
 }
 
 let _marqueeResizeTimer = null;
@@ -1235,5 +1452,7 @@ window.openSelect = openSelect;
 window.switchGalleryMode = switchGalleryMode;
 // 顶部切换栏（最近任务 / 作业）由 inline onclick 调用，必须暴露到 window
 window.switchDisplayMode = switchDisplayMode;
+// 供自动化测试触发一次轮询刷新（不影响正常逻辑）
+window.lwDisplayRefresh = refresh;
 
 })();

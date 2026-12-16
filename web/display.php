@@ -90,7 +90,7 @@ function displayRecentTaskWords($classId) {
             $t = $w['type'] ?? 'word';
             if (!in_array($t, ['word', 'sentence', 'essay'], true)) $t = 'word';
             $item = [
-                'word' => (string)$w['word'],
+                'word' => (string)($w['word'] ?? ''),
                 'meaning' => (string)($w['meaning'] ?? ''),
                 'pos' => (string)($w['pos'] ?? ''),
                 'type' => $t,
@@ -333,6 +333,7 @@ var CSRF_TOKEN='<?php echo $csrfToken; ?>';
 var DISPLAY_VIEW='<?php echo $view; ?>';
 var DISPLAY_CID='<?php echo $classId !== '' ? htmlspecialchars($classId, ENT_QUOTES, 'UTF-8') : ''; ?>';
 var DISPLAY_CLASSES=<?php echo json_encode($publicClasses, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+var DISPLAY_ANNOUNCEMENT=<?php echo json_encode($banner, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 var DISPLAY_WORDS=<?php echo json_encode($wordsData, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 var DISPLAY_HOMEWORK=<?php echo json_encode($homeworkData, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 </script>
@@ -398,7 +399,8 @@ var DISPLAY_HOMEWORK=<?php echo json_encode($homeworkData, JSON_UNESCAPED_UNICOD
           <?php if (!empty($wordsData['words'])): ?>
           <div class="d-word-grid">
             <?php foreach ($wordsData['words'] as $w): ?>
-              <div class="d-word">
+              <?php $wordKey = 'word|' . $w['word'] . '|' . $w['meaning'] . '|' . $w['pos'] . '|' . ($w['title'] ?? ''); ?>
+              <div class="d-word" data-key="<?php echo htmlspecialchars($wordKey, ENT_QUOTES, 'UTF-8'); ?>">
                 <?php /* 2.2.x：词性独立成行，与 display.js 的 renderWords 保持一致。
                          之前 PHP 首屏把词性塞进 main 内，textContent 变成「单词+词性」，
                          字号测量与跑马灯检测都被词性污染（表现为单词偏小）。 */ ?>
@@ -412,7 +414,8 @@ var DISPLAY_HOMEWORK=<?php echo json_encode($homeworkData, JSON_UNESCAPED_UNICOD
           <?php if (!empty($wordsData['sentences'])): ?>
           <div class="d-lines">
             <?php foreach ($wordsData['sentences'] as $s): ?>
-              <div class="d-line">
+              <?php $sentKey = 'sentence|' . $s['word'] . '|' . $s['meaning'] . '|' . ($s['pos'] ?? '') . '|' . ($s['title'] ?? ''); ?>
+              <div class="d-line" data-key="<?php echo htmlspecialchars($sentKey, ENT_QUOTES, 'UTF-8'); ?>">
                 <div class="d-line-en"><span class="d-line-scroll"><?php echo htmlspecialchars($s['word']); ?></span></div>
                 <?php if ($s['meaning'] !== ''): ?><div class="d-line-zh"><?php echo htmlspecialchars($s['meaning']); ?></div><?php endif; ?>
               </div>
@@ -422,7 +425,8 @@ var DISPLAY_HOMEWORK=<?php echo json_encode($homeworkData, JSON_UNESCAPED_UNICOD
           <?php if (!empty($wordsData['essays'])): ?>
           <div class="d-essays">
             <?php foreach ($wordsData['essays'] as $e): ?>
-              <div class="d-essay">
+              <?php $essayKey = 'essay|' . $e['word'] . '|' . $e['meaning'] . '|' . ($e['pos'] ?? '') . '|' . ($e['title'] ?? ''); ?>
+              <div class="d-essay" data-key="<?php echo htmlspecialchars($essayKey, ENT_QUOTES, 'UTF-8'); ?>">
                 <?php if ($e['title'] !== ''): ?><div class="d-essay-title"><?php echo htmlspecialchars($e['title']); ?></div><?php endif; ?>
                 <div class="d-essay-en"><?php echo nl2br(htmlspecialchars($e['word'])); ?></div>
                 <?php if ($e['meaning'] !== ''): ?><div class="d-essay-zh"><?php echo nl2br(htmlspecialchars($e['meaning'])); ?></div><?php endif; ?>
@@ -441,7 +445,7 @@ var DISPLAY_HOMEWORK=<?php echo json_encode($homeworkData, JSON_UNESCAPED_UNICOD
             <div class="d-placeholder">今天还没有布置作业</div>
           <?php else: ?>
             <?php foreach ($homeworkData['items'] as $hw): ?>
-              <div class="d-hw-row">
+              <div class="d-hw-row" data-subject="<?php echo htmlspecialchars((string)$hw['subject'], ENT_QUOTES, 'UTF-8'); ?>">
                 <div class="d-hw-subject"><?php echo htmlspecialchars($hw['label']); ?></div>
                 <div class="d-hw-content"><span class="d-hw-scroll"><?php echo htmlspecialchars($hw['content']); ?></span></div>
               </div>
@@ -481,6 +485,6 @@ var DISPLAY_HOMEWORK=<?php echo json_encode($homeworkData, JSON_UNESCAPED_UNICOD
 })();
 </script>
 <script src="common.js?v=15"></script>
-<script src="display.js?v=24"></script>
+<script src="display.js?v=25"></script>
 </body>
 </html>

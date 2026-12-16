@@ -133,6 +133,36 @@ jwrite($cdir . '/tasks.json', [
         'completed_at' => $today . ' 09:30:00',
         'weekend_week' => '',
     ],
+    // 旧版本数据：已完成但没有 completed_at → 最后操作显示「未知」
+    't4' => [
+        'id' => 't4',
+        'date' => $today,
+        'label' => '旧数据完成',
+        'word_ids' => ['w5'],
+        'status' => 'completed',
+        'created_at' => $today . ' 07:30:00',
+        'weekend_week' => '',
+    ],
+    // 旧版本数据：今天手动取消但没有 cancelled_at → 显示「已取消」+ 未知
+    't5' => [
+        'id' => 't5',
+        'date' => $today,
+        'label' => '旧数据取消',
+        'word_ids' => ['w6'],
+        'status' => 'cancelled',
+        'created_at' => $today . ' 07:40:00',
+        'weekend_week' => '',
+    ],
+    // 旧版本数据：早于今天且无取消时间 → 按「到日期自动取消」显示，归属任务日期
+    't6' => [
+        'id' => 't6',
+        'date' => $yesterday,
+        'label' => '旧数据自动取消',
+        'word_ids' => ['w7'],
+        'status' => 'cancelled',
+        'created_at' => $yesterday . ' 07:50:00',
+        'weekend_week' => '',
+    ],
 ]);
 
 // 顶部公告：用于验证「作业页顶部栏状态显示不挤占公告」

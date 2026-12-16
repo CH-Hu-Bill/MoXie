@@ -62,25 +62,13 @@ $tasks = Database::autoCancelExpiredTasks($classId);
 $today = date('Y-m-d');
 
 // 2.5.0：历史任务归属日期由「最后操作时间」决定（完成/取消时间），
-// 避免跨天任务（昨天创建、今天完成）出现在昨天；旧数据缺时间时回退任务日期/创建时间。
-$historyOpRaw = function (array $t): string {
-    $isDone = ($t['status'] ?? '') === 'completed';
-    $raw = (string)($isDone ? ($t['completed_at'] ?? '') : ($t['cancelled_at'] ?? ''));
-    if ($raw === '' || !preg_match('/\A\d{4}-\d{2}-\d{2}/', $raw)) {
-        $raw = (string)($t['date'] ?? '');
-    }
-    if ($raw === '' || !preg_match('/\A\d{4}-\d{2}-\d{2}/', $raw)) {
-        $raw = (string)($t['created_at'] ?? '');
-    }
-    return $raw;
-};
-$historyOpDate = function (array $t) use ($historyOpRaw): string {
-    $raw = $historyOpRaw($t);
-    return preg_match('/\A\d{4}-\d{2}-\d{2}/', $raw) ? substr($raw, 0, 10) : '';
-};
+// 旧数据没有操作时间时回退任务日期；展示上时间显示「未知」，不伪造 00:00。
+// 自动取消（到期取消）单独识别，状态显示「到日期自动取消」。
+$taskMeta = function (array $t): array { return Database::taskOpMeta($t); };
+$historyOpDate = function (array $t) use ($taskMeta): string { return $taskMeta($t)['op_date']; };
 
 $completedTasks = array_filter($tasks, function($t) use ($searchQ, $words) {
-    if ($t['status'] !== 'completed' && $t['status'] !== 'cancelled') return false;
+    if (($t['status'] ?? '') !== 'completed' && ($t['status'] ?? '') !== 'cancelled') return false;
     if ($searchQ === '') return true;
     static $wmap = null; if ($wmap === null) { $wmap = []; foreach ($words as $w) $wmap[(string)$w['id']] = $w; }
     foreach (($t['word_ids'] ?? []) as $wid) {
@@ -88,10 +76,11 @@ $completedTasks = array_filter($tasks, function($t) use ($searchQ, $words) {
     }
     return false;
 });
-usort($completedTasks, function($a, $b) use ($historyOpRaw) {
-    $ta = strtotime($historyOpRaw($a)) ?: 0;
-    $tb = strtotime($historyOpRaw($b)) ?: 0;
-    return $tb <=> $ta;
+usort($completedTasks, function($a, $b) use ($taskMeta) {
+    $ma = $taskMeta($a); $mb = $taskMeta($b);
+    $ka = ($ma['op_at'] !== '' ? $ma['op_at'] : ($ma['op_date'] . ' 00:00:00'));
+    $kb = ($mb['op_at'] !== '' ? $mb['op_at'] : ($mb['op_date'] . ' 00:00:00'));
+    return strcmp($kb, $ka);
 });
 $selectedTaskId = reqGet('task_id');
 $selectedTask = null;
@@ -244,14 +233,21 @@ if ($selectedTask) {
                     <div class="empty-state" style="padding:26px;"><div>这一天没有任务</div></div>
                 <?php else: ?>
                     <?php foreach ($dayTasks as $task):
-                        $opRaw = $historyOpRaw($task);
-                        $opTs = $opRaw !== '' ? strtotime($opRaw) : false;
-                        $opText = $opTs ? (date('Y-m-d', $opTs) === $selectedDate ? date('H:i', $opTs) : date('m-d H:i', $opTs)) : '';
+                        $meta = $taskMeta($task);
+                        $opText = '未知';
+                        if ($meta['time_known']) {
+                            $opTs = strtotime($meta['op_at']);
+                            if ($opTs !== false) {
+                                $opText = date('Y-m-d', $opTs) === $selectedDate ? date('H:i', $opTs) : date('m-d H:i', $opTs);
+                            }
+                        }
                         $taskName = !empty($task['label']) ? (string)$task['label'] : '任务';
+                        $statusLabel = Database::taskStatusLabel($task);
+                        $statusCls = $meta['is_completed'] ? 'completed' : 'cancelled';
                     ?>
-                        <div class="task-item <?php echo $task['status']; ?> <?php echo $selectedTaskId === $task['id'] ? 'active' : ''; ?>" onclick="showOkOverlayThen('history.php?id=<?php echo $classId; ?>&date=<?php echo $selectedDate; ?>&task_id=<?php echo $task['id']; ?>')">
-                            <div class="date"><span class="task-name"><?php echo htmlspecialchars($taskName); ?></span><?php if ($opText !== ''): ?><span class="task-time">最后操作 <?php echo htmlspecialchars($opText); ?></span><?php endif; ?></div>
-                            <div class="status <?php echo $task['status']; ?>"><?php echo $task['status'] === 'completed' ? '已完成' : '已取消'; ?></div>
+                        <div class="task-item <?php echo $statusCls; ?><?php echo $meta['is_auto_cancelled'] ? ' auto-cancelled' : ''; ?> <?php echo $selectedTaskId === $task['id'] ? 'active' : ''; ?>" onclick="showOkOverlayThen('history.php?id=<?php echo $classId; ?>&date=<?php echo $selectedDate; ?>&task_id=<?php echo $task['id']; ?>')">
+                            <div class="date"><span class="task-name"><?php echo htmlspecialchars($taskName); ?></span><span class="task-time">最后操作 <?php echo htmlspecialchars($opText); ?></span></div>
+                            <div class="status <?php echo $statusCls; ?><?php echo $meta['is_auto_cancelled'] ? ' auto-cancelled' : ''; ?>"><?php echo htmlspecialchars($statusLabel); ?></div>
                         </div>
                     <?php endforeach; ?>
                 <?php endif; ?>
@@ -265,21 +261,22 @@ if ($selectedTask) {
                     ? '请选择 ' . htmlspecialchars($selectedDate) . ' 的任务'
                     : '先在左边选择日期，再选择任务'; ?></div></div>
             <?php else: ?>
+                <?php $selMeta = $taskMeta($selectedTask); $selLabel = Database::taskStatusLabel($selectedTask); $selCls = $selMeta['is_completed'] ? 'completed' : 'cancelled'; ?>
                 <div class="task-header">
-                    <div class="date"><?php echo $selectedTask['date']; ?><?php if (!empty($selectedTask['label'])): ?> <span class="tag"><?php echo htmlspecialchars($selectedTask['label']); ?></span><?php endif; ?></div>
-                    <div class="status <?php echo $selectedTask['status']; ?>"><?php echo $selectedTask['status'] === 'completed' ? '已完成' : '已取消'; ?></div>
+                    <div class="date"><?php echo htmlspecialchars((string)($selectedTask['date'] ?? '')); ?><?php if (!empty($selectedTask['label'])): ?> <span class="tag"><?php echo htmlspecialchars($selectedTask['label']); ?></span><?php endif; ?></div>
+                    <div class="status <?php echo $selCls; ?><?php echo $selMeta['is_auto_cancelled'] ? ' auto-cancelled' : ''; ?>"><?php echo htmlspecialchars($selLabel); ?></div>
                 </div>
                 <div class="word-grid">
                     <?php foreach ($hWordItems as $w): ?>
                         <div class="word-card <?php echo $selectedTask['status']; ?>" data-id="<?php echo htmlspecialchars($w['id']); ?>">
-                            <?php if ($selectedTask['status'] === 'cancelled'): ?>
-                                <div class="cancel-badge">已取消</div>
+                            <?php if ($selMeta['is_completed'] === false): ?>
+                                <div class="cancel-badge"><?php echo $selMeta['is_auto_cancelled'] ? '自动取消' : '已取消'; ?></div>
                             <?php endif; ?>
                             <div class="card-body">
                                 <div class="word" lang="en"><span><?php echo htmlspecialchars($w['word']); ?></span></div>
                                 <div class="meaning"><span><?php echo htmlspecialchars($w['meaning']); ?></span></div>
-                                <?php if ($w['pos']): ?>
-                                    <div class="pos"><?php echo htmlspecialchars($w['pos']); ?></div>
+                                <?php if (!empty($w['pos'])): ?>
+                                    <div class="pos"><?php echo htmlspecialchars((string)($w['pos'] ?? '')); ?></div>
                                 <?php endif; ?>
                             </div>
                             <button class="speaker" onclick='speak(<?php echo htmlspecialchars(json_encode($w['word'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8'); ?>)'><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 010 14.14M15.54 8.46a5 5 0 010 7.07"/></svg></button>
@@ -291,7 +288,7 @@ if ($selectedTask) {
                 <div class="task-extra">
                     <?php foreach ($hSentenceItems as $s): ?>
                         <div class="task-line-card <?php echo $selectedTask['status']; ?>" data-id="<?php echo htmlspecialchars($s['id']); ?>">
-                            <?php if ($selectedTask['status'] === 'cancelled'): ?><div class="cancel-badge">已取消</div><?php endif; ?>
+                            <?php if ($selMeta['is_completed'] === false): ?><div class="cancel-badge"><?php echo $selMeta['is_auto_cancelled'] ? '自动取消' : '已取消'; ?></div><?php endif; ?>
                             <div class="task-line-en" lang="en"><?php echo htmlspecialchars($s['word']); ?></div>
                             <div class="task-line-zh"><?php echo htmlspecialchars($s['meaning']); ?></div>
                         </div>
@@ -302,7 +299,7 @@ if ($selectedTask) {
                 <div class="task-extra">
                     <?php foreach ($hEssayItems as $e): ?>
                         <div class="task-line-card <?php echo $selectedTask['status']; ?>" data-id="<?php echo htmlspecialchars($e['id']); ?>">
-                            <?php if ($selectedTask['status'] === 'cancelled'): ?><div class="cancel-badge">已取消</div><?php endif; ?>
+                            <?php if ($selMeta['is_completed'] === false): ?><div class="cancel-badge"><?php echo $selMeta['is_auto_cancelled'] ? '自动取消' : '已取消'; ?></div><?php endif; ?>
                             <?php if (!empty($e['title'])): ?><div class="task-line-title"><?php echo htmlspecialchars($e['title']); ?></div><?php endif; ?>
                             <div class="task-line-en"><?php echo nl2br(htmlspecialchars($e['word'])); ?></div>
                             <div class="task-line-zh"><?php echo nl2br(htmlspecialchars($e['meaning'])); ?></div>

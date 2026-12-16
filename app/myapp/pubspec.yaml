@@ -2,7 +2,7 @@ name: myapp
 description: "ListenWrite 閻濐厾楠囨妯哄晸 + 閻濐厾楠囬崣鑼额唶 APP"
 publish_to: 'none'
 
-version: 2.4.1+13
+version: 2.4.2+14
 
 environment:
   sdk: ^3.5.0

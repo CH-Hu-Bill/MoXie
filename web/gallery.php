@@ -501,10 +501,22 @@ body.lb-open #galSortBtn { display: none !important; }
     border-radius: var(--wobbly);
     box-shadow: var(--shadow-sm);
 }
+.cmp-head { display: flex; align-items: center; gap: 8px; }
 .cmp-name {
+    flex: 1; min-width: 0;
     font-family: var(--font-body); font-size: 15px; color: var(--pencil);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.cmp-remove {
+    appearance: none; flex-shrink: 0;
+    width: 26px; height: 26px; line-height: 1; padding: 0;
+    border: 2px solid var(--pencil); border-radius: 50%;
+    background: var(--white); color: var(--pencil);
+    font-size: 18px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+}
+.cmp-remove:hover:not(:disabled) { background: #ffe7e3; border-color: var(--red); color: var(--red); }
+.cmp-remove:disabled { opacity: .45; cursor: not-allowed; }
 .cmp-size { color: #8f887e; font-size: 13px; margin-left: 6px; }
 .cmp-media { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .cmp-thumb {
@@ -1471,8 +1483,11 @@ function compressCardHtml(p, i) {
     var noCompressChoice = '<button type="button" class="cmp-choice' + (!p.compressOn ? ' is-active' : '') + '" onclick="setCompressOn(' + i + ',0)">不压缩</button>';
 
     return '<div class="cmp-card" data-idx="' + i + '">'
+        + '<div class="cmp-head">'
         + '<div class="cmp-name" title="' + escapeHtml(f.name) + '">' + escapeHtml(f.name)
         + ' <span class="cmp-size">' + fmtMB(f.size) + '</span></div>'
+        + '<button type="button" class="cmp-remove" onclick="removePending(' + i + ')" title="从上传列表移除" aria-label="移除"' + (uploadingNow ? ' disabled' : '') + '>×</button>'
+        + '</div>'
         + '<div class="cmp-media">' + origSlot + prevSlot + '</div>'
         + '<div class="cmp-opts">'
         + '  <div class="cmp-left">' + compressChoice + noCompressChoice + '</div>'

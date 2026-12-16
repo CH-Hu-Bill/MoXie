@@ -298,6 +298,65 @@ class Database {
     /** @param array $tasks 任务关联数组 */
     public static function saveTasks($classId, $tasks) { return self::saveClassData($classId, 'tasks', $tasks); }
 
+    /**
+     * 任务最后操作信息（统一兼容旧数据）。
+     *
+     * 旧版本任务没有 completed_at / cancelled_at；且旧版自动取消没有单独标记。
+     * 规则：
+     *   - completed：有 completed_at 且含时分才算已知时间；否则分组按任务日期，时间显示未知
+     *   - cancelled：
+     *       1) cancel_reason=expired / auto_cancelled 标记 → 自动取消
+     *       2) cancelled_at 恰好等于任务日期 23:59:59（2.4.0 自动取消写法）→ 自动取消
+     *       3) 没有取消时间且任务日期早于今天（旧数据）→ 按自动取消处理（旧手动取消基本发生在当天）
+     *   - 归属日期 op_date：有精确时间取操作日期，否则回退任务日期 / 创建日期
+     *
+     * @return array{status:string,is_completed:bool,is_auto_cancelled:bool,time_known:bool,op_at:string,op_date:string}
+     */
+    public static function taskOpMeta(array $task): array {
+        $status = (string)($task['status'] ?? '');
+        $date = (string)($task['date'] ?? '');
+        $isCompleted = $status === 'completed';
+        $raw = $isCompleted ? (string)($task['completed_at'] ?? '') : (string)($task['cancelled_at'] ?? '');
+        $timeKnown = (bool)preg_match('/\A\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/', $raw);
+        $auto = false;
+        if ($status === 'cancelled') {
+            $reason = strtolower(trim((string)($task['cancel_reason'] ?? '')));
+            if (in_array($reason, ['expired', 'auto', 'auto_cancelled', 'auto-cancel', 'timeout'], true) || !empty($task['auto_cancelled'])) {
+                $auto = true;
+            } elseif ($timeKnown && preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $date)
+                && substr($raw, 0, 10) === $date && substr($raw, 11, 8) === '23:59:59') {
+                $auto = true;
+            } elseif (!$timeKnown && preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $date) && $date < date('Y-m-d')) {
+                $auto = true;
+            }
+        }
+        $opDate = '';
+        if (preg_match('/\A\d{4}-\d{2}-\d{2}/', $raw)) {
+            $opDate = substr($raw, 0, 10);
+        } elseif (preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $date)) {
+            $opDate = $date;
+        } elseif (preg_match('/\A\d{4}-\d{2}-\d{2}/', (string)($task['created_at'] ?? ''))) {
+            $opDate = substr((string)$task['created_at'], 0, 10);
+        }
+        return [
+            'status' => $status,
+            'is_completed' => $isCompleted,
+            'is_auto_cancelled' => $auto,
+            'time_known' => $timeKnown,
+            'op_at' => $timeKnown ? $raw : '',
+            'op_date' => $opDate,
+        ];
+    }
+
+    /** 任务状态展示文案（含旧数据自动取消识别）。 */
+    public static function taskStatusLabel(array $task): string {
+        $m = self::taskOpMeta($task);
+        if ($m['is_completed']) return '已完成';
+        if ($m['status'] === 'cancelled') return $m['is_auto_cancelled'] ? '到日期自动取消' : '已取消';
+        if ($m['status'] === 'pending') return '进行中';
+        return $m['status'] !== '' ? $m['status'] : '未知';
+    }
+
     // ==================== 用户数据存储 (Users) ====================
     /**
      * 获取用户数据目录
@@ -964,9 +1023,18 @@ class Database {
                 || (($task['label'] ?? '') === '周末大礼包' && $isCurrentWeekend);
             if (($task['status'] ?? '') === 'pending' && $taskDate < $today && !$isCurrentWeekendTask) {
                 $tasks[$tid]['status'] = 'cancelled';
+                $tasks[$tid]['cancel_reason'] = 'expired';
                 // 自动取消：最后操作时间记为任务当日结束
                 $tasks[$tid]['cancelled_at'] = $taskDate . ' 23:59:59';
                 $changed = true;
+            } elseif (($task['status'] ?? '') === 'cancelled') {
+                // 2.4.0 老数据自动取消没有 cancel_reason，这里顺手补齐标记
+                $reason = (string)($tasks[$tid]['cancel_reason'] ?? '');
+                $cat = (string)($tasks[$tid]['cancelled_at'] ?? '');
+                if ($reason === '' && $taskDate !== '' && $cat === $taskDate . ' 23:59:59') {
+                    $tasks[$tid]['cancel_reason'] = 'expired';
+                    $changed = true;
+                }
             }
         }
         if ($changed) {

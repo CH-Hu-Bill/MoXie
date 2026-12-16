@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../models/task.dart';
 import '../../models/word.dart';
 import '../../services/api_service.dart';
 import '../../services/storage_service.dart';
@@ -31,6 +32,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   bool _loading = true;
   String _date = '';
   String _status = '';
+  bool _autoCancelled = false;
   List<Word> _words = [];
   String? _error;
   int? _highlightIndex;
@@ -69,9 +71,11 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
           }
         }
       }
+      final taskMeta = Task.fromJson(data);
       setState(() {
         _date = data['date'] ?? '';
         _status = data['status'] ?? '';
+        _autoCancelled = taskMeta.isAutoCancelled;
         _words = words;
         _highlightIndex = highlightIdx;
         _loading = false;
@@ -256,7 +260,11 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
                                         ? '进行中'
                                         : _status == 'completed'
                                             ? '已完成'
-                                            : '已取消',
+                                            : (_status == 'cancelled'
+                                                ? (_autoCancelled
+                                                    ? '到日期自动取消'
+                                                    : '已取消')
+                                                : '未知'),
                                     style: TextStyle(
                                         fontFamily: AppTheme.fontBody,
                                         fontSize: 14),

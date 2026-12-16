@@ -559,7 +559,17 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
   static bool _sameTaskList(List<Task> a, List<Task> b) {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
-      if (a[i].id != b[i].id || a[i].status != b[i].status) return false;
+      final x = a[i], y = b[i];
+      if (x.id != y.id ||
+          x.status != y.status ||
+          x.date != y.date ||
+          x.historyDate != y.historyDate ||
+          x.isAutoCancelled != y.isAutoCancelled ||
+          x.lastOpTimeText != y.lastOpTimeText ||
+          x.label != y.label ||
+          x.wordCount != y.wordCount) {
+        return false;
+      }
     }
     return true;
   }
@@ -1153,7 +1163,7 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
   List<String> _historyDates() {
     final set = <String>{};
     for (final t in _historyTasks) {
-      if (t.date.isNotEmpty) set.add(t.date);
+      if (t.historyDate.isNotEmpty) set.add(t.historyDate);
     }
     final list = set.toList()..sort((a, b) => b.compareTo(a));
     return list;
@@ -1224,7 +1234,8 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
         icon: Icons.event_outlined,
       );
     }
-    final list = _historyTasks.where((t) => t.date == _historyDate).toList();
+    final list =
+        _historyTasks.where((t) => t.historyDate == _historyDate).toList();
     if (list.isEmpty) {
       return const EmptyState(message: '这一天没有任务', icon: Icons.task_outlined);
     }
@@ -1246,6 +1257,27 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
         itemCount: tasks.length,
         itemBuilder: (ctx, i) {
           final t = tasks[i];
+          final isHistory = type == 'history';
+          final isDone = t.status == 'completed';
+          final isAuto = t.isAutoCancelled;
+          final IconData icon = type == 'pending'
+              ? Icons.play_circle
+              : (isDone
+                  ? Icons.check_circle
+                  : (isAuto ? Icons.event_busy : Icons.cancel));
+          final Color iconColor = type == 'pending'
+              ? AppColors.blue
+              : (isDone
+                  ? AppColors.pencil.withValues(alpha: 0.4)
+                  : (isAuto
+                      ? const Color(0xFFB87500)
+                      : AppColors.pencil.withValues(alpha: 0.3)));
+          final Color chipBg = isDone
+              ? AppColors.blue.withValues(alpha: 0.12)
+              : (isAuto ? const Color(0xFFFFF4E0) : AppColors.oldPaper);
+          final Color chipFg = isDone
+              ? AppColors.blue
+              : (isAuto ? const Color(0xFFB87500) : AppColors.muted);
           return Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: HandDrawnCard(
@@ -1267,15 +1299,7 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
                 children: [
                   Row(
                     children: [
-                      Icon(
-                        type == 'pending'
-                            ? Icons.play_circle
-                            : Icons.check_circle,
-                        size: 28,
-                        color: type == 'pending'
-                            ? AppColors.blue
-                            : AppColors.pencil.withValues(alpha: 0.4),
-                      ),
+                      Icon(icon, size: 28, color: iconColor),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -1286,6 +1310,27 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
+                      if (isHistory) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: chipBg,
+                            borderRadius: AppTheme.wobblyRadius,
+                            border:
+                                Border.all(color: AppColors.pencil, width: 1),
+                          ),
+                          child: Text(
+                            t.statusLabel,
+                            style: TextStyle(
+                              fontFamily: AppTheme.fontBody,
+                              fontSize: 11,
+                              color: chipFg,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
                       Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 10, vertical: 4),
@@ -1304,14 +1349,25 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    t.date,
+                    isHistory ? '最后操作 ${t.lastOpTimeText}' : t.date,
                     style: TextStyle(
                       fontFamily: AppTheme.fontBody,
                       fontSize: 15,
                       color: AppColors.pencil.withValues(alpha: 0.5),
                     ),
                   ),
-                  if (t.updatedAt != null && t.updatedAt!.isNotEmpty)
+                  if (isHistory && t.date.isNotEmpty && t.date != t.historyDate)
+                    Text(
+                      '任务日期 ${t.date}',
+                      style: TextStyle(
+                        fontFamily: AppTheme.fontBody,
+                        fontSize: 13,
+                        color: AppColors.pencil.withValues(alpha: 0.35),
+                      ),
+                    )
+                  else if (!isHistory &&
+                      t.updatedAt != null &&
+                      t.updatedAt!.isNotEmpty)
                     Text(
                       '更新于 ${t.updatedAt}',
                       style: TextStyle(

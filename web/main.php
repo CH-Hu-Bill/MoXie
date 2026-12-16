@@ -35,7 +35,7 @@ setSecureCookie('current_class_id', $classId, time() + 86400 * 365);
 $words = Database::getWords($classId);
 $tasks = Database::getTasks($classId);
 $totalWords = count($words);
-$completedTasks = array_filter($tasks, function($t) { return $t['status'] === 'completed'; });
+$completedTasks = array_filter($tasks, function($t) { return ($t['status'] ?? '') === 'completed'; });
 $uniqueWordsCompleted = [];
 foreach ($completedTasks as $task) {
     if (isset($task['word_ids'])) { $uniqueWordsCompleted = array_merge($uniqueWordsCompleted, $task['word_ids']); }

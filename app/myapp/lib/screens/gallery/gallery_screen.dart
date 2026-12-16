@@ -322,7 +322,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
       return;
     }
     if (result == null) return;
-    final pending = <_GalleryPendingFile>[];
+    final pending = <GalleryPendingFile>[];
     for (final f in result.files) {
       final path = f.path;
       if (path == null) continue;
@@ -341,7 +341,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
       if (!isVideo && !isGif) {
         liveVideo = await _extractLiveVideo(path);
       }
-      pending.add(_GalleryPendingFile(
+      pending.add(GalleryPendingFile(
         file: File(path),
         name: f.name,
         isVideo: isVideo,
@@ -353,7 +353,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     final outcome = await Navigator.push<_GalleryUploadOutcome>(
       context,
       MaterialPageRoute(
-        builder: (_) => _GalleryUploadReviewPage(files: pending),
+        builder: (_) => GalleryUploadReviewPage(files: pending),
       ),
     );
     if (outcome != null) {
@@ -1851,7 +1851,7 @@ class _GalleryUploadOutcome {
   });
 }
 
-class _GalleryPendingFile {
+class GalleryPendingFile {
   final File file;
   final String name;
   final bool isVideo;
@@ -1896,7 +1896,7 @@ class _GalleryPendingFile {
         : originalSize > imageRecommend;
   }
 
-  _GalleryPendingFile({
+  GalleryPendingFile({
     required this.file,
     required this.name,
     required this.isVideo,
@@ -1907,16 +1907,16 @@ class _GalleryPendingFile {
 
 /// 上传前的预览页：单/多文件统一布局。
 /// 压缩功能已停用：这里只做类型识别、首帧/缩略图预览、描述填写和上传。
-class _GalleryUploadReviewPage extends StatefulWidget {
-  final List<_GalleryPendingFile> files;
-  const _GalleryUploadReviewPage({required this.files});
+class GalleryUploadReviewPage extends StatefulWidget {
+  final List<GalleryPendingFile> files;
+  const GalleryUploadReviewPage({required this.files});
 
   @override
-  State<_GalleryUploadReviewPage> createState() =>
-      _GalleryUploadReviewPageState();
+  State<GalleryUploadReviewPage> createState() =>
+      GalleryUploadReviewPageState();
 }
 
-class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
+class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
   static const _imageMax = 104857600;
   static const _gifMax = 16777216;
   static const _videoMax = 1073741824;
@@ -1965,7 +1965,7 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
     }
   }
 
-  int _maxFor(_GalleryPendingFile p) {
+  int _maxFor(GalleryPendingFile p) {
     if (p.isVideo) return _videoMax;
     if (p.isGif) return _gifMax;
     return _imageMax;
@@ -2287,7 +2287,7 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
     });
   }
 
-  void _clearPreview(_GalleryPendingFile p) {
+  void _clearPreview(GalleryPendingFile p) {
     final old = p.compressedFile;
     p.compressedFile = null;
     p.previewQuality = 0;
@@ -2295,13 +2295,13 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
     if (old != null) _deleteQuiet(old);
   }
 
-  Widget _fileCard(_GalleryPendingFile p, int index) {
+  Widget _fileCard(GalleryPendingFile p, int index) {
     // 2.5.0：所有媒体统一为「文件名 → 原图 | 预览图 → 压缩选项」卡片；
     // 未超建议值默认选「不压缩」，超过建议值默认选「压缩」；GIF/实况不压缩。
     return _compressCard(p, index);
   }
 
-  Widget _compressCard(_GalleryPendingFile p, int index) {
+  Widget _compressCard(GalleryPendingFile p, int index) {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
@@ -2343,7 +2343,8 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
           ),
           const SizedBox(height: 8),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            // 不能 stretch：卡片在 ListView 里高度无上限，stretch 会要求无限高度直接触发布局异常
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               SizedBox(
                 width: 92,
@@ -2405,7 +2406,7 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
   }
 
   /// 原图 / 预览图缩略位：点击任意一张打开单图查看（不再做放大镜图标）
-  Widget _cmpThumb(_GalleryPendingFile p, bool isPreview) {
+  Widget _cmpThumb(GalleryPendingFile p, bool isPreview) {
     final file = isPreview ? p.compressedFile : p.file;
     final bool visualReady;
     Widget? visual;
@@ -2493,7 +2494,7 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
   }
 
   /// 选「压缩」时的右侧：强度 + 大小 + 生成/更新预览（改强度不自动刷新预览）
-  Widget _cmpControls(_GalleryPendingFile p) {
+  Widget _cmpControls(GalleryPendingFile p) {
     final q = p.compressQuality;
     final ratio = q >= 88 ? 0.30 : (q >= 78 ? 0.20 : 0.13);
     final stale = p.compressedFile != null &&
@@ -2567,7 +2568,7 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
   }
 
   /// 选「不压缩」/ GIF / 实况时的右侧：占位提醒
-  Widget _cmpPlaceholder(_GalleryPendingFile p) {
+  Widget _cmpPlaceholder(GalleryPendingFile p) {
     final text = !p.supportsCompress
         ? (p.isGif
             ? 'GIF 保留动画，将上传原文件\n${_mb(p.originalSize)}MB'
@@ -2587,7 +2588,7 @@ class _GalleryUploadReviewPageState extends State<_GalleryUploadReviewPage> {
   }
 
   /// 点「生成预览 / 更新预览」：本地压一次并把结果放到预览位
-  Future<void> _generatePreview(_GalleryPendingFile p) async {
+  Future<void> _generatePreview(GalleryPendingFile p) async {
     if (!mounted ||
         p.isVideo ||
         !p.supportsCompress ||

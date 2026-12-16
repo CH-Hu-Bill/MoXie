@@ -47,7 +47,7 @@ $today = date('Y-m-d');
 
 // ---- Pending tasks for list ----
 $pendingTasks = array_filter($tasks, function($t) use ($searchQ, $words) {
-    if ($t['status'] !== 'pending') return false;
+    if (($t['status'] ?? '') !== 'pending') return false;
     if ($searchQ === '') return true;
     $wmap = []; foreach ($words as $w) $wmap[(string)$w['id']] = $w;
     foreach (($t['word_ids'] ?? []) as $wid) {
@@ -64,7 +64,7 @@ usort($pendingTasks, function($a, $b) {
 // ---- Execution view ----
 $selectedTask = null;
 $taskId = reqGet('task_id');
-if ($taskId !== '' && isset($tasks[$taskId]) && $tasks[$taskId]['status'] === 'pending') {
+if ($taskId !== '' && isset($tasks[$taskId]) && ($tasks[$taskId]['status'] ?? '') === 'pending') {
     $selectedTask = $tasks[$taskId];
 }
 
@@ -123,6 +123,7 @@ if (isset($_POST['action'])) {
             Database::updateClassData($classId, 'tasks', function($latestTasks) use ($tid, &$changed) {
                 if (!isset($latestTasks[$tid]) || ($latestTasks[$tid]['status'] ?? '') !== 'pending') return null;
                 $latestTasks[$tid]['status'] = 'cancelled';
+                $latestTasks[$tid]['cancel_reason'] = 'manual';
                 $latestTasks[$tid]['cancelled_at'] = date('Y-m-d H:i:s');
                 $changed = true;
                 return $latestTasks;
@@ -255,8 +256,8 @@ require 'inc/header.php';
                     <div class="word" lang="en"><span><?php echo htmlspecialchars($w['word']); ?></span></div>
                     <div class="meaning"><span><?php echo htmlspecialchars($w['meaning']); ?></span></div>
                     <div class="divider" style="width:45%;height:1.5px;background:#ddd;margin:10px 0;"></div>
-                    <?php if ($w['pos']): ?>
-                        <div class="pos"><?php echo htmlspecialchars($w['pos']); ?></div>
+                    <?php if (!empty($w['pos'])): ?>
+                        <div class="pos"><?php echo htmlspecialchars((string)($w['pos'] ?? '')); ?></div>
                     <?php endif; ?>
                 </div>
                 <button class="speaker" onclick='speak(<?php echo htmlspecialchars(json_encode($w['word'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8'); ?>)'><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 010 14.14M15.54 8.46a5 5 0 010 7.07"/></svg></button>
