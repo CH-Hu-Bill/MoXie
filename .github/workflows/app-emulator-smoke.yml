@@ -37,7 +37,8 @@ jobs:
         run: flutter pub get
 
       - name: Build debug APK
-        run: flutter build apk --debug
+        # 与发布构建一致：项目 Gradle 9.1.0，Flutter 3.50 校验要求 >=9.3.1，暂用 skip flag
+        run: flutter build apk --debug --android-skip-build-dependency-validation
 
       - name: Enable KVM
         run: |
