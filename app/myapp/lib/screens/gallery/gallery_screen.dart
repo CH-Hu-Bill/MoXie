@@ -33,12 +33,16 @@ class GalleryScreen extends StatefulWidget {
   /// 通知外层顶部栏图集总数（放在班级名后面）
   final ValueChanged<int>? onCountChanged;
 
+  /// 2.4.4：当前是否正在显示这个 Tab（非显示时不轮询，省流量）
+  final bool active;
+
   const GalleryScreen({
     super.key,
     this.openItemId,
     this.focusItem,
     this.focusListenable,
     this.onCountChanged,
+    this.active = true,
   });
 
   @override
@@ -58,12 +62,15 @@ class _GalleryScreenState extends State<GalleryScreen> {
   final _api = ApiService();
   final _storage = StorageService();
   List<GalleryItem> _items = [];
+  int _total = 0; // 服务端返回的图集总数（不受分页 50 条限制）
   bool _loading = false;
   int _page = 1;
   bool _hasMore = false;
 
   Timer? _refreshTimer;
   String _galleryRev = ''; // 图集区块指纹：只有变化时才重新拉取
+  bool _revPolling = false;
+  bool _remoteFetching = false;
   final _gridController = ScrollController();
   final Map<String, GlobalKey> _cardKeys = {};
   String? _highlightId;
@@ -132,14 +139,40 @@ class _GalleryScreenState extends State<GalleryScreen> {
     });
     // S3：10 秒轮询指纹，图集没变就不动列表（不再整表替换导致卡片闪动/滚动跳）
     _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
-      _pollRev();
+      if (widget.active) _pollRev();
     });
   }
 
+  @override
+  void didUpdateWidget(covariant GalleryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 切回图集 Tab：立刻比对一次指纹（没变则零列表/图片请求）
+    if (!oldWidget.active && widget.active) {
+      _pollRev();
+    }
+  }
+
+  /// 拉一次指纹作为基线（不拉列表/图片）
+  Future<void> _primeRev(String classId) async {
+    try {
+      final res = await _api.getRev(classId);
+      if (!mounted) return;
+      final data = res['data'];
+      final rev = (data is Map ? data['rev'] : null) as Map?;
+      final galleryRev = (rev?['gallery'] ?? '').toString();
+      if (galleryRev.isNotEmpty) {
+        _galleryRev = galleryRev;
+        await _storage.cacheGalleryRev(classId, galleryRev);
+      }
+    } catch (_) {}
+  }
+
   Future<void> _pollRev() async {
+    if (_revPolling) return;
     final auth = context.read<AuthProvider>();
     final classId = auth.currentClassId;
     if (classId == null || classId.isEmpty) return;
+    _revPolling = true;
     try {
       final res = await _api.getRev(classId);
       if (!mounted) return;
@@ -148,15 +181,25 @@ class _GalleryScreenState extends State<GalleryScreen> {
       final galleryRev = (rev?['gallery'] ?? '').toString();
       if (galleryRev.isEmpty) return;
       if (_galleryRev.isEmpty) {
+        // 首次拿到基线：列表为空才需要拉一次，否则仅记录指纹
         _galleryRev = galleryRev;
-        // 首次拿到指纹（可能是从连续失败中恢复）：同步一次，避免停在旧列表
-        _loadGalleryRemote(classId, reset: true);
+        await _storage.cacheGalleryRev(classId, galleryRev);
+        if (_items.isEmpty) {
+          await _loadGalleryRemote(classId, reset: true);
+        }
         return;
       }
       if (galleryRev == _galleryRev) return;
-      _galleryRev = galleryRev;
-      _loadGalleryRemote(classId, reset: true);
-    } catch (_) {}
+      // 只有指纹变化才重新拉第一页列表（图片走磁盘缓存，不会重新下载）
+      final ok = await _loadGalleryRemote(classId, reset: true);
+      if (ok && mounted) {
+        _galleryRev = galleryRev;
+        await _storage.cacheGalleryRev(classId, galleryRev);
+      }
+    } catch (_) {
+    } finally {
+      _revPolling = false;
+    }
   }
 
   @override
@@ -175,17 +218,31 @@ class _GalleryScreenState extends State<GalleryScreen> {
     final cached = _storage.getCachedGallery(classId);
     final hasCache = cached != null && cached.isNotEmpty;
     if (hasCache && reset) {
+      final cachedTotal = _storage.getCachedGalleryTotal(classId);
       setState(() {
         _items = _ensureFocus(
           cached.map((e) => GalleryItem.fromJson(e)).toList(),
         );
+        _total = cachedTotal ?? _items.length;
       });
       _notifyCount();
     }
 
-    // 有可用缓存时先展示，不弹全屏 loading，避免每次进入都等待网络
+    // 有可用缓存时先展示，不弹全屏 loading，避免每次进入都等待网络。
+    // 2.4.4：缓存里记录了图集指纹——只问一次 get_rev，没变化就完全不走列表/图片请求。
     if (hasCache) {
-      _loadGalleryRemote(classId, reset: reset);
+      if (reset) {
+        final savedRev = _storage.getCachedGalleryRev(classId) ?? '';
+        if (savedRev.isNotEmpty) _galleryRev = savedRev;
+      }
+      if (_galleryRev.isNotEmpty) {
+        _pollRev();
+      } else {
+        // 旧版缓存没有指纹：拉一次列表建立基线（之后都走指纹比对）
+        _loadGalleryRemote(classId, reset: reset).then((ok) {
+          if (ok && mounted) _primeRev(classId);
+        });
+      }
       return;
     }
 
@@ -205,6 +262,12 @@ class _GalleryScreenState extends State<GalleryScreen> {
         }
         _page = page;
         _hasMore = data['has_more'] ?? false;
+        final apiTotal = _readTotal(data);
+        if (apiTotal != null) {
+          _total = apiTotal;
+        } else if (reset) {
+          _total = _items.length;
+        }
         if (data['video_preview'] is bool)
           _videoPreview = data['video_preview'] as bool;
         _loading = false;
@@ -214,8 +277,10 @@ class _GalleryScreenState extends State<GalleryScreen> {
       _storage.cacheGallery(
         classId,
         _items.map((e) => e.toCacheJson()).toList(),
+        total: _total,
       );
       MediaCache.maybeEnforceLimit();
+      _primeRev(classId);
     } catch (e) {
       setState(() {
         _loading = false;
@@ -230,7 +295,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
   }
 
   /// 后台静默刷新图集列表（有缓存时使用，不弹 loading，失败静默忽略）
-  Future<void> _loadGalleryRemote(String classId, {bool reset = true}) async {
+  Future<bool> _loadGalleryRemote(String classId, {bool reset = true}) async {
+    if (_remoteFetching) return false;
+    _remoteFetching = true;
     try {
       final page = reset ? 1 : _page + 1;
       final res = await _api.getGallery(classId, page: page);
@@ -238,7 +305,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
       final items = (data['items'] as List)
           .map((e) => GalleryItem.fromJson(e as Map<String, dynamic>))
           .toList();
-      if (!mounted) return;
+      if (!mounted) return false;
       final keepOffset =
           reset && _gridController.hasClients ? _gridController.offset : null;
       setState(() {
@@ -255,6 +322,12 @@ class _GalleryScreenState extends State<GalleryScreen> {
         }
         _page = page;
         _hasMore = data['has_more'] ?? false;
+        final apiTotal = _readTotal(data);
+        if (apiTotal != null) {
+          _total = apiTotal;
+        } else if (reset) {
+          _total = _items.length;
+        }
         if (data['video_preview'] is bool)
           _videoPreview = data['video_preview'] as bool;
         _loading = false;
@@ -271,11 +344,16 @@ class _GalleryScreenState extends State<GalleryScreen> {
       _storage.cacheGallery(
         classId,
         _items.map((e) => e.toCacheJson()).toList(),
+        total: _total,
       );
       MediaCache.maybeEnforceLimit();
+      return true;
     } catch (_) {
       // 静默刷新失败忽略，保留缓存数据
       if (mounted) setState(() => _remoteLoadDone = true);
+      return false;
+    } finally {
+      _remoteFetching = false;
     }
   }
 
@@ -390,153 +468,43 @@ class _GalleryScreenState extends State<GalleryScreen> {
   }
 
   void _viewImage(GalleryItem item) {
-    // 2.4.3：压缩中原视频本身就能播，不再拦着不让点开（避免卡在「压缩中」永远看不了）
+    // 2.4.4：详情页自己负责编辑/删除并同步磁盘缓存，这里只同步图集页内存列表
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => _GalleryViewerScreen(
+        builder: (_) => GalleryViewerScreen(
           item: item,
-          onEditDescription: _editDescription,
-          onDelete: _deleteItem,
+          onUpdated: (updated) {
+            if (!mounted) return;
+            setState(() {
+              _items = _items
+                  .map((e) => e.id == updated.id ? updated : e)
+                  .toList();
+            });
+          },
+          onDeleted: (id) {
+            if (!mounted) return;
+            setState(() {
+              _items.removeWhere((e) => e.id == id);
+              if (_total > 0) _total--;
+            });
+            _notifyCount();
+          },
         ),
       ),
     );
-  }
-
-  /// 删除：先确认，再调接口（服务端进回收站，7 天内可在网页端恢复）
-  Future<void> _deleteItem(GalleryItem item) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.background,
-        shape: RoundedRectangleBorder(
-          borderRadius: AppTheme.wobblyRadius,
-          side: const BorderSide(color: AppColors.border, width: 2),
-        ),
-        title: Text('删除这一项？', style: AppTheme.headingStyle),
-        content: Text(
-          '删除后会进入回收站，7 天内可以在网页端恢复。',
-          style: AppTheme.bodyStyle.copyWith(fontSize: 14, height: 1.6),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text('取消', style: AppTheme.bodyStyle),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(
-              '删除',
-              style: AppTheme.bodyStyle.copyWith(color: AppColors.red),
-            ),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    final classId = context.read<AuthProvider>().currentClassId;
-    if (classId == null || classId.isEmpty) return;
-    try {
-      await _api.deleteGallery(classId, item.id);
-      if (!mounted) return;
-      setState(() => _items.removeWhere((e) => e.id == item.id));
-      _notifyCount();
-      _storage.cacheGallery(
-        classId,
-        _items.map((e) => e.toCacheJson()).toList(),
-      );
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已移入回收站，7 天内可在网页端恢复')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('删除失败: $e')));
-    }
-  }
-
-  Future<void> _editDescription(GalleryItem item) async {
-    final controller = TextEditingController(text: item.description);
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        scrollable: true,
-        backgroundColor: AppColors.background,
-        shape: RoundedRectangleBorder(
-          borderRadius: AppTheme.wobblyRadius,
-          side: const BorderSide(color: AppColors.border, width: 2),
-        ),
-        title: Text('编辑描述', style: AppTheme.headingStyle),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(hintText: '描述这张图片...'),
-          maxLines: 3,
-          maxLength: 500,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('取消', style: AppTheme.bodyStyle),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: Text('保存', style: AppTheme.bodyStyle),
-          ),
-        ],
-      ),
-    );
-    if (result == null || result.isEmpty || result == item.description) return;
-    if (!mounted) return;
-
-    final auth = context.read<AuthProvider>();
-    final classId = auth.currentClassId;
-    if (classId == null || classId.isEmpty) return;
-
-    try {
-      await _api.updateGalleryDescription(classId, item.id, result);
-      if (mounted) {
-        setState(() {
-          _items = _items
-              .map(
-                (e) => e.id == item.id
-                    ? GalleryItem(
-                        id: e.id,
-                        imageUrl: e.imageUrl,
-                        thumbUrl: e.thumbUrl,
-                        description: result,
-                        uploadedAt: e.uploadedAt,
-                        uploaderName: e.uploaderName,
-                        isGif: e.isGif,
-                        isVideo: e.isVideo,
-                        isLive: e.isLive,
-                        liveVideoUrl: e.liveVideoUrl,
-                        width: e.width,
-                        height: e.height,
-                      )
-                    : e,
-              )
-              .toList();
-        });
-        _storage.cacheGallery(
-          classId,
-          _items.map((e) => e.toCacheJson()).toList(),
-        );
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('描述已更新')));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('更新失败: $e')));
-      }
-    }
   }
 
   void _notifyCount() {
-    widget.onCountChanged?.call(_items.length);
+    // 2.4.4：优先用服务端 total；未拿到前退回当前已加载条数
+    widget.onCountChanged?.call(_total > 0 ? _total : _items.length);
+  }
+
+  /// 从接口返回读取总数（服务端 get_gallery 带 total 字段）
+  static int? _readTotal(Map<String, dynamic> data) {
+    final t = data['total'];
+    if (t is num && t >= 0) return t.toInt();
+    return null;
   }
 
   void _clearHighlight() {
@@ -1004,19 +972,176 @@ class _LiveViewer extends StatelessWidget {
   }
 }
 
-class _GalleryViewerScreen extends StatelessWidget {
+/// 图集详情页（图集卡片、搜索结果都直接打开这里）。
+/// 自带编辑描述、删除（软删除进回收站），并同步本地图集缓存；父页面可通过回调同步内存列表。
+class GalleryViewerScreen extends StatefulWidget {
   final GalleryItem item;
-  final void Function(GalleryItem item) onEditDescription;
-  final Future<void> Function(GalleryItem item) onDelete;
+  final ValueChanged<GalleryItem>? onUpdated;
+  final ValueChanged<String>? onDeleted;
 
-  const _GalleryViewerScreen({
+  const GalleryViewerScreen({
+    super.key,
     required this.item,
-    required this.onEditDescription,
-    required this.onDelete,
+    this.onUpdated,
+    this.onDeleted,
   });
 
   @override
+  State<GalleryViewerScreen> createState() => _GalleryViewerScreenState();
+}
+
+class _GalleryViewerScreenState extends State<GalleryViewerScreen> {
+  final _api = ApiService();
+  final _storage = StorageService();
+  late GalleryItem _item;
+
+  @override
+  void initState() {
+    super.initState();
+    _item = widget.item;
+  }
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  Future<void> _updateCache(
+      void Function(List<Map<String, dynamic>> list) change) async {
+    final classId = context.read<AuthProvider>().currentClassId;
+    if (classId == null || classId.isEmpty) return;
+    final cached = _storage.getCachedGallery(classId);
+    if (cached == null) return;
+    final next = cached.map((e) => Map<String, dynamic>.from(e)).toList();
+    final before = next.length;
+    change(next);
+    final cachedTotal = _storage.getCachedGalleryTotal(classId);
+    int? total;
+    if (cachedTotal != null && next.length < before) {
+      final removed = before - next.length;
+      total = cachedTotal > removed ? cachedTotal - removed : next.length;
+    }
+    await _storage.cacheGallery(classId, next, total: total);
+  }
+
+  Future<void> _editDescription() async {
+    final controller = TextEditingController(text: _item.description);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        backgroundColor: AppColors.background,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppTheme.wobblyRadius,
+          side: const BorderSide(color: AppColors.border, width: 2),
+        ),
+        title: Text('编辑描述', style: AppTheme.headingStyle),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(hintText: '描述这张图片...'),
+          maxLines: 3,
+          maxLength: 500,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('取消', style: AppTheme.bodyStyle),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+            child: Text('保存', style: AppTheme.bodyStyle),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (result == null || result.isEmpty || result == _item.description) return;
+    if (!mounted) return;
+    final classId = context.read<AuthProvider>().currentClassId;
+    if (classId == null || classId.isEmpty) return;
+    try {
+      await _api.updateGalleryDescription(classId, _item.id, result);
+      if (!mounted) return;
+      final updated = GalleryItem(
+        id: _item.id,
+        imageUrl: _item.imageUrl,
+        thumbUrl: _item.thumbUrl,
+        description: result,
+        uploadedAt: _item.uploadedAt,
+        uploaderName: _item.uploaderName,
+        isGif: _item.isGif,
+        isVideo: _item.isVideo,
+        isLive: _item.isLive,
+        liveVideoUrl: _item.liveVideoUrl,
+        width: _item.width,
+        height: _item.height,
+        compressing: _item.compressing,
+      );
+      setState(() => _item = updated);
+      widget.onUpdated?.call(updated);
+      await _updateCache((list) {
+        for (final e in list) {
+          if (e['id'] == updated.id) e['description'] = result;
+        }
+      });
+      _toast('描述已更新');
+    } catch (e) {
+      _toast('更新失败: $e');
+    }
+  }
+
+  /// 删除：先确认，再调接口（服务端进回收站，7 天内可在网页端恢复）
+  Future<void> _deleteItem() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.background,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppTheme.wobblyRadius,
+          side: const BorderSide(color: AppColors.border, width: 2),
+        ),
+        title: Text('删除这一项？', style: AppTheme.headingStyle),
+        content: Text(
+          '删除后会进入回收站，7 天内可以在网页端恢复。',
+          style: AppTheme.bodyStyle.copyWith(fontSize: 14, height: 1.6),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('取消', style: AppTheme.bodyStyle),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(
+              '删除',
+              style: AppTheme.bodyStyle.copyWith(color: AppColors.red),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final classId = context.read<AuthProvider>().currentClassId;
+    if (classId == null || classId.isEmpty) return;
+    try {
+      final id = _item.id;
+      await _api.deleteGallery(classId, id);
+      if (!mounted) return;
+      widget.onDeleted?.call(id);
+      await _updateCache((list) => list.removeWhere((e) => e['id'] == id));
+      if (!mounted) return;
+      _toast('已移入回收站，7 天内可在网页端恢复');
+      if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+    } catch (e) {
+      _toast('删除失败: $e');
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final item = _item;
     return Scaffold(
       backgroundColor: Colors.black87,
       appBar: AppBar(
@@ -1030,16 +1155,12 @@ class _GalleryViewerScreen extends StatelessWidget {
           IconButton(
             tooltip: '编辑描述',
             icon: const Icon(Icons.edit, color: Colors.white),
-            onPressed: () => onEditDescription(item),
+            onPressed: _editDescription,
           ),
           IconButton(
             tooltip: '删除',
             icon: const Icon(Icons.delete_outline, color: Colors.white),
-            onPressed: () async {
-              final nav = Navigator.of(context);
-              await onDelete(item);
-              if (nav.canPop()) nav.pop();
-            },
+            onPressed: _deleteItem,
           ),
         ],
       ),
@@ -1842,6 +1963,9 @@ class GalleryPendingFile {
   /// 压缩失败/无收益时的提示
   String? compressError;
 
+  /// 2.4.4：自动预览压缩的排队 Future（上传时先等它结束，避免同一张图重复压缩两遍）
+  Future<void>? previewWait;
+
   static const imageRecommend = 5 * 1024 * 1024; // 图片建议 5MB
   static const videoRecommend = 40 * 1024 * 1024; // 视频建议 40MB
 
@@ -1883,9 +2007,14 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
 
   final _desc = TextEditingController();
   final _api = ApiService();
+  // 2.4.4：进度拆成「压缩阶段」与「上传阶段」两个独立进度，文案不再混在一起
+  final _stageLabel = ValueNotifier<String>('准备上传…');
+  final _compressStatus = ValueNotifier<String>('等待中');
+  final _compressValue = ValueNotifier<double?>(0);
+  final _uploadStatus = ValueNotifier<String>('等待中');
   final _uploadValue = ValueNotifier<double>(0);
-  final _uploadLabel = ValueNotifier<String>('准备上传...');
   final _cancelling = ValueNotifier<bool>(false);
+  final Map<GalleryPendingFile, Future<void>> _previewJobs = {};
   LwCancelToken? _activeCancel;
   bool _preparing = true;
   bool _uploading = false;
@@ -1911,8 +2040,11 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
       } catch (_) {}
     }
     _desc.dispose();
+    _stageLabel.dispose();
+    _compressStatus.dispose();
+    _compressValue.dispose();
+    _uploadStatus.dispose();
     _uploadValue.dispose();
-    _uploadLabel.dispose();
     _cancelling.dispose();
     super.dispose();
   }
@@ -1932,6 +2064,7 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
     for (final p in widget.files) {
       if (!p.isVideo && p.supportsCompress && p.overRecommend && p.compressOn) {
         chain = chain.then((_) => _generatePreview(p));
+        p.previewWait = chain;
       }
     }
   }
@@ -1999,25 +2132,18 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
   Future<File?> _compressVideo(
     File src,
     int quality, {
-    required String name,
-    required int index,
-    required int total,
+    required void Function(double percent) onProgress,
     required LwCancelToken cancelToken,
   }) async {
     Subscription? sub; // video_compress 自带的订阅类型（非 StreamSubscription）
     if (cancelToken.cancelled) return null;
     _compressingVideo = true;
     try {
-      // 压缩进度回写到进度条和文案（压缩占该文件进度的前 35%，上传占后 65%）
+      // 2.4.4：压缩进度只更新「压缩阶段」进度条（独立于上传进度）
       sub = VideoCompress.compressProgress$.subscribe((double progress) {
         if (cancelToken.cancelled) return;
         final v = progress;
-        if (v > 0 && v <= 100) {
-          _uploadValue.value =
-              ((index + 0.35 * (v / 100)) / total).clamp(0.0, 1.0).toDouble();
-          _uploadLabel.value =
-              '压缩视频中 ${index + 1}/$total：$name · ${v.round()}%';
-        }
+        if (v > 0 && v <= 100) onProgress(v);
       });
       final info = await VideoCompress.compressVideo(
         src.path,
@@ -2063,6 +2189,86 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
     }
   }
 
+  /// 弹窗里的一个阶段进度块：标签 + 状态文字 + 进度条 + 百分比
+  Widget _progressBlock(
+    String tag,
+    ValueListenable<String> status,
+    ValueListenable<double?> value,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: AppColors.postItYellow,
+                borderRadius: AppTheme.wobblySm,
+                border: Border.all(color: AppColors.pencil, width: 1.5),
+              ),
+              child: Text(
+                tag,
+                style: AppTheme.headingStyle.copyWith(
+                  fontSize: 12,
+                  color: AppColors.pencil,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: ValueListenableBuilder<String>(
+                valueListenable: status,
+                builder: (_, text, __) => Text(
+                  text,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.bodyStyle.copyWith(
+                    fontSize: 13,
+                    color: AppColors.pencil,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ValueListenableBuilder<double?>(
+          valueListenable: value,
+          builder: (_, v, __) {
+            final clamped = v == null ? null : v.clamp(0.0, 1.0).toDouble();
+            return Row(
+              children: [
+                Expanded(
+                  child: LinearProgressIndicator(
+                    value: clamped,
+                    minHeight: 8,
+                    color: AppColors.blue,
+                    backgroundColor: AppColors.oldPaper,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 40,
+                  child: Text(
+                    clamped == null
+                        ? '…'
+                        : '${(clamped * 100).round()}%',
+                    textAlign: TextAlign.right,
+                    style: AppTheme.bodyStyle.copyWith(
+                      fontSize: 12,
+                      color: AppColors.pencil,
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+
   Future<void> _upload() async {
     if (_preparing || _uploading) return;
     if (_single && _desc.text.trim().isEmpty) {
@@ -2092,8 +2298,11 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
     _activeCancel = cancelToken;
     _cancelling.value = false;
     setState(() => _uploading = true);
+    _stageLabel.value = '准备上传…';
+    _compressStatus.value = '等待中';
+    _compressValue.value = 0;
+    _uploadStatus.value = '等待中';
     _uploadValue.value = 0;
-    _uploadLabel.value = '准备上传...';
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -2105,51 +2314,54 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
             borderRadius: AppTheme.wobblyRadius,
             side: const BorderSide(color: AppColors.border, width: 2),
           ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ValueListenableBuilder<double>(
-                valueListenable: _uploadValue,
-                builder: (_, value, __) => LinearProgressIndicator(
-                  value: value <= 0 ? null : value.clamp(0.0, 1.0).toDouble(),
-                  minHeight: 8,
-                  color: AppColors.blue,
-                  backgroundColor: AppColors.oldPaper,
-                ),
-              ),
-              const SizedBox(height: 12),
-              ValueListenableBuilder<String>(
-                valueListenable: _uploadLabel,
-                builder: (_, label, __) => Text(
-                  label,
-                  style: AppTheme.bodyStyle.copyWith(fontSize: 13),
-                ),
-              ),
-              const SizedBox(height: 10),
-              ValueListenableBuilder<bool>(
-                valueListenable: _cancelling,
-                builder: (_, cancelling, __) => Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: cancelling
-                        ? null
-                        : () {
-                            _cancelling.value = true;
-                            _uploadLabel.value =
-                                _compressingVideo ? '正在取消压缩…' : '正在取消上传…';
-                            cancelToken.cancel();
-                            // 2.4.3：正在本地压缩视频时，先立刻中止转码，再由上传循环跳出
-                            if (_compressingVideo) {
-                              _cancelNeedsVideoCleanup = true;
-                              VideoCompress.cancelCompression().catchError((_) {});
-                            }
-                          },
-                    child: Text(cancelling ? '正在取消…' : '取消上传'),
+          content: SizedBox(
+            width: 320,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ValueListenableBuilder<String>(
+                  valueListenable: _stageLabel,
+                  builder: (_, label, __) => Text(
+                    label,
+                    style: AppTheme.headingStyle.copyWith(fontSize: 17),
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 14),
+                _progressBlock('压缩', _compressStatus, _compressValue),
+                const SizedBox(height: 14),
+                _progressBlock('上传', _uploadStatus, _uploadValue),
+                const SizedBox(height: 4),
+                ValueListenableBuilder<bool>(
+                  valueListenable: _cancelling,
+                  builder: (_, cancelling, __) => Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: cancelling
+                          ? null
+                          : () {
+                              _cancelling.value = true;
+                              _stageLabel.value =
+                                  _compressingVideo ? '正在取消压缩…' : '正在取消上传…';
+                              if (_compressingVideo) {
+                                _compressStatus.value = '正在取消压缩…';
+                              } else {
+                                _uploadStatus.value = '正在取消上传…';
+                              }
+                              cancelToken.cancel();
+                              // 2.4.3：正在本地压缩视频时，先立刻中止转码，再由上传循环跳出
+                              if (_compressingVideo) {
+                                _cancelNeedsVideoCleanup = true;
+                                VideoCompress.cancelCompression()
+                                    .catchError((_) {});
+                              }
+                            },
+                      child: Text(cancelling ? '正在取消…' : '取消上传'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -2162,9 +2374,24 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
       for (var i = 0; i < total; i++) {
         cancelToken.throwIfCancelled();
         final p = widget.files[i];
-        final base = i / total;
-        _uploadLabel.value = '上传中 ${i + 1}/$total：${p.name}';
-        _uploadValue.value = base;
+        final pos = '第 ${i + 1}/$total 个';
+        _stageLabel.value = '正在处理$pos文件（共 $total 个）';
+        _compressStatus.value = '准备中…';
+        _compressValue.value = 0;
+        _uploadStatus.value = '等待压缩完成…';
+        _uploadValue.value = 0;
+
+        // 2.4.4：预览页自动压缩还在进行时先等它结束，避免同一张图被重复压缩两遍（拖慢上传）
+        final queued = _previewJobs[p] ?? p.previewWait;
+        if (queued != null) {
+          _compressStatus.value = '正在压缩：${p.name}';
+          _compressValue.value = null; // 不确定进度
+          try {
+            await queued;
+          } catch (_) {}
+          if (!mounted) return;
+        }
+        if (cancelToken.cancelled) break;
 
         // 选了压缩：先确保用当前强度压好（没预览过或改了强度未更新预览时补压）
         File toSend = p.compressedFile ?? p.file;
@@ -2174,14 +2401,18 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
                 (p.previewQuality > 0 &&
                     p.previewQuality != p.compressQuality));
         if (needCompress && p.isVideo) {
-          _uploadLabel.value = '压缩视频中 ${i + 1}/$total：${p.name}';
+          _compressStatus.value = '正在压缩视频：${p.name}';
+          _compressValue.value = 0;
           final small = await _compressVideo(
             p.file,
             p.compressQuality,
-            name: p.name,
-            index: i,
-            total: total,
             cancelToken: cancelToken,
+            onProgress: (percent) {
+              final f = (percent / 100).clamp(0.0, 1.0).toDouble();
+              _compressValue.value = f;
+              _compressStatus.value =
+                  '正在压缩视频：${p.name} · ${percent.round()}%';
+            },
           );
           if (cancelToken.cancelled) {
             if (small != null) _deleteQuiet(small);
@@ -2191,9 +2422,14 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
             p.compressedFile = small;
             p.previewQuality = p.compressQuality;
             toSend = small;
+            _compressStatus.value = '压缩完成：${p.name}';
+          } else {
+            _compressStatus.value = '压缩未生效，将上传原片：${p.name}';
           }
+          _compressValue.value = 1;
         } else if (needCompress && !p.isVideo && !p.isGif) {
-          _uploadLabel.value = '压缩图片中 ${i + 1}/$total：${p.name}';
+          _compressStatus.value = '正在压缩图片：${p.name}';
+          _compressValue.value = null; // 图片压缩库没有进度回调，用不确定进度
           final small = await _compressImage(p.file, p.compressQuality);
           if (cancelToken.cancelled) {
             if (small != null) _deleteQuiet(small);
@@ -2203,15 +2439,31 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
             p.compressedFile = small;
             p.previewQuality = p.compressQuality;
             toSend = small;
+            _compressStatus.value = '压缩完成：${p.name}';
           } else {
             p.compressedFile = null;
             p.previewQuality = 0;
+            _compressStatus.value = '已是最优，将上传原图：${p.name}';
           }
+          _compressValue.value = 1;
+        } else {
+          _compressValue.value = 1;
+          _compressStatus.value =
+              (p.supportsCompress && p.compressOn) ? '已压缩好，无需再压缩' : '无需压缩，直接上传';
         }
         cancelToken.throwIfCancelled();
         final sendSize = await toSend.length();
         // 视频已在本地压好，不再让服务端转码
         const askVideoCompress = false;
+
+        _uploadStatus.value = '正在上传：${p.name}';
+        _uploadValue.value = 0;
+        void onUp(double fraction) {
+          if (!mounted) return;
+          final f = fraction.clamp(0.0, 1.0).toDouble();
+          _uploadValue.value = f;
+          _uploadStatus.value = '正在上传：${p.name} · ${(f * 100).round()}%';
+        }
 
         if (p.liveVideo != null) {
           await _api.saveGallery(
@@ -2221,6 +2473,7 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
             liveVideo: p.liveVideo,
             multi: multi,
             cancelToken: cancelToken,
+            onProgress: onUp,
           );
         } else if (sendSize > 16 * 1024 * 1024) {
           await _api.saveGalleryChunked(
@@ -2231,18 +2484,9 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
             compress: askVideoCompress,
             compressQuality: p.compressQuality,
             cancelToken: cancelToken,
-            onProgress: (fraction) {
-              if (!mounted) return;
-              _uploadValue.value = ((i + 0.35 + 0.65 * fraction) / total)
-                  .clamp(0.0, 1.0)
-                  .toDouble();
-              _uploadLabel.value =
-                  '上传中 ${i + 1}/$total：${p.name} · ${(fraction * 100).round()}%';
-            },
+            onProgress: onUp,
           );
         } else {
-          _uploadValue.value =
-              ((i + 0.35 + 0.65 * 0.5) / total).clamp(0.0, 1.0).toDouble();
           await _api.saveGallery(
             classId,
             toSend,
@@ -2251,10 +2495,13 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
             compress: askVideoCompress,
             compressQuality: p.compressQuality,
             cancelToken: cancelToken,
+            onProgress: onUp,
           );
         }
         okCount++;
-        _uploadValue.value = ((i + 1) / total).clamp(0.0, 1.0).toDouble();
+        _uploadValue.value = 1;
+        _uploadStatus.value = '上传完成：${p.name}';
+        _stageLabel.value = '已完成$pos文件（共 $total 个）';
       }
     } on ApiException catch (e) {
       if (!cancelToken.cancelled) {
@@ -2274,6 +2521,7 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
           await VideoCompress.deleteAllCache();
         } catch (_) {}
       }
+      cancelToken.closeClient();
       if (mounted) setState(() => _uploading = false);
       _activeCancel = null;
     }
@@ -2650,13 +2898,24 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
     );
   }
 
-  /// 点「生成预览 / 更新预览」：本地压一次并把结果放到预览位
+  /// 点「生成预览 / 更新预览」：本地压一次并把结果放到预览位。
+  /// 2.4.4：记录进行中的任务，上传前若预览还在压缩会等它结束，避免重复压缩。
   Future<void> _generatePreview(GalleryPendingFile p) async {
     if (!mounted ||
         p.isVideo ||
         !p.supportsCompress ||
         p.compressing ||
         _uploading) return;
+    final job = _runGeneratePreview(p);
+    _previewJobs[p] = job;
+    try {
+      await job;
+    } finally {
+      if (identical(_previewJobs[p], job)) _previewJobs.remove(p);
+    }
+  }
+
+  Future<void> _runGeneratePreview(GalleryPendingFile p) async {
     setState(() {
       p.compressing = true;
       p.compressError = null;

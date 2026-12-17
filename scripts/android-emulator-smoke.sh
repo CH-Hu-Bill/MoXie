@@ -32,7 +32,14 @@ if adb logcat -d | grep -q "Process: $PKG"; then
   exit 1
 fi
 
-echo "== tap save & enter =="
+echo "== fill server url & tap save =="
+# 2.4.4：首次启动输入框为空，先填地址再点击「保存并进入」
+adb shell input tap 540 1250 || true
+sleep 1
+adb shell input text 'http://10.0.2.2:8000' || true
+sleep 1
+adb shell input keyevent 4 || true
+sleep 1
 adb shell input tap 540 1405 || true
 sleep 6
 adb exec-out screencap -p > "$OUT_DIR/app-after-setup.png" || true

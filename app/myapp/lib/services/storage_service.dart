@@ -57,17 +57,30 @@ class StorageService {
   // 数据一致性由显式失效兜底：删除/修改后调用 clearClassCaches()。
   static const _cacheTtl = Duration(days: 7);
 
-  /// 清理某个班级的全部列表缓存（单词/错题本/图集）。
+  /// 清理某个班级的全部列表缓存（单词/句子/作文/错题本/任务/图集）。
   /// 删除单词/图片/错题后调用，避免下次进入仍显示已删除的项。
   Future<void> clearClassCaches(String classId) async {
-    for (final key in [
+    final keys = <String>[
       'cache_words_$classId',
       'cache_words_ts_$classId',
       'cache_wrong_words_$classId',
       'cache_wrong_words_ts_$classId',
       'cache_gallery_$classId',
       'cache_gallery_ts_$classId',
-    ]) {
+      'cache_gallery_total_$classId',
+      'cache_gallery_rev_$classId',
+      'cache_library_meta_$classId',
+      'cache_library_meta_ts_$classId',
+      'cache_tasks_${classId}_pending',
+      'cache_tasks_ts_${classId}_pending',
+      'cache_tasks_${classId}_history',
+      'cache_tasks_ts_${classId}_history',
+    ];
+    for (final t in const ['word', 'sentence', 'essay']) {
+      keys.add('cache_kb_${classId}_$t');
+      keys.add('cache_kb_ts_${classId}_$t');
+    }
+    for (final key in keys) {
       await _p.remove(key);
     }
     // 史记/个人列传缓存按「班级 + 月份」分片，需按前缀批量清
@@ -132,11 +145,108 @@ class StorageService {
     return null;
   }
 
+  // ── 2.4.4：知识库分类型缓存（单词 / 句子 / 作文统一入缓存，不再只缓存单词）──
+
+  List<Map<String, dynamic>>? _readList(String key, String tsKey) {
+    final ts = _p.getInt(tsKey);
+    if (ts == null) return null;
+    if (DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(ts)) >=
+        _cacheTtl) {
+      return null;
+    }
+    final raw = _p.getString(key);
+    if (raw == null) return null;
+    try {
+      return (jsonDecode(raw) as List)
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeList(
+      String key, String tsKey, List<Map<String, dynamic>> list) async {
+    await _p.setString(key, jsonEncode(list));
+    await _p.setInt(tsKey, DateTime.now().millisecondsSinceEpoch);
+  }
+
+  Future<void> cacheKb(
+      String classId, String type, List<Map<String, dynamic>> items) async {
+    await _writeList('cache_kb_${classId}_$type',
+        'cache_kb_ts_${classId}_$type', items);
+    if (type == 'word') {
+      // 兼容旧版：旧 key 仅用于回退读取；新版以 cache_kb_* 为准
+      await cacheWords(classId, items);
+    }
+  }
+
+  List<Map<String, dynamic>>? getCachedKb(String classId, String type) {
+    final list =
+        _readList('cache_kb_${classId}_$type', 'cache_kb_ts_${classId}_$type');
+    if (list != null) return list;
+    // 旧版本只缓存过单词：升级后首次启动仍能秒开
+    if (type == 'word') return getCachedWords(classId);
+    return null;
+  }
+
+  Future<void> cacheTasks(
+      String classId, String type, List<Map<String, dynamic>> tasks) async {
+    await _writeList('cache_tasks_${classId}_$type',
+        'cache_tasks_ts_${classId}_$type', tasks);
+  }
+
+  List<Map<String, dynamic>>? getCachedTasks(String classId, String type) {
+    return _readList('cache_tasks_${classId}_$type',
+        'cache_tasks_ts_${classId}_$type');
+  }
+
+  Future<void> cacheLibraryMeta(
+      String classId, Map<String, dynamic> meta) async {
+    await _p.setString('cache_library_meta_$classId', jsonEncode(meta));
+    await _p.setInt('cache_library_meta_ts_$classId',
+        DateTime.now().millisecondsSinceEpoch);
+  }
+
+  Map<String, dynamic>? getCachedLibraryMeta(String classId) {
+    final ts = _p.getInt('cache_library_meta_ts_$classId');
+    if (ts == null) return null;
+    if (DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(ts)) >=
+        _cacheTtl) {
+      return null;
+    }
+    final raw = _p.getString('cache_library_meta_$classId');
+    if (raw == null) return null;
+    try {
+      final d = jsonDecode(raw);
+      return d is Map<String, dynamic> ? d : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> cacheGalleryRev(String classId, String rev) async {
+    await _p.setString('cache_gallery_rev_$classId', rev);
+  }
+
+  String? getCachedGalleryRev(String classId) {
+    return _p.getString('cache_gallery_rev_$classId');
+  }
+
   Future<void> cacheGallery(
-      String classId, List<Map<String, dynamic>> items) async {
+      String classId, List<Map<String, dynamic>> items,
+      {int? total}) async {
     await _p.setString('cache_gallery_$classId', jsonEncode(items));
     await _p.setInt(
         'cache_gallery_ts_$classId', DateTime.now().millisecondsSinceEpoch);
+    // 2.4.4：图集总数（服务端 total）单独缓存，分页只加载了前 50 条也能显示真实总数
+    if (total != null) {
+      await _p.setInt('cache_gallery_total_$classId', total);
+    }
+  }
+
+  int? getCachedGalleryTotal(String classId) {
+    return _p.getInt('cache_gallery_total_$classId');
   }
 
   List<Map<String, dynamic>>? getCachedGallery(String classId) {

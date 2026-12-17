@@ -250,17 +250,14 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget _buildGalleryMatchCard(GalleryItem g) {
     return HandDrawnCard(
       padding: EdgeInsets.zero,
+      // 2.4.4：搜索到图片后点开直接进入详情页（不再跳图集页定位，定位在分列瀑布流下总是找不准）
       onTap: () {
-        if (widget.onGalleryFound != null) {
-          widget.onGalleryFound!(g);
-        } else {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => GalleryScreen(openItemId: g.id, focusItem: g),
-            ),
-          );
-        }
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => GalleryViewerScreen(item: g),
+          ),
+        );
       },
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,

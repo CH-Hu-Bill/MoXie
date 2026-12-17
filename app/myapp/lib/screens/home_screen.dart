@@ -32,7 +32,12 @@ class _HomeScreenState extends State<HomeScreen> {
   final _lifeKey = GlobalKey<LifeScreenState>();
   final ValueNotifier<GalleryItem?> _galleryFocus = ValueNotifier(null);
 
+  /// 2.4.4：Tab 首次访问才创建（IndexedStack 不用的 Tab 不挂载）
+  /// ——启动时不再同时请求学习/生活/搜索/画廊/我的 5 个页面，避免刚进 APP 就狂下数据。
+  final Set<int> _mountedTabs = {0};
+
   void _onWordFound(WordMatch word) {
+    _mountedTabs.add(0);
     setState(() => _currentIndex = 0);
     // 等 tab 切换完成渲染后再定位，避免 IndexedStack 中滚动上下文未就绪
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -46,6 +51,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _onGalleryFound(GalleryItem item) {
+    _mountedTabs.add(3);
     setState(() => _currentIndex = 3);
     // 先清空再写入，确保连续点同一条也能触发定位；切 Tab 完成后再投递
     _galleryFocus.value = null;
@@ -58,24 +64,38 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_currentIndex == 1 && index != 1) {
       _lifeKey.currentState?.resetToInitial();
     }
+    _mountedTabs.add(index);
     setState(() => _currentIndex = index);
     // 每次切换底部 tab 触发超级霸屏
     AnnouncementService.instance.triggerFullscreen();
   }
 
-  late final _screens = [
-    StudyScreen(key: _studyKey),
-    LifeScreen(key: _lifeKey),
-    SearchScreen(
-      onWordFound: _onWordFound,
-      onGalleryFound: _onGalleryFound,
-    ),
-    GalleryScreen(
-      focusListenable: _galleryFocus,
-      onCountChanged: _onGalleryCount,
-    ),
-    const ProfileScreen(),
-  ];
+  List<Widget> _buildScreens() {
+    return [
+      _mountedTabs.contains(0)
+          ? StudyScreen(key: _studyKey, active: _currentIndex == 0)
+          : const SizedBox.shrink(),
+      _mountedTabs.contains(1)
+          ? LifeScreen(key: _lifeKey, active: _currentIndex == 1)
+          : const SizedBox.shrink(),
+      _mountedTabs.contains(2)
+          ? SearchScreen(
+              onWordFound: _onWordFound,
+              onGalleryFound: _onGalleryFound,
+            )
+          : const SizedBox.shrink(),
+      _mountedTabs.contains(3)
+          ? GalleryScreen(
+              focusListenable: _galleryFocus,
+              onCountChanged: _onGalleryCount,
+              active: _currentIndex == 3,
+            )
+          : const SizedBox.shrink(),
+      _mountedTabs.contains(4)
+          ? const ProfileScreen()
+          : const SizedBox.shrink(),
+    ];
+  }
 
   static const _tabTitles = ['学习', '生活', '搜索', '画廊', '我的'];
 
@@ -242,7 +262,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Expanded(
             child: IndexedStack(
               index: _currentIndex,
-              children: _screens,
+              children: _buildScreens(),
             ),
           ),
         ],

@@ -15,7 +15,10 @@ import '../../widgets/hand_drawn.dart';
 import '../../widgets/rich_text_editor.dart';
 
 class LifeScreen extends StatefulWidget {
-  const LifeScreen({super.key});
+  /// 2.4.4：当前 Tab 是否正在显示（非显示时不轮询历史数据）
+  final bool active;
+
+  const LifeScreen({super.key, this.active = true});
 
   @override
   State<LifeScreen> createState() => LifeScreenState();
@@ -25,12 +28,12 @@ class LifeScreenState extends State<LifeScreen> {
   final _storage = StorageService();
 
   void resetToInitial() {
+    // 2.4.4：离开生活 Tab 只重置界面状态，不再顺手请求三个历史接口
     setState(() {
       _selectedDate = null;
       _isEditing = false;
       _viewMode = false;
     });
-    _loadData();
   }
 
   int _tab = 0;
@@ -56,15 +59,25 @@ class LifeScreenState extends State<LifeScreen> {
   static const _moods = ['😊', '🥰', '😌', '😢', '😤', '🤩', '😴'];
   static const _weathers = ['☀️', '⛅', '☁️', '🌧️', '⛈️', '🌨️', '🌬️'];
 
-  Timer? _refreshTimer;
+  DateTime? _lastLoadedAt;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadData());
-    _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
-      if (!_isEditing) _loadData();
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadData(force: true));
+  }
+
+  @override
+  void didUpdateWidget(covariant LifeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.active && widget.active) {
+      // 切回生活 Tab：30 秒内不重复请求；有缓存先秒开
+      final last = _lastLoadedAt;
+      if (last == null ||
+          DateTime.now().difference(last) > const Duration(seconds: 30)) {
+        _loadData();
+      }
+    }
   }
 
   @override
@@ -72,14 +85,20 @@ class LifeScreenState extends State<LifeScreen> {
     _editTitleCtrl.dispose();
     _editLocationCtrl.dispose();
     _editTagsCtrl.dispose();
-    _refreshTimer?.cancel();
     super.dispose();
   }
 
-  Future<void> _loadData() async {
+  Future<void> _loadData({bool force = false}) async {
     final auth = context.read<AuthProvider>();
     final classId = auth.currentClassId;
     if (classId == null || classId.isEmpty) return;
+    // 2.4.4：去掉原先每 10 秒无条件重拉 3 个历史接口（哪怕不在生活 Tab）的流量大户
+    if (!force &&
+        _lastLoadedAt != null &&
+        DateTime.now().difference(_lastLoadedAt!) <
+            const Duration(seconds: 30)) {
+      return;
+    }
 
     final monthStr =
         '${_calendarMonth.year}-${_calendarMonth.month.toString().padLeft(2, '0')}';
@@ -141,6 +160,8 @@ class LifeScreenState extends State<LifeScreen> {
           classId, monthStr, personalRaw, classRaw, vlogsRaw);
     }
 
+    _lastLoadedAt = DateTime.now();
+    if (!mounted) return;
     setState(() => _loading = false);
   }
 
@@ -150,7 +171,7 @@ class LifeScreenState extends State<LifeScreen> {
           DateTime(_calendarMonth.year, _calendarMonth.month + delta);
       _selectedDate = null;
     });
-    _loadData();
+    _loadData(force: true);
   }
 
   bool _hasEntryOnDate(String dateStr) {
@@ -236,7 +257,7 @@ class LifeScreenState extends State<LifeScreen> {
         child: _loading && !hasAnyData
             ? const LoadingOverlay(message: '加载中...')
             : RefreshIndicator(
-                onRefresh: _loadData,
+                onRefresh: () => _loadData(force: true),
                 color: AppColors.red,
                 child: SingleChildScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
@@ -521,7 +542,7 @@ class LifeScreenState extends State<LifeScreen> {
       final monthStr =
           '${_calendarMonth.year}-${_calendarMonth.month.toString().padLeft(2, '0')}';
       await _storage.clearHistoryCache(classId, monthStr);
-      _loadData();
+      _loadData(force: true);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('保存成功')),

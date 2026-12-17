@@ -6,7 +6,9 @@ import '../../config/api_config.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/hand_drawn.dart';
 import '../class_selection_screen.dart';
+import '../endpoint_setup_screen.dart';
 import '../../services/media_cache.dart';
+import '../../services/storage_service.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -81,6 +83,35 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ],
       ),
     );
+  }
+
+  /// 2.4.4：在设置里直接修改请求网址（不用再清数据重来）
+  Future<void> _editServerUrl() async {
+    final before = ApiConfig.baseUrl;
+    final auth = context.read<AuthProvider>();
+    final classId = auth.currentClassId;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => EndpointSetupScreen(
+          editing: true,
+          onConfigured: () {
+            if (mounted) Navigator.of(context).pop();
+          },
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {});
+    if (ApiConfig.baseUrl != before) {
+      // 换了服务器：清掉旧班级缓存并退出登录，回到登录页重新登录新服务器
+      if (classId != null && classId.isNotEmpty) {
+        await StorageService().clearClassCaches(classId);
+      }
+      if (!mounted) return;
+      await auth.logout();
+      return;
+    }
   }
 
   Future<void> _checkVersion() async {
@@ -258,6 +289,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 subtitle: '授权后其他用户和班级成员可以查看你的个人史记',
                 value: user?.consent ?? false,
                 onChanged: (val) => auth.setGlobalConsent(val),
+              ),
+            ]),
+            const SizedBox(height: 16),
+            _buildSection('连接', [
+              _buildItem(
+                icon: Icons.link,
+                title: '请求网址',
+                subtitle:
+                    ApiConfig.baseUrl.isEmpty ? '未设置' : ApiConfig.baseUrl,
+                onTap: _editServerUrl,
               ),
             ]),
             const SizedBox(height: 16),

@@ -42,23 +42,16 @@ jobs:
           fi
 
       - name: Create API config
-        env:
-          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+        # 2.4.4：不再注入默认服务器地址，首次启动为空输入框由用户填写
         run: |
-          if [ -z "$API_BASE_URL" ]; then
-            echo "API_BASE_URL secret not set, using example config"
-            cp lib/config/api_config.example.dart lib/config/api_config.dart
-          else
-            echo "Generating api_config.dart from secret"
-            cat > lib/config/api_config.dart <<EOF
+          cat > lib/config/api_config.dart <<EOF
           class ApiConfig {
-            static String baseUrl = '$API_BASE_URL';
+            static String baseUrl = '';
             static String get apiEndpoint => '\$baseUrl/app_api.php';
             static const String appVersion = '${{ steps.version.outputs.version }}';
             static const String minWebVersion = '2.0.0';
           }
           EOF
-          fi
 
       - name: Decode signing keystore
         env:
@@ -112,19 +105,22 @@ jobs:
           body: |
             ## v${{ steps.version.outputs.version }}
 
-            ### 2.4.3 更新（实测问题修复）
-            - **图集上传卡片重做**：改为网页端同款布局（文件名 → 原图|预览 → 压缩/不压缩 → 参数面板在下方），
-              卡片边框/阴影与按钮清晰可见，辅助文字颜色加深，不再出现看不到卡片/按钮的问题
-            - **多文件上传修复**：文件选择改用标准扩展名+MIME过滤；上传页不再无限滚动，多文件全部可见可滚到底；
-              新增多文件组件测试
-            - **取消上传**：视频正在本地压缩时点取消会立即中止压缩并清理临时文件，再取消上传
-            - **压缩状态**：服务端自动清理超时未完成的压缩标记；APP 不再拦截「压缩中」的视频播放（可在角标提示）
-            - **省流量**：图片列表/搜索改用 480px 缩略图（Web 与 APP 网格均生效，点开大图才加载原图）；
-              缓存容量按索引安全淘汰，减少重复下载
+            ### 2.4.4 更新（实测问题修复）
+            - **图集上传进度重做**：压缩与上传分开两个进度条——压缩阶段显示「正在压缩哪张图/视频 + 进度」，
+              上传阶段显示「正在上传哪个文件 + 字节进度」，文案更直观
+            - **上传提速**：上传连接复用（分片共用 keep-alive 长连接）；自动预览压缩与上传不再重复压缩同一张图；
+              取消上传会立即中止本地视频压缩并清理临时文件
+            - **图集总数修复**：顶部栏显示服务端真实总数（此前只统计已加载的第一页，所以一直显示 50）
+            - **搜索图片直达详情**：搜索结果点开直接进入图片详情页（可编辑描述/删除）
+            - **首次启动不预填网址**：输入框留空由用户填写；「我的 → 请求网址」可随时修改服务器地址
+              （修改后自动退出旧账号，请在新服务器重新登录）
+            - **缓存与省流量**：Tab 按需加载（启动不再同时请求学习/生活/搜索/图集/我的）；
+              生活页去掉每 10 秒无条件刷新；单词/句子/作文/错题/任务/元数据全部写入本地缓存并先显示缓存再静默刷新；
+              图集列表用指纹比对，没有变化时不再重复拉列表；普通接口复用长连接
 
             ### 说明
             - 请按手机架构选择安装包：大多数手机选 `arm64-v8a`，较旧手机选 `armeabi-v7a`
-            - 需要 Web 端 2.0.0 及以上（推荐 2.4.3）
+            - 需要 Web 端 2.0.0 及以上（推荐 2.4.4）
           files: |
             app/myapp/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
             app/myapp/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk

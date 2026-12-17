@@ -10,7 +10,14 @@ import '../services/storage_service.dart';
 class EndpointSetupScreen extends StatefulWidget {
   final VoidCallback onConfigured;
 
-  const EndpointSetupScreen({super.key, required this.onConfigured});
+  /// 2.4.4：true = 从「我的 → 请求网址」进入修改（带返回键，按钮叫「保存」）
+  final bool editing;
+
+  const EndpointSetupScreen({
+    super.key,
+    required this.onConfigured,
+    this.editing = false,
+  });
 
   @override
   State<EndpointSetupScreen> createState() => _EndpointSetupScreenState();
@@ -23,8 +30,9 @@ class _EndpointSetupScreenState extends State<EndpointSetupScreen> {
   @override
   void initState() {
     super.initState();
+    // 2.4.4：首次进入不再默认填网址（空输入框让用户自己填）；编辑时显示当前保存的地址
     _controller = TextEditingController(
-      text: StorageService().getServerBaseUrl() ?? ApiConfig.baseUrl,
+      text: StorageService().getServerBaseUrl() ?? '',
     );
   }
 
@@ -67,6 +75,7 @@ class _EndpointSetupScreenState extends State<EndpointSetupScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      appBar: widget.editing ? AppBar(title: const Text('修改请求网址')) : null,
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
@@ -79,11 +88,12 @@ class _EndpointSetupScreenState extends State<EndpointSetupScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      '连接服务器',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
+                    if (!widget.editing)
+                      Text(
+                        '连接服务器',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
                     const SizedBox(height: 10),
                     const Text(
                       '请填写你电脑上运行的 ListenWrite 服务地址（HTTP/HTTPS 均可）。\n例如 http://192.168.1.5:8000',
@@ -105,9 +115,9 @@ class _EndpointSetupScreenState extends State<EndpointSetupScreen> {
                     const SizedBox(height: 18),
                     FilledButton(
                       onPressed: _save,
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 6),
-                        child: Text('保存并进入'),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Text(widget.editing ? '保存' : '保存并进入'),
                       ),
                     ),
                   ],

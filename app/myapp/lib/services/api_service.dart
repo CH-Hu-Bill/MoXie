@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -6,6 +7,7 @@ import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
 
 /// 上传取消令牌：取消时关闭当前请求的 http.Client，并让分片循环尽快停止。
+/// 2.4.4：同一令牌复用同一个 Client（分片上传共用一条 keep-alive 连接，减少握手耗时）
 class LwCancelToken {
   bool cancelled = false;
   http.Client? _client;
@@ -16,21 +18,10 @@ class LwCancelToken {
     }
   }
 
-  void attach(http.Client client) {
-    _client = client;
-    if (cancelled) {
-      try {
-        client.close();
-      } catch (_) {}
-    }
-  }
+  http.Client ensureClient() => _client ??= http.Client();
 
-  void detach(http.Client client) {
-    if (identical(_client, client)) _client = null;
-  }
-
-  void cancel() {
-    cancelled = true;
+  /// 关闭当前连接（超时/上传结束/取消时调用）；不标记取消
+  void closeClient() {
     final c = _client;
     _client = null;
     if (c != null) {
@@ -38,6 +29,37 @@ class LwCancelToken {
         c.close();
       } catch (_) {}
     }
+  }
+
+  void cancel() {
+    cancelled = true;
+    closeClient();
+  }
+}
+
+/// 带发送进度的 multipart 请求：统计已经写出的字节数，用于「上传进度」百分比。
+class LwProgressMultipartRequest extends http.MultipartRequest {
+  final void Function(int sent, int total)? onProgress;
+
+  LwProgressMultipartRequest(super.method, super.url, {this.onProgress});
+
+  @override
+  http.ByteStream finalize() {
+    final total = contentLength;
+    final inner = super.finalize();
+    final cb = onProgress;
+    if (cb == null || total <= 0) return inner;
+    var sent = 0;
+    final stream = inner.transform(
+      StreamTransformer<List<int>, List<int>>.fromHandlers(
+        handleData: (chunk, sink) {
+          sent += chunk.length;
+          cb(sent > total ? total : sent, total);
+          sink.add(chunk);
+        },
+      ),
+    );
+    return http.ByteStream(stream);
   }
 }
 
@@ -100,6 +122,9 @@ class ApiService {
     return _handleResponse(response);
   }
 
+  /// 普通请求共用一个长连接 Client（省去每次重新握手/TLS 协商，轮询更省流量）
+  static final http.Client _sharedClient = http.Client();
+
   Future<http.Response> _sendRequest(
     http.BaseRequest request,
     Duration timeout,
@@ -107,37 +132,26 @@ class ApiService {
     LwCancelToken? cancelToken,
   }) async {
     cancelToken?.throwIfCancelled();
-    if (cancelToken == null) {
-      final streamedResponse = await request.send().timeout(
-            timeout,
-            onTimeout: () => throw ApiException(timeoutMessage),
-          );
-      return http.Response.fromStream(streamedResponse);
-    }
-    final client = http.Client();
-    cancelToken.attach(client);
+    final client =
+        cancelToken != null ? cancelToken.ensureClient() : _sharedClient;
     try {
       final streamedResponse = await client.send(request).timeout(
         timeout,
         onTimeout: () {
-          client.close();
+          // 上传令牌：超时即关闭连接，下一次请求会重新建连；普通请求的共享 Client 不关闭
+          if (cancelToken != null) cancelToken.closeClient();
           throw ApiException(timeoutMessage);
         },
       );
       final response = await http.Response.fromStream(streamedResponse);
-      cancelToken.throwIfCancelled();
+      cancelToken?.throwIfCancelled();
       return response;
     } catch (e) {
-      if (cancelToken.cancelled) {
+      if (cancelToken?.cancelled == true) {
         throw ApiException('已取消上传', code: 'CANCELLED');
       }
       if (e is ApiException) rethrow;
       rethrow;
-    } finally {
-      cancelToken.detach(client);
-      try {
-        client.close();
-      } catch (_) {}
     }
   }
 
@@ -176,9 +190,11 @@ class ApiService {
     Map<String, String> fields,
     Map<String, File> files, {
     LwCancelToken? cancelToken,
+    void Function(int sent, int total)? onProgress,
   }) async {
     final uri = Uri.parse(ApiConfig.apiEndpoint);
-    final request = http.MultipartRequest('POST', uri);
+    final request =
+        LwProgressMultipartRequest('POST', uri, onProgress: onProgress);
 
     request.fields['action'] = action;
     fields.forEach((key, value) {
@@ -591,6 +607,7 @@ class ApiService {
     bool compress = false,
     int compressQuality = 80,
     LwCancelToken? cancelToken,
+    void Function(double fraction)? onProgress,
   }) {
     final fields = <String, String>{
       'class_id': classId,
@@ -605,8 +622,19 @@ class ApiService {
       fields['is_live'] = '1';
       files['live_video'] = liveVideo;
     }
-    return _postWithFiles('save_gallery', fields, files,
-        cancelToken: cancelToken);
+    return _postWithFiles(
+      'save_gallery',
+      fields,
+      files,
+      cancelToken: cancelToken,
+      onProgress: onProgress == null
+          ? null
+          : (sent, total) {
+              if (total > 0 && sent > 0) {
+                onProgress((sent / total).clamp(0.0, 1.0).toDouble());
+              }
+            },
+    );
   }
 
   /// 分片上传图集文件（8MB/片，支持到 1GB）。

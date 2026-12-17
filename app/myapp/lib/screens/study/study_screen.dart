@@ -13,7 +13,10 @@ import 'task_detail_screen.dart';
 import 'essay_detail_screen.dart';
 
 class StudyScreen extends StatefulWidget {
-  const StudyScreen({super.key});
+  /// 2.4.4：当前 Tab 是否正在显示（非显示时不轮询 get_rev，省流量）
+  final bool active;
+
+  const StudyScreen({super.key, this.active = true});
 
   @override
   State<StudyScreen> createState() => StudyScreenState();
@@ -87,12 +90,19 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
       _kbScroll[t] = ScrollController();
     }
     WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => _loadAll(initial: true));
+    // 2.4.4：首次加载统一由 didChangeDependencies 触发（原先这里与它各触发一次，启动时重复请求两遍）
     // S3：每 10s 拉一次区块指纹（get_rev），只重载变化的那一块
     _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
-      _pollRevs();
+      if (widget.active) _pollRevs();
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant StudyScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.active && widget.active) {
+      _pollRevs();
+    }
   }
 
   @override
@@ -107,7 +117,7 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _pollRevs();
+    if (state == AppLifecycleState.resumed && widget.active) _pollRevs();
   }
 
   @override
@@ -194,22 +204,58 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
 
   // ── 数据加载 ──
 
+  /// 单词/句子/作文统一的缓存序列化字段（Word.fromJson 可完整还原）
+  static Map<String, dynamic> _wordToMap(Word w) => {
+        'id': w.id,
+        'word': w.word,
+        'meaning': w.meaning,
+        'pos': w.pos,
+        'type': w.type,
+        'title': w.title,
+        'mindmap': w.mindmap,
+        'is_wrong': w.isWrong,
+        'is_favorite': w.isFavorite,
+      };
+
   Future<void> _loadAll({bool initial = false}) async {
     final auth = context.read<AuthProvider>();
     final classId = auth.currentClassId;
     if (classId == null || classId.isEmpty) return;
 
     if (initial) {
-      // 缓存只用于「单词」板块首屏秒开；句子/作文量小，直接取网络
-      final cached = _storage.getCachedWords(classId);
-      if (cached != null &&
-          cached.isNotEmpty &&
-          cached.every((e) => e['type'] != null)) {
-        setState(() {
-          _kb['word'] = cached.map((e) => Word.fromJson(e)).toList();
-          _kbLoaded['word'] = true;
-        });
+      // 2.4.4：单词 / 句子 / 作文 / 错题 / 任务 / 元数据全部先读缓存秒开，再后台静默刷新
+      bool restored = false;
+      for (final t in _kbTypes) {
+        final cached = _storage.getCachedKb(classId, t);
+        if (cached != null && cached.isNotEmpty) {
+          _kb[t] = cached.map((e) => Word.fromJson(e)).toList();
+          _kbLoaded[t] = true;
+          restored = true;
+        }
       }
+      final cachedWrong = _storage.getCachedWrongWords(classId);
+      if (cachedWrong != null && cachedWrong.isNotEmpty) {
+        _wrongWords = cachedWrong
+            .map((e) => Word.fromJson(e).copyWith(isWrong: true))
+            .toList();
+        restored = true;
+      }
+      final cachedPending = _storage.getCachedTasks(classId, 'pending');
+      if (cachedPending != null && cachedPending.isNotEmpty) {
+        _pendingTasks = cachedPending.map((e) => Task.fromJson(e)).toList();
+        restored = true;
+      }
+      final cachedHistory = _storage.getCachedTasks(classId, 'history');
+      if (cachedHistory != null && cachedHistory.isNotEmpty) {
+        _historyTasks = cachedHistory.map((e) => Task.fromJson(e)).toList();
+        restored = true;
+      }
+      final cachedMeta = _storage.getCachedLibraryMeta(classId);
+      if (cachedMeta != null) {
+        _applyMetaData(cachedMeta);
+        restored = true;
+      }
+      if (restored && mounted) setState(() {});
     }
     _loadMeta(classId);
     _loadKb(classId, _kbTypes[_kbTab], reset: true);
@@ -225,6 +271,7 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
       setState(() {
         _applyMetaData(data);
       });
+      _storage.cacheLibraryMeta(classId, data);
       if (locate) _maybeAutoLocateCurrent();
     } catch (_) {}
   }
@@ -282,27 +329,22 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
       // 不会再出现"启动后 10 秒内变化被当成基线吞掉"的情况。
       final rev = (data['rev'] ?? '').toString();
       if (reset && rev.isNotEmpty) _revs['words'] = rev;
-      if (reset && type == 'word') {
-        _storage.cacheWords(
-            classId,
-            _kb['word']!
-                .map((w) => {
-                      'id': w.id,
-                      'word': w.word,
-                      'meaning': w.meaning,
-                      'pos': w.pos,
-                      'type': w.type,
-                      'title': w.title,
-                    })
-                .toList());
-      }
+      // 2.4.4：单词/句子/作文都写入缓存（之前只缓存了 word）
+      _storage.cacheKb(
+        classId,
+        type,
+        _kb[type]!.map(_wordToMap).toList(),
+      );
       _maybeAutoLocateCurrent();
     } catch (e) {
       if (!mounted) return;
+      final hasCache = _kb[type]!.isNotEmpty;
       setState(() => _kbLoading[type] = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('加载失败: $e')),
-      );
+      if (!hasCache) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('加载失败: $e')),
+        );
+      }
     }
   }
 
@@ -340,6 +382,7 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
       _kbLoaded[type] = true;
       _applyMetaData(data);
     });
+    _storage.cacheKb(classId, type, merged.map(_wordToMap).toList());
     if (offset != null && controller.hasClients) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !controller.hasClients) return;
@@ -578,14 +621,17 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
     try {
       final res = await _api.getWrongWords(classId, perPage: 100);
       final data = res['data'] as Map<String, dynamic>;
-      final words = (data['words'] as List)
-          .map((w) =>
-              Word.fromJson(w as Map<String, dynamic>).copyWith(isWrong: true))
+      final raw = (data['words'] as List)
+          .map((w) => Map<String, dynamic>.from(w as Map))
+          .toList();
+      final words = raw
+          .map((w) => Word.fromJson(w).copyWith(isWrong: true))
           .toList();
       if (!mounted) return;
       if (!_sameWordList(_wrongWords, words)) {
         setState(() => _wrongWords = words);
       }
+      _storage.cacheWrongWords(classId, raw);
     } catch (_) {}
   }
 
@@ -593,22 +639,27 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
     try {
       final pendingRes = await _api.getTasks(classId, 'pending');
       final pendingData = pendingRes['data'] as Map<String, dynamic>;
-      final pending = (pendingData['tasks'] as List)
-          .map((t) => Task.fromJson(t as Map<String, dynamic>))
+      final pendingRaw = (pendingData['tasks'] as List)
+          .map((t) => Map<String, dynamic>.from(t as Map))
           .toList();
+      final pending =
+          pendingRaw.map((t) => Task.fromJson(t)).toList();
       if (!mounted) return;
       if (!_sameTaskList(_pendingTasks, pending)) {
         setState(() => _pendingTasks = pending);
       }
+      _storage.cacheTasks(classId, 'pending', pendingRaw);
       final historyRes = await _api.getTasks(classId, 'history');
       final historyData = historyRes['data'] as Map<String, dynamic>;
-      final history = (historyData['tasks'] as List)
-          .map((t) => Task.fromJson(t as Map<String, dynamic>))
+      final historyRaw = (historyData['tasks'] as List)
+          .map((t) => Map<String, dynamic>.from(t as Map))
           .toList();
+      final history = historyRaw.map((t) => Task.fromJson(t)).toList();
       if (!mounted) return;
       if (!_sameTaskList(_historyTasks, history)) {
         setState(() => _historyTasks = history);
       }
+      _storage.cacheTasks(classId, 'history', historyRaw);
     } catch (_) {}
   }
 
@@ -955,7 +1006,8 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
     final classId = context.read<AuthProvider>().currentClassId;
     final type = _kbTypes[i];
     _locateRequestType = type;
-    if (classId != null && classId.isNotEmpty && !_kbLoaded[type]!) {
+    if (classId != null && classId.isNotEmpty) {
+      // 2.4.4：切换板块先用缓存秒开，同时后台静默刷新一次（不再只信 7 天前的缓存）
       _loadKb(classId, type, reset: true);
     }
     _maybeAutoLocateCurrent();
