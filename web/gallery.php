@@ -486,6 +486,14 @@ require 'inc/header.php';
 ?>
 
 <style>
+/* 2.4.4：瀑布流改为「JS 按列分组」的瀑布流——每列内部与按行从左到右都严格按时间顺序，
+   解决了原先 CSS columns 先填满一列再填下一列、看起来右列/左列各排各的问题。 */
+#galleryGrid.gallery-grid { display: flex; align-items: flex-start; gap: 20px; }
+#galleryGrid .gallery-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+@media (max-width: 600px) {
+    #galleryGrid.gallery-grid { flex-direction: column; align-items: stretch; }
+    #galleryGrid .gallery-col { width: 100%; }
+}
 .gallery-card.search-highlight {
     box-shadow: 0 0 0 4px var(--blue), 0 0 0 8px rgba(45, 93, 161, 0.18) !important;
     outline: 3px solid var(--blue);
@@ -650,13 +658,13 @@ body.lb-open #galSortBtn { display: none !important; }
     <button type="button" id="galSortBtn" onclick="toggleGallerySort()"
             style="position:fixed;right:22px;bottom:94px;z-index:6000;min-width:120px;padding:8px 14px;font-size:15px;font-family:var(--font-body);color:var(--pencil);border:2px solid var(--pencil);border-radius:var(--wobbly-sm);box-shadow:4px 4px 0 var(--pencil);background:var(--white);cursor:pointer;white-space:nowrap;">最新在前 ↓</button>
 
-    <div class="gallery-grid" id="galleryGrid" style="display:block;columns:280px;column-gap:20px;"></div>
+    <div class="gallery-grid" id="galleryGrid"></div>
     <div class="empty-state" id="emptyState" style="display:none"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-8px;"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg><p>还没有图片，上传第一张吧</p></div>
 </div>
 
 <!-- Lightbox：左侧媒体 + 右侧描述整列。display 由 .lightbox/.lightbox.active 控制（勿内联 display:flex，否则常显关不掉）；固定定位/背景/层级必须内联补齐 -->
 <div class="lightbox" id="lightbox" onclick="closeLightbox()" style="position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:6500;align-items:center;justify-content:center;gap:26px;padding:5vh 3vw;box-sizing:border-box;">
-    <button class="btn" onclick="closeLightbox()" style="position:fixed;top:18px;right:18px;width:44px;height:44px;border-radius:50%;font-size:21px;z-index:2;display:flex;align-items:center;justify-content:center;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    <button type="button" class="btn" onclick="closeLightbox()" aria-label="关闭" title="关闭" style="position:fixed;top:18px;right:18px;width:44px;height:44px;padding:0;border-radius:50%;background:var(--white);color:var(--pencil);font-size:21px;z-index:2;display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow-md);"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
     <div id="lbMedia" onclick="event.stopPropagation()" style="flex:1 1 58%;min-width:0;height:100%;display:flex;align-items:center;justify-content:center;position:relative;">
         <img id="lbImg" src="" alt="" style="display:none;max-width:100%;max-height:100%;border:3px solid var(--pencil);border-radius:var(--wobbly);box-shadow:var(--shadow-lg);object-fit:contain;">
         <video id="lbVideo" style="display:none;max-width:100%;max-height:100%;border:3px solid var(--pencil);border-radius:var(--wobbly);box-shadow:var(--shadow-lg);background:#000;" controls playsinline preload="auto"></video>
@@ -729,6 +737,15 @@ function galleryEffectiveFile(item) {
     return item.compressed_image ? item.compressed_image : item.image;
 }
 
+var _galleryColCount = 0;
+/** 当前宽度下应分几列（与旧 CSS minmax(280px,1fr) 的断点一致） */
+function galleryColumnCount(grid) {
+    var w = (grid && grid.clientWidth) || document.documentElement.clientWidth || window.innerWidth || 1200;
+    if (w <= 600) return 1;
+    var minCard = 280, gap = 20;
+    return Math.max(1, Math.floor((w + gap) / (minCard + gap)));
+}
+
 function renderGallery() {
     var grid = document.getElementById('galleryGrid');
     var empty = document.getElementById('emptyState');
@@ -755,7 +772,7 @@ function renderGallery() {
         return;
     }
     empty.style.display = 'none';
-    grid.innerHTML = items.map(function(item, idx) {
+    var cardHtmlList = items.map(function(item, idx) {
         galleryDescMap[item.id] = item.description;
         var effectiveFile = galleryEffectiveFile(item);
         var url = 'upload.php?class_id=' + classId + '&file=' + effectiveFile;
@@ -771,6 +788,10 @@ function renderGallery() {
         var liveUrl = isLive ? ('upload.php?class_id=' + classId + '&file=' + item.live_video) : '';
         var detailUrl = isLive ? liveUrl : url;
         var detailIsMp4 = isMp4 || isLive;
+        // 2.4.4：用图片真实宽高提前占位（aspect-ratio），懒加载图片加载完不再把后面的卡片顶开，
+        // 滚动时不会出现「划一段就插进一张图 / 布局跳一下」的卡顿手感
+        var hasDim = Number(item.width) > 0 && Number(item.height) > 0;
+        var boxRatio = detailIsMp4 ? '4/3' : (hasDim ? (Number(item.width) + ' / ' + Number(item.height)) : 'auto');
         var detailThumb = isMp4 ? ('video_thumb.php?class_id=' + classId + '&file=' + effectiveFile) : (isLive ? url : '');
         var media;
         // 占位层 z-index:2 位于媒体之上；媒体加载完成后由 hideGalleryPlaceholder 隐藏
@@ -795,7 +816,7 @@ function renderGallery() {
                     ? '<video src="' + liveUrl + '" muted loop playsinline preload="none" style="position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;object-fit:cover;pointer-events:none;background:transparent;z-index:1;opacity:0;transition:opacity .25s ease;" onplaying="this.style.opacity=1;hideGalleryPlaceholder(this)" onerror="this.hidden=true"></video>'
                     : '');
         } else {
-            media = '<img src="' + gridThumbUrl + '" alt="" loading="lazy" style="display:block;width:100%;height:auto;opacity:0;transition:opacity .35s ease;position:relative;z-index:1;" onload="this.style.opacity=1;hideGalleryPlaceholder(this)" onerror="this.style.opacity=0;markGalleryError(this)">';
+            media = '<img src="' + gridThumbUrl + '" alt="" loading="lazy" style="position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .35s ease;z-index:1;" onload="this.style.opacity=1;hideGalleryPlaceholder(this)" onerror="this.style.opacity=0;markGalleryError(this)">';
         }
         var cardClick = compressing
             ? 'notifyCompressing()'
@@ -806,8 +827,8 @@ function renderGallery() {
             + (compressing ? '<span class="gif-badge" style="background:#b87500;">压缩中</span>' : '')
             + (compressedDone ? '<span class="gif-badge" style="background:#2d7a46;">已压缩</span>' : '')
             + (item.compression_status === 'failed' ? '<span class="gif-badge" style="background:#c0392b;">压缩失败</span>' : '');
-        return '<div class="card gallery-card rotate-' + (idx % 2 === 0 ? '1' : '-1') + '" data-id="' + item.id + '" onclick="' + cardClick + '" style="overflow:hidden;cursor:pointer;padding:0;break-inside:avoid;margin-bottom:20px;">'
-            + '<div class="img-wrap" style="width:100%;aspect-ratio:' + (detailIsMp4 ? '4/3' : 'auto') + ';min-height:180px;overflow:hidden;background:#f0f0f0;position:relative;">'
+        return '<div class="card gallery-card rotate-' + (idx % 2 === 0 ? '1' : '-1') + '" data-id="' + item.id + '" data-time="' + (item.uploaded_at || '') + '" onclick="' + cardClick + '" style="overflow:hidden;cursor:pointer;padding:0;">'
+            + '<div class="img-wrap" style="width:100%;aspect-ratio:' + boxRatio + ';min-height:' + (boxRatio === 'auto' ? '180px' : '0') + ';overflow:hidden;background:#f0f0f0;position:relative;">'
             + placeholder
             + media
             + badges
@@ -820,6 +841,15 @@ function renderGallery() {
             + '<button class="btn btn-sm" onclick="event.stopPropagation();editGallery(\'' + item.id + '\')" style="padding:2px 10px;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><path d="M17 3a2.828 2.828 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg></button>'
             + '<button class="btn btn-danger btn-sm" onclick="event.stopPropagation();deleteGallery(\'' + item.id + '\')">🗑️</button></span>'
             + '</div></div></div>';
+    });
+    // 2.4.4：按列分组（i % 列数），保证从左到右、从上到下都按当前排序（时间先后）排列
+    var colCount = galleryColumnCount(grid);
+    _galleryColCount = colCount;
+    var colLists = [];
+    for (var c = 0; c < colCount; c++) colLists.push([]);
+    for (var ci = 0; ci < cardHtmlList.length; ci++) colLists[ci % colCount].push(cardHtmlList[ci]);
+    grid.innerHTML = colLists.map(function(list) {
+        return '<div class="gallery-col">' + list.join('') + '</div>';
     }).join('');
     initGridVideos(); // 重渲染后重新挂视口调度（新 video 元素需要重新 observe）
 
@@ -2070,6 +2100,17 @@ setupUploadHelpers();
 })();
 
 renderGallery();
+
+// 2.4.4：窗口宽度变化导致列数变化时重新分列（只有列数变了才重排，避免抖动/重复加载）
+var _galleryResizeTimer = null;
+window.addEventListener('resize', function() {
+    clearTimeout(_galleryResizeTimer);
+    _galleryResizeTimer = setTimeout(function() {
+        var g = document.getElementById('galleryGrid');
+        if (!g) return;
+        if (galleryColumnCount(g) !== _galleryColCount) renderGallery();
+    }, 150);
+});
 </script>
 </body>
 </html>

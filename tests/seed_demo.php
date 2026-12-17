@@ -230,18 +230,21 @@ $demoPng = $uploads . '/' . $demoName;
 if (!is_file($demoPng) || $force) {
     file_put_contents($demoPng, base64_decode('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'));
 }
-jwrite($cdir . '/gallery.json', [
-    [
-        'id' => 'g1',
+// 4 条不同日期：验证瀑布流「从左到右、从上到下」按时间顺序（最近在前）排列
+$gallerySeed = [];
+foreach ([0, 1, 2, 3] as $gi) {
+    $gallerySeed[] = [
+        'id' => 'g' . ($gi + 1),
         'image' => $demoName,
-        'description' => '演示图片（自动化测试用）',
-        'uploaded_at' => $today . ' 08:30:00',
+        'description' => '演示图片 ' . ($gi + 1) . '（自动化测试用）',
+        'uploaded_at' => date('Y-m-d', strtotime('-' . $gi . ' day')) . ' 08:30:00',
         'type' => 'image',
         'width' => 320,
         'height' => 180,
         'uploader_name' => '网页',
-    ],
-]);
+    ];
+}
+jwrite($cdir . '/gallery.json', $gallerySeed);
 
 // history 不存在时给空结构，避免页面读取时走异常分支
 $historyFile = $cdir . '/history.json';

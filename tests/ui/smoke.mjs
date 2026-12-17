@@ -194,6 +194,36 @@ try {
   await page.waitForTimeout(800);
   check(await page.locator('#galleryGrid .gallery-card').count() > 0, '图集页没有渲染卡片');
   check((await page.locator('body').innerText()).indexOf('对比') < 0, '图集卡片仍出现“对比”按钮（应只在上传预览时对比）');
+  // 2.4.4：瀑布流分列后，每列内部与首行从左到右都必须严格按时间（最新在前）排序
+  const galleryOrderInfo = await page.evaluate(() => {
+    const cols = Array.from(document.querySelectorAll('#galleryGrid .gallery-col'));
+    const colTimes = cols.map((c) => Array.from(c.querySelectorAll('.gallery-card')).map((x) => x.dataset.time || ''));
+    const topRow = cols.map((c) => {
+      const card = c.querySelector('.gallery-card');
+      return card ? { t: card.dataset.time || '', x: card.getBoundingClientRect().x } : null;
+    }).filter(Boolean).sort((a, b) => a.x - b.x);
+    return { colCount: cols.length, colTimes, topTimes: topRow.map((v) => v.t) };
+  });
+  check(galleryOrderInfo.colCount >= 2, `图集瀑布流应分多列展示，实际列数：${galleryOrderInfo.colCount}`);
+  const isDesc = (arr) => arr.every((v, i) => i === 0 || !v || !arr[i - 1] || arr[i - 1] >= v);
+  galleryOrderInfo.colTimes.forEach((times, ci) => {
+    check(isDesc(times), `图集第 ${ci + 1} 列没有按时间倒序排列：${times.join(' / ')}`);
+  });
+  check(isDesc(galleryOrderInfo.topTimes), `图集首行从左到右没有按时间倒序排列：${galleryOrderInfo.topTimes.join(' / ')}`);
+  // 灯箱右上角关闭按钮的叉叉必须可见（曾被 .btn 的左右 padding 挤成 0 宽只剩白圆块）
+  await page.locator('#galleryGrid .gallery-card').first().click();
+  await page.waitForSelector('#lightbox.active');
+  await page.waitForTimeout(250);
+  const lbCloseSize = await page.evaluate(() => {
+    const b = document.querySelector('#lightbox > button');
+    const s = b && b.querySelector('svg');
+    const r = s && s.getBoundingClientRect();
+    return r ? { w: Math.round(r.width), h: Math.round(r.height) } : { w: 0, h: 0 };
+  });
+  check(lbCloseSize.w >= 12 && lbCloseSize.h >= 12, `灯箱关闭按钮的叉叉不可见：${JSON.stringify(lbCloseSize)}`);
+  await page.click('#lightbox > button');
+  await page.waitForTimeout(200);
+  check(await page.locator('#lightbox.active').count() === 0, '点击灯箱关闭按钮后灯箱未关闭');
 
   // 上传卡片：未超建议值默认「不压缩」；占位文案正确；点压缩→生成预览→单图查看；
   // 改强度不自动刷新预览，点「更新预览」才刷新
