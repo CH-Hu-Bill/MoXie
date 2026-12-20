@@ -68,6 +68,8 @@ class StorageService {
       'cache_gallery_$classId',
       'cache_gallery_ts_$classId',
       'cache_gallery_total_$classId',
+      'cache_gallery_page_$classId',
+      'cache_gallery_has_more_$classId',
       'cache_gallery_rev_$classId',
       'cache_library_meta_$classId',
       'cache_library_meta_ts_$classId',
@@ -235,7 +237,7 @@ class StorageService {
 
   Future<void> cacheGallery(
       String classId, List<Map<String, dynamic>> items,
-      {int? total}) async {
+      {int? total, int? page, bool? hasMore}) async {
     await _p.setString('cache_gallery_$classId', jsonEncode(items));
     await _p.setInt(
         'cache_gallery_ts_$classId', DateTime.now().millisecondsSinceEpoch);
@@ -243,10 +245,25 @@ class StorageService {
     if (total != null) {
       await _p.setInt('cache_gallery_total_$classId', total);
     }
+    // 2.4.5：缓存分页位置与是否还有下一页，重启后从断点继续下滑加载，不再从第 1 页重来
+    if (page != null) {
+      await _p.setInt('cache_gallery_page_$classId', page);
+    }
+    if (hasMore != null) {
+      await _p.setBool('cache_gallery_has_more_$classId', hasMore);
+    }
   }
 
   int? getCachedGalleryTotal(String classId) {
     return _p.getInt('cache_gallery_total_$classId');
+  }
+
+  int? getCachedGalleryPage(String classId) {
+    return _p.getInt('cache_gallery_page_$classId');
+  }
+
+  bool? getCachedGalleryHasMore(String classId) {
+    return _p.getBool('cache_gallery_has_more_$classId');
   }
 
   List<Map<String, dynamic>>? getCachedGallery(String classId) {

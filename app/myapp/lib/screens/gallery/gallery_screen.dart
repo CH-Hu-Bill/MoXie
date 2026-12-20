@@ -20,6 +20,26 @@ import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/hand_drawn.dart';
 
+/// 2.4.5：图集缓存恢复时的分页位置与「还有下一页」。
+/// 旧版缓存没有分页元数据时，按每页 50 条推算已加载到第几页，并优先用总条数判断是否还能继续加载。
+({int page, bool hasMore}) galleryPagingFromCache({
+  required int itemCount,
+  int? total,
+  int? cachedPage,
+  bool? cachedHasMore,
+}) {
+  const pageSize = 50;
+  final inferred = itemCount <= 0 ? 1 : (itemCount + pageSize - 1) ~/ pageSize;
+  final page = (cachedPage != null && cachedPage > 0) ? cachedPage : inferred;
+  final bool hasMore;
+  if (total != null && total >= 0) {
+    hasMore = itemCount < total;
+  } else {
+    hasMore = cachedHasMore ?? false;
+  }
+  return (page: page, hasMore: hasMore);
+}
+
 class GalleryScreen extends StatefulWidget {
   /// 从全局搜索跳转时传入：加载完成后自动定位这条图集
   final String? openItemId;
@@ -49,7 +69,7 @@ class GalleryScreen extends StatefulWidget {
   State<GalleryScreen> createState() => _GalleryScreenState();
 }
 
-class _GalleryScreenState extends State<GalleryScreen> {
+class _GalleryScreenState extends State<GalleryScreen> with WidgetsBindingObserver {
   static const _allowedExts = [
     'jpg',
     'jpeg',
@@ -71,6 +91,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
   String _galleryRev = ''; // 图集区块指纹：只有变化时才重新拉取
   bool _revPolling = false;
   bool _remoteFetching = false;
+  bool _appResumed = true; // 2.4.5：后台时不轮询指纹，回到前台再比对一次
   final _gridController = ScrollController();
   final Map<String, GlobalKey> _cardKeys = {};
   String? _highlightId;
@@ -121,6 +142,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.focusListenable?.addListener(_onExternalFocus);
     final focus = widget.focusItem;
     if (focus != null) {
@@ -139,7 +161,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     });
     // S3：10 秒轮询指纹，图集没变就不动列表（不再整表替换导致卡片闪动/滚动跳）
     _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
-      if (widget.active) _pollRev();
+      if (widget.active && _appResumed) _pollRev();
     });
   }
 
@@ -147,8 +169,20 @@ class _GalleryScreenState extends State<GalleryScreen> {
   void didUpdateWidget(covariant GalleryScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     // 切回图集 Tab：立刻比对一次指纹（没变则零列表/图片请求）
-    if (!oldWidget.active && widget.active) {
+    if (!oldWidget.active && widget.active && _appResumed) {
       _pollRev();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      final wasPaused = !_appResumed;
+      _appResumed = true;
+      // 回到前台补一次指纹比对（后台期间暂停轮询）
+      if (wasPaused && widget.active) _pollRev();
+    } else {
+      _appResumed = false;
     }
   }
 
@@ -204,42 +238,65 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.focusListenable?.removeListener(_onExternalFocus);
     _refreshTimer?.cancel();
     _gridController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadGallery({bool reset = true}) async {
+  Future<void> _loadGallery({bool reset = true, bool force = false}) async {
     final auth = context.read<AuthProvider>();
     final classId = auth.currentClassId;
     if (classId == null || classId.isEmpty) return;
 
-    final cached = _storage.getCachedGallery(classId);
-    final hasCache = cached != null && cached.isNotEmpty;
-    if (hasCache && reset) {
-      final cachedTotal = _storage.getCachedGalleryTotal(classId);
-      setState(() {
-        _items = _ensureFocus(
-          cached.map((e) => GalleryItem.fromJson(e)).toList(),
-        );
-        _total = cachedTotal ?? _items.length;
-      });
-      _notifyCount();
+    // 2.4.5：加载更多必须真正走网络分页。
+    // 2.4.4 的缓存快捷返回误拦了 reset:false，缓存存在时第二页永远拉不到，
+    // 表现为「只能看到一部分图片，滑到底也加载不了、无法继续下滑」。
+    if (!reset) {
+      if (_loading || _remoteFetching) return;
+      await _loadGalleryRemote(classId, reset: false);
+      return;
     }
 
-    // 有可用缓存时先展示，不弹全屏 loading，避免每次进入都等待网络。
-    // 2.4.4：缓存里记录了图集指纹——只问一次 get_rev，没变化就完全不走列表/图片请求。
+    final cached = _storage.getCachedGallery(classId);
+    final hasCache = cached != null && cached.isNotEmpty;
     if (hasCache) {
-      if (reset) {
-        final savedRev = _storage.getCachedGalleryRev(classId) ?? '';
-        if (savedRev.isNotEmpty) _galleryRev = savedRev;
+      final cachedTotal = _storage.getCachedGalleryTotal(classId);
+      final restored = _ensureFocus(
+        cached.map((e) => GalleryItem.fromJson(e)).toList(),
+      );
+      final paging = galleryPagingFromCache(
+        // 用缓存里实际的分页条数推算，避免临时加入的 focus 项把页码算大、跳过一页
+        itemCount: cached.length,
+        total: cachedTotal,
+        cachedPage: _storage.getCachedGalleryPage(classId),
+        cachedHasMore: _storage.getCachedGalleryHasMore(classId),
+      );
+      _galleryRev = _storage.getCachedGalleryRev(classId) ?? '';
+      setState(() {
+        _items = restored;
+        _total = cachedTotal ?? restored.length;
+        _page = paging.page;
+        _hasMore = cachedTotal != null
+            ? restored.length < cachedTotal
+            : paging.hasMore;
+        _loading = false;
+        _remoteLoadDone = true;
+      });
+      _notifyCount();
+      // 下拉刷新 / 刚上传完：强制拉一次第一页（并合并保留已加载的后续页）
+      if (force) {
+        final ok = await _loadGalleryRemote(classId, reset: true);
+        if (ok && mounted) await _primeRev(classId);
+        return;
       }
+      // 先展示缓存（含续滑分页信息），再只问一次 get_rev：没变化不拉列表、不占流量
       if (_galleryRev.isNotEmpty) {
         _pollRev();
       } else {
         // 旧版缓存没有指纹：拉一次列表建立基线（之后都走指纹比对）
-        _loadGalleryRemote(classId, reset: reset).then((ok) {
+        _loadGalleryRemote(classId, reset: true).then((ok) {
           if (ok && mounted) _primeRev(classId);
         });
       }
@@ -248,24 +305,20 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
     setState(() => _loading = true);
     try {
-      final page = reset ? 1 : _page + 1;
-      final res = await _api.getGallery(classId, page: page);
+      final res = await _api.getGallery(classId, page: 1);
       final data = res['data'] as Map<String, dynamic>;
       final items = (data['items'] as List)
           .map((e) => GalleryItem.fromJson(e as Map<String, dynamic>))
           .toList();
       setState(() {
-        if (reset) {
-          _items = _ensureFocus(items);
-        } else {
-          _items.addAll(items);
-        }
-        _page = page;
-        _hasMore = data['has_more'] ?? false;
+        _items = _ensureFocus(items);
+        _page = 1;
+        _hasMore = data['has_more'] == true;
         final apiTotal = _readTotal(data);
         if (apiTotal != null) {
           _total = apiTotal;
-        } else if (reset) {
+          _hasMore = _items.length < apiTotal;
+        } else {
           _total = _items.length;
         }
         if (data['video_preview'] is bool)
@@ -278,6 +331,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
         classId,
         _items.map((e) => e.toCacheJson()).toList(),
         total: _total,
+        page: _page,
+        hasMore: _hasMore,
       );
       MediaCache.maybeEnforceLimit();
       _primeRev(classId);
@@ -294,12 +349,14 @@ class _GalleryScreenState extends State<GalleryScreen> {
     }
   }
 
-  /// 后台静默刷新图集列表（有缓存时使用，不弹 loading，失败静默忽略）
+  /// 网络拉取图集：reset=true 刷新第一页（合并保留已加载的后续页），reset=false 追加下一页。
+  /// 有缓存时用于后台静默刷新/续滑加载，失败静默忽略，保留缓存数据。
   Future<bool> _loadGalleryRemote(String classId, {bool reset = true}) async {
     if (_remoteFetching) return false;
     _remoteFetching = true;
     try {
-      final page = reset ? 1 : _page + 1;
+      final oldPage = _page;
+      final page = reset ? 1 : oldPage + 1;
       final res = await _api.getGallery(classId, page: page);
       final data = res['data'] as Map<String, dynamic>;
       final items = (data['items'] as List)
@@ -311,6 +368,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
       setState(() {
         if (reset) {
           _items = _mergeItems(_ensureFocus(items));
+          // 合并保留了之前已加载的后续页时，页码保持旧值，避免重复拉第 2 页
+          _page = oldPage > 1 && _items.length > items.length ? oldPage : 1;
         } else {
           final existingIds = {for (final e in _items) e.id};
           for (final e in items) {
@@ -319,14 +378,16 @@ class _GalleryScreenState extends State<GalleryScreen> {
               _items.add(e);
             }
           }
+          _page = page;
         }
-        _page = page;
-        _hasMore = data['has_more'] ?? false;
         final apiTotal = _readTotal(data);
         if (apiTotal != null) {
           _total = apiTotal;
-        } else if (reset) {
-          _total = _items.length;
+          // 以「已加载条数 < 服务端总数」判断还能不能继续下滑加载，分页元数据更可靠
+          _hasMore = _items.length < apiTotal;
+        } else {
+          if (reset) _total = _items.length;
+          _hasMore = data['has_more'] == true;
         }
         if (data['video_preview'] is bool)
           _videoPreview = data['video_preview'] as bool;
@@ -345,11 +406,13 @@ class _GalleryScreenState extends State<GalleryScreen> {
         classId,
         _items.map((e) => e.toCacheJson()).toList(),
         total: _total,
+        page: _page,
+        hasMore: _hasMore,
       );
       MediaCache.maybeEnforceLimit();
       return true;
     } catch (_) {
-      // 静默刷新失败忽略，保留缓存数据
+      // 静默刷新/加载更多失败：保留已有数据，下次滚动到底还能重试
       if (mounted) setState(() => _remoteLoadDone = true);
       return false;
     } finally {
@@ -441,7 +504,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     );
     if (outcome != null) {
       if (outcome.uploaded > 0) {
-        _loadGallery(reset: true);
+        _loadGallery(reset: true, force: true);
       }
       if (mounted && (outcome.cancelled > 0 || outcome.failed > 0)) {
         var msg = '已上传 ${outcome.uploaded} 个，已取消 ${outcome.cancelled} 个';
@@ -487,6 +550,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
             setState(() {
               _items.removeWhere((e) => e.id == id);
               if (_total > 0) _total--;
+              _hasMore = _total > _items.length;
             });
             _notifyCount();
           },
@@ -752,7 +816,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
                     children: [
                       Expanded(
                         child: RefreshIndicator(
-                          onRefresh: () => _loadGallery(reset: true),
+                          onRefresh: () =>
+                              _loadGallery(reset: true, force: true),
                           color: AppColors.red,
                           child: NotificationListener<ScrollNotification>(
                             onNotification: (notif) {
@@ -760,7 +825,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
                                   notif.metrics.pixels >=
                                       notif.metrics.maxScrollExtent - 100 &&
                                   _hasMore &&
-                                  !_loading) {
+                                  !_loading &&
+                                  !_remoteFetching) {
                                 _loadGallery(reset: false);
                               }
                               return false;

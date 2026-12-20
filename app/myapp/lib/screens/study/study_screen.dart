@@ -82,6 +82,7 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
 
   Timer? _refreshTimer;
   String? _lastLoadedClassId;
+  bool _appResumed = true; // 2.4.5：后台时不轮询指纹，回到前台补一次比对
 
   @override
   void initState() {
@@ -93,14 +94,14 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
     // 2.4.4：首次加载统一由 didChangeDependencies 触发（原先这里与它各触发一次，启动时重复请求两遍）
     // S3：每 10s 拉一次区块指纹（get_rev），只重载变化的那一块
     _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
-      if (widget.active) _pollRevs();
+      if (widget.active && _appResumed) _pollRevs();
     });
   }
 
   @override
   void didUpdateWidget(covariant StudyScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!oldWidget.active && widget.active) {
+    if (!oldWidget.active && widget.active && _appResumed) {
       _pollRevs();
     }
   }
@@ -117,7 +118,13 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && widget.active) _pollRevs();
+    if (state == AppLifecycleState.resumed) {
+      final wasPaused = !_appResumed;
+      _appResumed = true;
+      if (wasPaused && widget.active) _pollRevs();
+    } else {
+      _appResumed = false;
+    }
   }
 
   @override
