@@ -6,40 +6,45 @@
 
 班级默写 + 班级史记应用。本仓库为 **monorepo**，包含 Web 端（PHP 后端 + 浏览器前端）与 APP 端（Flutter Android 客户端）。
 
-- **APP 名称**：ListenWrite　**Android 包名**：`billspace.listenwrite.flutter`　**当前版本**：`2.1.2`　**Web 版本**：`2.1.4`
+- **APP 名称**：ListenWrite　**Android 包名**：`billspace.listenwrite.flutter`　**当前版本**：`2.4.6`　**Web 版本**：`2.5.0`
 - 历史版本与更新说明见 GitHub Releases 与 Web 端 `data/app_versions.json`
 - **开源协议**：[GPL-3.0](LICENSE)
 - **本应用为本地运行设计**：原线上服务器已下线，请在本地电脑启动服务，内网设备通过局域网访问。
 
-## 功能亮点
+## 功能亮点（2.5.0）
 
-- **知识库**：单词 / 句子 / 作文三类同库，AI 补全 / 直译、CSV 导入导出、跟读发音
-- **默写任务**：看词 / 默写 / 听写三种模式，支持句子与作文；历史记录可一键重建任务
-- **班级史记**：Quill 富文本 + 手写板 + 拖拽 / 粘贴插图 + PDF / 长图导出
-- **班级图集**：图片 / GIF / MP4 / 实况照片，支持单文件与多文件上传、上传进度、视频首帧、1GB 视频分片上传、瀑布流、描述搜索（并入主页全局搜索）、点击排序、上传者显示与 7 天回收站
-- **展示大屏**：免口令壁纸链接（公告跑马灯 + 今日单词 + 「好好学习 天天向上」；图集轮播已移除）
-- **英文字体切换**：英文可在手写体与教学字体 **Andika** 之间切换（中文始终手写体）
-- **作文思维导图（实验性）**：导入作文时可选 AI 生成英文要点树，默写时看要点写全文（可切换按中文默写）
-- **本地优先**：Windows 一键安装 / 更新脚本，数据全部保存在自己电脑上
-- **音乐播放器（班级配置）**：主界面入口，手绘转场后在新标签页打开本班配置的在线播放器；不占本机服务，需联网
-- **小游戏**：内置 2048、别踩白块、拳皇（双人触屏）、人生重开模拟器、数独工坊；小游戏页顶部显示近 7 天游玩时长曲线，按班级设置每日游玩上限，每天 0 点重置
+- **安全与访问隔离（2.5.0 重点）**：严格班级闭环——班级页面/APP 接口/图集/图片/视频/缩略图/录音均需班级登录态、APP 令牌或 HMAC 签名；首页不再匿名列出班级，改用班级专属入口；AI 端点 SSRF 防护（仅 HTTPS 公网 IP、禁重定向/内网/元数据）；弱/占位 app_secret 自动替换为 CSPRNG 随机密钥；导出剔除 AI 密钥/API 密钥/大屏 token；生产默认关闭错误回显。
+- **知识库**：单词 / 句子 / 作文同库，AI 补全 / 直译、CSV 导入导出、跟读发音（跟读现已覆盖单词+句子+作文）
+- **默写任务**：展示 / 默写 / 听写；历史记录与日历不含今天，无内容日期标灰不可点
+- **班级史记**：富文本编辑器 + 手写板 + 拖拽/粘贴插图 + PDF/长图导出；个人列传
+- **班级图集**：图片 / GIF / MP4 / 实况，统一压缩卡片、压缩/上传分阶段进度、480px 缩略图省流量、按时间严格排序瀑布流、灯箱、7 天回收站；**图集公开 API 重做（必须 API 密钥，返回签名媒体地址与完整字段）**
+- **展示大屏**：只读壁纸页（班级口令或展示 token）；公告跑马灯 + 最近任务（单词/句子/作文）+「好好学习 天天向上」
+- **作业页（Web）**：And now（当天各科作业）/ 历史（不含今天、日历无内容标灰）两块大字；手写板 + AI 转文本
+- **原生字号**：设置页三档（标准/大/超大，默认大，每台设备本地记忆），单词卡片更大、留白更合理
+- **管理员后台**：全新公告管理列表 + 自定义发布/编辑模态框；**新增按班级 AI 配置**（仅管理员，密钥不回显）；APP 版本发布 / APK 上传；图集回收站；大屏与游戏时长设置
+- **本地优先**：Windows 一键安装/更新脚本，数据全保存在自己电脑；JSON 文件存储，无数据库
+- **音乐播放器**：班级配置在线地址，手绘转场后新标签打开
+- **小游戏**：2048、别踩白块、拳皇、人生重开模拟器、数独工坊，按班级每日限时
 
 ## 使用说明
 
-完整图文手册（含目录、19 章、FAQ 与参数速查）：[web/docs/使用说明.md](web/docs/使用说明.md)。部署后也可直接访问 `/help.php` 查看同一份文档；截图制作规范见 [web/docs/截图清单.md](web/docs/截图清单.md)。
+完整图文手册（含目录、20 章、FAQ 与参数速查）：[web/docs/使用说明.md](web/docs/使用说明.md)。部署后也可直接访问 `/help.php` 查看同一份文档；截图制作规范见 [web/docs/截图清单.md](web/docs/截图清单.md)。
 
-- **2.1 大版本更新说明**：[ListenWrite-2.1大版本更新说明.md](ListenWrite-2.1大版本更新说明.md)（可直接发群/转发的更新公告）
 - **小游戏说明**：[web/docs/小游戏说明.md](web/docs/小游戏说明.md)（5 款内置游戏玩法与拳皇双人按键）
 
 ## 界面预览
 
-| 功能主页 | 知识库（三板块） |
+| 功能主页 | 单词库（大字号） |
 | :---: | :---: |
-| ![功能主页](web/docs/images/08-功能主页.png) | ![知识库](web/docs/images/02-单词库.png) |
+| ![功能主页](web/docs/images/08-功能主页.png) | ![单词库](web/docs/images/02-单词库.png) |
 
-| 作文思维导图 | 展示大屏 |
+| 班级图集 | 管理员：公告/AI 配置 |
 | :---: | :---: |
-| ![作文思维导图](web/docs/images/12-作文详情-思维导图.png) | ![展示大屏](web/docs/images/25-展示大屏.png) |
+| ![图集](web/docs/images/07-图集.png) | ![管理员AI配置](web/docs/images/29c-管理员-AI配置.png) |
+
+| 作业页 | 展示大屏 |
+| :---: | :---: |
+| ![作业页](web/docs/images/33-作业首页.png) | ![展示大屏](web/docs/images/25-展示大屏.png) |
 
 | APP 单词库 | APP 作文导图 |
 | :---: | :---: |
@@ -119,13 +124,12 @@ moxie restart
 
 ## APP 端构建
 
-APP 端通过 GitHub Actions 自动构建 APK，无需本地 Flutter 环境。
+APP 端通过 GitHub Actions 自动构建 APK，无需本地 Flutter 环境。**默认不内置服务器地址**：用户首次启动在「连接服务器」页填写，之后可在「我的 → 连接 → 请求网址」修改。
 
-1. 在**你自己的 fork/仓库** Settings → Secrets → Actions 添加 `API_BASE_URL`，值为你的后端地址（如 `http://192.168.1.10:8000`，不带尾部斜杠、不带 `/app_api.php`）
-2. 手动运行 **Build APK** workflow 会产出 7 天有效的测试 artifact；推送 `app-v2.1.2` 这类 tag 才会正式发 Release 并更新 `apk-latest`
-3. 构建完成后在 Actions artifact 或仓库 **Releases** 页下载 arm64 / armv7 两个 APK
-
-> 如果未设置 `API_BASE_URL` Secret，CI 会使用 `api_config.example.dart` 中的本地地址（`127.0.0.1:8000`）。
+1. 推送 `app-v2.4.6` 这类 tag 触发 **Build APK** workflow，正式发布到 Releases 并同步 `apk-latest`；Workflow 会先跑 Flutter 分析与单元/组件测试、`APP Tests`。
+2. 在 GitHub Actions artifact 或仓库 **Releases** 页下载 arm64 / armeabi-v7a 两个 APK；大多数手机选 `arm64-v8a`。
+3. APP 2.4.6 媒体/视频请求自动附带登录令牌（Authorization: Bearer），同时服务端兼容旧版 APP 的签名媒体 URL；升级前请先在后台「APP 版本发布」把最新版填为 2.4.6。
+4. 可手动触发 **APP Emulator Smoke** 在 Android 云端模拟器真实安装启动验收。
 
 详见 [app/myapp/README.md](app/myapp/README.md)。
 
@@ -134,23 +138,22 @@ APP 端通过 GitHub Actions 自动构建 APK，无需本地 Flutter 环境。
 | 项 | 最低要求 | 建议 |
 |----|----------|------|
 | Web 后端 | **PHP 8.0+**（代码使用 `str_contains` 等 PHP 8.0 特性） | **PHP 8.2 / 8.3** |
-| Web 扩展 | GD、cURL、mbstring、fileinfo | 一键更新另需 zip；视频首帧另需 ffmpeg（可选） |
+| Web 扩展 | GD、cURL、mbstring、fileinfo、zip、**dom**（史记富文本消毒） | 视频首帧/压缩另需 ffmpeg（可选） |
 | APP | **Android 7.0（API 24）+** | Android 8.0+；CI 使用 Flutter 3.50.1 构建 |
-| Web 要求 APP | **2.0.0+** | 当前 APP 正式版 2.1.2 |
-| APP 要求 Web | **2.0.0+** | 当前 Web 正式版 2.1.4 |
+| Web 要求 APP | **2.0.0+** | 当前 APP 正式版 2.4.6 |
+| APP 要求 Web | **2.0.0+** | 当前 Web 正式版 2.5.0 |
 
-> 当前正式版本：**Web 2.1.4 / APP 2.1.2**。最低兼容版本由 `web/inc/version.php` 与 `web/data/app_versions.json` 控制。
+> 当前正式版本：**Web 2.5.0 / APP 2.4.6**。最低兼容版本由 `web/inc/version.php` 与 `web/data/app_versions.json` 控制。
 >
-> **压缩上传（2.2 重新启用）**：图片超过 **5MB**、视频超过 **40MB** 时询问是否压缩（默认压缩）。
-> Web 端图片在浏览器本地压缩（可选强度并预览效果），视频上传后由服务器转码为 H.264（顺带解决 H.265 在 Edge 播不了的问题）；APP 端图片本地压缩、视频交服务端转码。原文件保留，可随时对比。
+
 
 ## 技术栈
 
 | 模块 | 技术 |
 |------|------|
 | Web 后端 | PHP 8.0+（推荐 8.2），GD，cURL，JSON 文件存储（无数据库）；调用 ffmpeg 可执行文件生成视频首帧缩略图（可选） |
-| Web 前端 | 原生 HTML/CSS/JS，Quill 2.x 富文本编辑器（本地），按班级自定义 AI（OpenAI 兼容 / Anthropic） |
-| APP | Flutter（Dart 3.5+），Provider，flutter_quill，cached_network_image |
+| Web 前端 | 原生 HTML/CSS/JS，contenteditable 史记编辑器（本地），管理员按班级配置 AI（OpenAI 兼容 / Anthropic） |
+| APP | Flutter（Dart 3.5+），Provider，cached_network_image，video_compress，video_player |
 | APP 字体 | ZCOOL KuaiLe + Ma Shan Zheng（打包到 APK；Web 端自托管于 `web/fonts/`，另含可选英文 Andika） |
 | APP 音频 | just_audio（有道词典 TTS 在线发音） |
 | CI/CD | GitHub Actions（Flutter stable + Java 17） |
@@ -158,9 +161,9 @@ APP 端通过 GitHub Actions 自动构建 APK，无需本地 Flutter 环境。
 ## 数据存储
 
 ```
-data/
+web/data/
 ├── classes.json              # 全局班级注册表
-├── settings.json             # 全局设置（含按班级的 AI 配置 ai_{classId}）
+├── settings.json             # 全局设置（含按班级 AI 配置 ai_{classId}，仅管理员后台可改）
 ├── app_versions.json         # APP 版本发布记录
 ├── announcements.json        # 全服公告
 ├── ratelimit.json            # 限流计数
@@ -172,7 +175,9 @@ data/
 
 ## 安全
 
-- `web/inc/config.php`（含密钥）→ `.gitignore` 忽略，不入库
-- `web/data/` 运行时数据 → 忽略；`router.php` 拦截直链
-- `app/myapp/lib/config/api_config.dart`（含服务器地址）→ 忽略
-- 部署安全加固与数据说明见 [web/README.md](web/README.md)
+- `web/inc/config.php`（含 `app_secret` 与管理员口令哈希）→ `.gitignore` 忽略，不入库；请自行备份且勿外发。占位/弱 `app_secret` 会在首次请求自动替换为 64 位 CSPRNG 随机密钥。
+- `web/data/` 运行时数据 → 忽略；`router.php` 拦截直链；Nginx 部署请按 `web/README.md` 模板拒绝 `/data/`、`/inc/`、`/bin/`、`/tests/`、`/scripts/`、`/runtime/` 与 `*.json/*.md/*.zip/*.bak` 等。
+- `app/myapp/lib/config/api_config.dart` → 忽略；构建产物默认空服务器地址，不注入默认 URL。
+- 严格班级闭环：未验证口令/登录无法读取班级页面、APP 接口与媒体（图片/视频/缩略图/录音）；首页不再枚举班级；图集公开 API 默认关闭且必须密钥；展示大屏需要登录或 token。
+- 所有修改类 POST 均校验 CSRF；登录/建班/导入/图集 API 有限流；错误默认不回显（排障临时 `LW_DEBUG=1`）。
+- 部署安全加固与数据说明详见 [web/README.md](web/README.md)。

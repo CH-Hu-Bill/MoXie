@@ -653,6 +653,7 @@ class _GalleryScreenState extends State<GalleryScreen> with WidgetsBindingObserv
       imageUrl: displayUrl,
       cacheKey: MediaCache.keyOf(displayUrl),
       cacheManager: MediaCache.manager,
+      httpHeaders: MediaCache.authHeaders,
       fit: BoxFit.cover,
       memCacheWidth: 520,
       placeholder: (_, __) => Container(
@@ -1017,6 +1018,7 @@ class _LiveViewer extends StatelessWidget {
           imageUrl: item.imageUrl,
           cacheKey: MediaCache.keyOf(item.imageUrl),
           cacheManager: MediaCache.manager,
+          httpHeaders: MediaCache.authHeaders,
           fit: BoxFit.contain,
           placeholder: (_, __) => const Center(
             child: CircularProgressIndicator(color: Colors.white),
@@ -1257,6 +1259,7 @@ class _GalleryViewerScreenState extends State<GalleryViewerScreen> {
                                         cacheKey:
                                             MediaCache.keyOf(item.imageUrl),
                                         cacheManager: MediaCache.manager,
+                                        httpHeaders: MediaCache.authHeaders,
                                         fit: BoxFit.contain,
                                         placeholder: (_, __) => const Center(
                                           child: CircularProgressIndicator(
@@ -1507,6 +1510,7 @@ class _VideoThumbView extends StatelessWidget {
           imageUrl: thumbUrl,
           cacheKey: MediaCache.keyOf(thumbUrl),
           cacheManager: MediaCache.manager,
+          httpHeaders: MediaCache.authHeaders,
           fit: BoxFit.cover,
           placeholder: (_, __) => Container(
             color: AppColors.oldPaper,
@@ -1640,7 +1644,7 @@ class _VideoThumbnailState extends State<_VideoThumbnail> {
     //    注意：只在「确实没有缓存」时才预热，避免重复下载。
     VideoPlayerController? c;
     try {
-      c = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl));
+      c = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl), httpHeaders: MediaCache.authHeaders);
       _controller = c;
       await c.initialize();
       if (!mounted || _disposed) {
@@ -1833,7 +1837,7 @@ class _VideoViewerState extends State<_VideoViewer> {
     //    下次打开同一视频直接从缓存播放。
     VideoPlayerController? c;
     try {
-      c = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl));
+      c = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl), httpHeaders: MediaCache.authHeaders);
       _controller = c;
       c.addListener(_onControllerUpdate);
       await c.initialize();
@@ -1902,6 +1906,7 @@ class _VideoViewerState extends State<_VideoViewer> {
                           imageUrl: poster,
                           cacheKey: MediaCache.keyOf(poster),
                           cacheManager: MediaCache.manager,
+                          httpHeaders: MediaCache.authHeaders,
                           fit: BoxFit.contain,
                           placeholder: (_, __) => const SizedBox.shrink(),
                           errorWidget: (_, __, ___) => const SizedBox.shrink(),
@@ -1959,6 +1964,7 @@ class _VideoViewerState extends State<_VideoViewer> {
                         imageUrl: poster,
                         cacheKey: MediaCache.keyOf(poster),
                         cacheManager: MediaCache.manager,
+                        httpHeaders: MediaCache.authHeaders,
                         fit: BoxFit.contain,
                         placeholder: (_, __) => const SizedBox.shrink(),
                         errorWidget: (_, __, ___) => const SizedBox.shrink(),

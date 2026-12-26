@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/security.php';
 /**
  * APP API 的纯函数（可独立测试，不产生副作用）。
  */
@@ -56,7 +57,8 @@ function appWrongRev(array $wrongMap): string {
  * 图集指纹：条目 id、文件、描述、上传时间、类型都参与。
  */
 function appGalleryRev(array $gallery): string {
-    $sig = [];
+    // 2.5.0：媒体 URL 改为签名鉴权；加版本前缀让旧版 APP 缓存自动刷新一次拿到新链接
+    $sig = ['media-auth-v2'];
     foreach ($gallery as $it) {
         $sig[] = (string)($it['id'] ?? '') . '|' . ($it['image'] ?? '')
             . '|' . ($it['live_video'] ?? '') . '|' . ($it['compressed_image'] ?? '')
@@ -128,7 +130,7 @@ function appGalleryItemOut(array $item, string $classId, string $base): array {
     $effectiveFile = $compressedFile !== '' ? $compressedFile : $imgFile;
     $ext = strtolower(pathinfo($effectiveFile, PATHINFO_EXTENSION));
     $mediaUrl = function (string $file) use ($base, $classId): string {
-        return $base . '/upload.php?class_id=' . rawurlencode($classId) . '&file=' . rawurlencode($file);
+        return $base . '/' . lwMediaUrl($classId, $file, 'upload');
     };
 
     $isLive = $liveFile !== '' && ($item['type'] ?? '') !== 'video';
@@ -163,7 +165,7 @@ function appGalleryItemOut(array $item, string $classId, string $base): array {
         'type' => $ext === 'gif' ? 'gif' : ($isMp4 ? 'mp4' : 'static'),
         'description' => (string)($item['description'] ?? ''),
         'uploaded_at' => (string)($item['uploaded_at'] ?? ''),
-        'thumb_url' => $isMp4 ? ($base . '/video_thumb.php?class_id=' . rawurlencode($classId) . '&file=' . rawurlencode($effectiveFile)) : $staticThumb,
+        'thumb_url' => $isMp4 ? ($base . '/' . lwMediaUrl($classId, $effectiveFile, 'vthumb')) : $staticThumb,
         'live_video_url' => null,
         'uploader_name' => (string)($item['uploader_name'] ?? ''),
         'width' => (int)($item['width'] ?? 0),

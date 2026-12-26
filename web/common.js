@@ -340,6 +340,18 @@ function markInAppNav() {
     try { sessionStorage.setItem('__inapp_nav', '1'); } catch (e) {}
 }
 
+// 2.5.0：同页内的视图切换（作业 And now/历史、知识库板块、史记视图等）也触发超级霸屏
+let _fsNowTimer = null;
+function showFsNow() {
+    const ov = fsOverlayEl();
+    if (!ov) return;
+    document.documentElement.classList.add('fs-active');
+    const seconds = parseInt(ov.getAttribute('data-seconds') || '1', 10) || 1;
+    try { clearTimeout(_fsNowTimer); } catch (e) {}
+    _fsNowTimer = setTimeout(hideFs, Math.min(5, Math.max(1, seconds)) * 1000);
+}
+window.showFsNow = showFsNow;
+
 // ---------- 全局页面离场反馈 ----------
 function showPageLeaving() {
     let overlay = document.getElementById('pageLeavingOverlay');

@@ -176,7 +176,7 @@ $iniDev = Join-Path $PhpDir 'php.ini-development'
 if (-not (Test-Path $ini) -and (Test-Path $iniDev)) {
     $lines = Get-Content $iniDev | ForEach-Object {
         $l = $_ -replace '^;\s*extension_dir\s*=.*', 'extension_dir = "ext"'
-        $l = $l -replace '^;\s*extension=(curl|gd|mbstring|openssl|fileinfo|zip|exif)\b.*', 'extension=$1'
+        $l = $l -replace '^;\s*extension=(curl|gd|mbstring|openssl|fileinfo|zip|exif|dom)\b.*', 'extension=$1'
         $l
     }
     $lines += @(

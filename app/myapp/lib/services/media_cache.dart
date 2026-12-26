@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'storage_service.dart';
+
 /// 媒体缓存工具：把「同一份文件的不同访问地址」归一到同一个缓存 key。
 ///
 /// 背景（P0 缓存失效根因）：
@@ -22,6 +24,13 @@ class MediaCache {
   MediaCache._();
 
   /// 统一缓存管理器：显式配置容量与有效期，避免默认 200 条过早淘汰。
+  /// 2.4.6 严格班级闭环：媒体请求附带当前登录令牌（同时服务端链接已带 HMAC 签名，兼容旧版 APP）
+  static Map<String, String> get authHeaders {
+    final token = StorageService().getToken();
+    if (token == null || token.isEmpty) return const {};
+    return {'Authorization': 'Bearer $token'};
+  }
+
   static final CacheManager manager = CacheManager(
     Config(
       'lwMediaCache',

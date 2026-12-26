@@ -4,7 +4,7 @@
  *
  * GET video_thumb.php?class_id={classId}&file={mp4文件名}
  *
- * - 无需鉴权（与 upload.php 一致，文件名含随机数，URL 即凭证）
+ * - 2.5.0 严格闭环：与 upload.php 一致，需班级登录 Cookie / 媒体签名 / APP 令牌
  * - 缩略图由 CLI 计划任务 cron_gallery_thumbs.php（每分钟）预先生成；
  *   本接口只负责读取/输出。注意 PHP-FPM 禁用了 exec/proc_open，无法在此现场调用 ffmpeg。
  * - 未生成时返回 404，调用方应优雅降级（卡片回退为视频/占位），下个周期自动补齐
@@ -15,6 +15,14 @@ require_once 'inc/security.php';
 $classId = reqGet('class_id');
 if (!preg_match('/\A[A-Za-z0-9][A-Za-z0-9_-]*\z/D', $classId)) { http_response_code(404); exit; }
 $filename = reqGet('file');
+$classes = Database::getClasses();
+if (!isset($classes[$classId])) { http_response_code(404); exit; }
+if (!lwMediaAccessAllowed($classId, $classes[$classId], 'vthumb', (string)$filename)) {
+    http_response_code(403);
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode(['success' => false, 'error' => '无权访问该班级媒体，请先通过班级验证'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
 
 if (Database::getUploadedImagePath($classId, $filename) === null) { http_response_code(404); exit; }
 

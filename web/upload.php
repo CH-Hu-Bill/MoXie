@@ -70,6 +70,10 @@ if (!isset($classes[$classId])) uploadJsonError('班级不存在', 404);
 // GET/HEAD 请求（查看图片/视频）无需鉴权，外部 API 可直接引用
 if ($_SERVER['REQUEST_METHOD'] === 'GET' || $_SERVER['REQUEST_METHOD'] === 'HEAD') {
     $filename = reqGet('file');
+    // 2.5.0 严格班级闭环：媒体必须带班级登录 Cookie、签名 URL 或有效 APP 令牌
+    if (!lwMediaAccessAllowed($classId, $classes[$classId], 'upload', (string)$filename)) {
+        uploadJsonError('无权访问该班级图片，请先通过班级验证', 403);
+    }
     $path = Database::getUploadedImagePath($classId, $filename);
     if ($path === null) uploadJsonError('文件不存在', 404);
     $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
@@ -212,4 +216,4 @@ try {
 }
 
 header('Content-Type: application/json; charset=UTF-8');
-echo json_encode(['success' => true, 'url' => 'upload.php?class_id=' . rawurlencode($classId) . '&file=' . rawurlencode($filename)], JSON_UNESCAPED_UNICODE);
+echo json_encode(['success' => true, 'url' => lwMediaUrl($classId, $filename, 'upload')], JSON_UNESCAPED_UNICODE);

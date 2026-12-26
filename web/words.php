@@ -113,7 +113,7 @@ if (isset($_POST['action'])) {
                 'name' => (string)($p['name'] ?? '同学'),
                 'duration' => (float)($p['duration'] ?? 0),
                 'uploaded_at' => (string)($p['uploaded_at'] ?? ''),
-                'url' => 'pronunciation.php?class_id=' . rawurlencode($classId) . '&word_id=' . rawurlencode($pronWordId) . '&file=' . rawurlencode($p['file']),
+                'url' => lwMediaUrl($classId, (string)$p['file'], 'pron', (string)$pronWordId),
             ];
         }
         echo json_encode(['success' => true, 'items' => $pronItems], JSON_UNESCAPED_UNICODE);

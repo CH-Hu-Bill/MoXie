@@ -1,6 +1,12 @@
 <?php
 
 date_default_timezone_set('Asia/Shanghai');
+// 生产默认不向浏览器泄露错误/路径（安全报告 VULN-06）；本地调试可设环境变量 LW_DEBUG=1
+if (PHP_SAPI !== 'cli' && getenv('LW_DEBUG') !== '1') {
+    @ini_set('display_errors', '0');
+    @ini_set('display_startup_errors', '0');
+    @ini_set('log_errors', '1');
+}
 require_once __DIR__ . '/maintenance.php';
 
 // 维护模式：更新期间拒绝普通读写请求；管理后台/状态/版本接口保持可用。

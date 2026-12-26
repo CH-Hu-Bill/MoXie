@@ -25,30 +25,33 @@ $classes = Database::getClasses();
 if (isset($_POST['action']) && $_POST['action'] === 'verify_class_password') {
     header('Content-Type: application/json');
     requireCsrf();
-    $cid = reqPost('class_id');
-    $pw = reqPost('password');
-    if (!isset($classes[$cid])) { echo json_encode(['success' => false, 'error' => '班级不存在']); exit; }
+    $cid = (string)reqPost('class_id');
+    $pw = (string)reqPost('password');
+    if (!preg_match('/\A[A-Za-z0-9_-]{1,80}\z/D', $cid) || !isset($classes[$cid])) { echo json_encode(['success' => false, 'error' => '班级不存在']); exit; }
     $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
     list($allow, $retry) = RateLimiter::check('class_pw:' . $cid, $ip, 12, 300);
     if (!$allow) {
         echo json_encode(['success' => false, 'error' => '口令尝试过于频繁，请 ' . max(1, (int)$retry) . ' 秒后再试']);
         exit;
     }
-    $hash = $classes[$cid]['password_hash'] ?? null;
-    if (!$hash || password_verify($pw, $hash)) {
+    $hash = (string)($classes[$cid]['password_hash'] ?? '');
+    if ($hash !== '' && password_verify((string)$pw, $hash)) {
         setClassAuthCookie($cid, $classes[$cid]['auth_version'] ?? 1);
         echo json_encode(['success' => true]);
+    } elseif ($hash === '') {
+        echo json_encode(['success' => false, 'error' => '该班级尚未设置口令，请联系管理员重置口令后再登录']);
     } else {
         echo json_encode(['success' => false, 'error' => '口令错误']);
     }
     exit;
 }
 
-$currentClassId = $_COOKIE['current_class_id'] ?? null;
+$currentClassId = is_string($_COOKIE['current_class_id'] ?? null) ? (string)$_COOKIE['current_class_id'] : '';
 $switching = isset($_GET['switch']);
 $needAuth = reqGet('need_auth');
-// 如果是鉴权失败跳转来的，不自动跳转，直接显示密码输入框
-if ($currentClassId && isset($classes[$currentClassId]) && !$switching && !$needAuth) {
+// 2.5.0 严格闭环：仅当该班级签名 Cookie 仍有效时才自动进入；否则留在本页验证口令
+if ($currentClassId !== '' && isset($classes[$currentClassId]) && !$switching && !$needAuth
+    && isClassAuthenticated($currentClassId, $classes[$currentClassId])) {
     header('Location: main.php?id=' . $currentClassId);
     exit;
 }
@@ -57,7 +60,11 @@ if (isset($_POST['action']) && $_POST['action'] === 'create_class') {
     requireCsrf();
     $name = trim(reqPost('class_name'));
     $password = trim(reqPost('class_password'));
-    if ($name !== '' && mb_check_encoding($name, 'UTF-8') && mb_strlen($name) <= 30 && mb_strlen($password) >= 4 && preg_match('/^[a-zA-Z0-9]+$/', $password)) {
+    $createIp = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+    list($createAllow, $createRetry) = RateLimiter::check('class_create', $createIp, 8, 3600);
+    if (!$createAllow) {
+        $createError = '新建班级过于频繁，请 ' . max(1, (int)$createRetry) . ' 秒后再试';
+    } elseif ($name !== '' && mb_check_encoding($name, 'UTF-8') && mb_strlen($name) <= 30 && mb_strlen($password) >= 4 && preg_match('/^[a-zA-Z0-9]+$/', $password)) {
         $dup = false;
         foreach ($classes as $c) {
             if (mb_strtolower((string)($c['name'] ?? '')) === mb_strtolower($name)) { $dup = true; break; }
@@ -97,6 +104,9 @@ if (isset($_POST['action']) && $_POST['action'] === 'import_class') {
     requireCsrf();
     $newName = trim(reqPost('class_name'));
     $newPw = trim(reqPost('class_password'));
+    $importIp = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+    list($importAllow, $importRetry) = RateLimiter::check('class_import', $importIp, 4, 3600);
+    if (!$importAllow) { echo json_encode(['success' => false, 'error' => '导入班级过于频繁，请稍后再试']); exit; }
     if ($newName === '' || mb_strlen($newName) > 30) { echo json_encode(['success' => false, 'error' => '班级名称格式不正确']); exit; }
     if (mb_strlen($newPw) < 4 || !preg_match('/^[a-zA-Z0-9]+$/', $newPw)) { echo json_encode(['success' => false, 'error' => '口令需至少4位字母或数字']); exit; }
     foreach ($classes as $c) {
@@ -191,44 +201,55 @@ if (isset($_POST['action']) && $_POST['action'] === 'import_class') {
 
 $hasNoClass = empty($classes);
 $needAuth = reqGet('need_auth');
-if (!empty($createError)) {
-    $hasNoClass = $hasNoClass || true; // keep modal open via class below
-}
-if ($needAuth && isset($classes[$needAuth]) && !isClassAuthenticated($needAuth, $classes[$needAuth])) {
+$loginId = trim((string)reqGet('id'));
+if ($loginId === '' && $needAuth !== '') $loginId = (string)$needAuth;
+if ($loginId === '' && $currentClassId !== '' && isset($classes[$currentClassId])) $loginId = $currentClassId;
+if ($loginId !== '' && !isset($classes[$loginId])) $loginId = '';
+$loginClassName = $loginId !== '' ? (string)($classes[$loginId]['name'] ?? '') : '';
+if ($needAuth !== '' && isset($classes[$needAuth]) && !isClassAuthenticated($needAuth, $classes[$needAuth])) {
     echo '<script>var needAuthId = ' . json_encode($needAuth, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ';</script>';
 }
+// 2.5.0：不再向匿名访客输出全部班级列表（VULN-04）；仅回传当前链接指定的班级用于口令验证提示
 $publicClasses = [];
-foreach ($classes as $id => $class) {
-    $publicClasses[$id] = [
-        'id' => $id,
-        'name' => $class['name'] ?? '',
-        'has_password' => !empty($class['password_hash']),
-        'authenticated' => isClassAuthenticated($id, $class),
+if ($loginId !== '' && isset($classes[$loginId])) {
+    $publicClasses[$loginId] = [
+        'id' => $loginId,
+        'name' => $classes[$loginId]['name'] ?? '',
+        'has_password' => !empty($classes[$loginId]['password_hash']),
+        'authenticated' => isClassAuthenticated($loginId, $classes[$loginId]),
     ];
 }
 $csrfToken = csrfToken();
-$pageTitle = '选择班级';
+$pageTitle = '进入班级';
 require 'inc/head.php';
 ?>
 <body style="display:flex;align-items:center;justify-content:center;">
     <div style="width:90%;max-width:560px;">
-        <h1 style="text-align:center;font-family:var(--font-heading);font-size:32px;margin-bottom:24px;color:var(--pencil);">选择班级</h1>
+        <h1 style="text-align:center;font-family:var(--font-heading);font-size:32px;margin-bottom:24px;color:var(--pencil);">进入班级</h1>
         <div class="card" style="padding:20px;">
-            <?php if (empty($classes)): ?>
-                <div class="empty-state">还没有班级，点击下方按钮创建</div>
-            <?php else: ?>
-                <?php foreach ($classes as $id => $class): ?>
-                    <div class="card" style="margin-bottom:8px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:14px 18px;"
-                         onclick="selectClass('<?php echo $id; ?>')">
-                        <span style="font-family:var(--font-heading);font-size:19px;"><?php echo htmlspecialchars($class['name']); ?></span>
-                        <span style="color:var(--old-paper);font-size:21px;font-weight:700;">→</span>
-                    </div>
-                <?php endforeach; ?>
+            <?php if ($loginClassName !== ''): ?>
+                <div style="text-align:center;margin-bottom:14px;font-family:var(--font-heading);font-size:21px;color:var(--pencil);">「<?php echo htmlspecialchars($loginClassName, ENT_QUOTES, 'UTF-8'); ?>」</div>
             <?php endif; ?>
-            <div style="margin-top:16px;display:flex;gap:10px;">
-                <button class="btn btn-primary" style="flex:1;" onclick="document.getElementById('modal').classList.add('active')">+ 新建班级</button>
+            <div style="font-size:15px;color:#7d776f;line-height:1.7;margin-bottom:12px;">
+                请输入老师提供的<b>班级编号</b>与<b>班级口令</b>。班级编号是一串字母数字（例如 <code class="tag">demo001</code>），不是班级名称；也可直接打开老师发的班级链接（带 <code class="tag">?id=编号</code>）。
+            </div>
+            <div style="margin-bottom:10px;">
+                <label for="loginClassId" style="font-size:14px;color:var(--pencil);display:block;margin-bottom:4px;">班级编号</label>
+                <input type="text" id="loginClassId" class="input" value="<?php echo htmlspecialchars($loginId, ENT_QUOTES, 'UTF-8'); ?>" placeholder="例如 demo001" maxlength="80" autocomplete="username" style="width:100%;">
+            </div>
+            <div style="margin-bottom:10px;">
+                <label for="loginPassword" style="font-size:14px;color:var(--pencil);display:block;margin-bottom:4px;">班级口令</label>
+                <input type="password" id="loginPassword" class="input" placeholder="请输入班级口令" autocomplete="current-password" onkeydown="if(event.key==='Enter')loginByCode()" style="width:100%;">
+            </div>
+            <div id="loginError" style="color:var(--red);font-size:15px;min-height:22px;line-height:1.5;margin-bottom:6px;"></div>
+            <button type="button" class="btn btn-primary" id="loginBtn" onclick="loginByCode()" style="width:100%;margin-bottom:14px;">进入班级</button>
+            <div style="display:flex;gap:10px;">
+                <button class="btn btn-secondary" style="flex:1;" onclick="document.getElementById('modal').classList.add('active')">+ 新建班级</button>
                 <button class="btn btn-secondary" style="flex:1;" onclick="document.getElementById('importModal').classList.add('active')">导入班级</button>
             </div>
+            <?php if (empty($classes)): ?>
+                <div style="margin-top:12px;text-align:center;font-size:14px;color:#8a8378;">还没有班级，可以点击「新建班级」创建第一个班级。</div>
+            <?php endif; ?>
         </div>
     </div>
 
@@ -298,10 +319,39 @@ require 'inc/head.php';
 
         var pendingClassId = null;
         var pendingAutoId = (typeof needAuthId !== 'undefined' && needAuthId) ? needAuthId : null;
-
         if (pendingAutoId) {
-            showToast('班级口令已更改，请重新验证', 'warn');
-            setTimeout(function() { showPwModal(pendingAutoId); }, 1500);
+            showToast('班级口令已更改，请重新输入口令验证', 'warn');
+            setTimeout(function() { var p = document.getElementById('loginPassword'); if (p) p.focus(); }, 600);
+        }
+
+        async function loginByCode() {
+            var cid = (document.getElementById('loginClassId').value || '').trim();
+            var pw = document.getElementById('loginPassword').value || '';
+            var errEl = document.getElementById('loginError');
+            errEl.textContent = '';
+            if (!/^[A-Za-z0-9_-]+$/.test(cid)) { errEl.textContent = '请输入正确的班级编号'; return; }
+            if (pw === '') { errEl.textContent = '请输入班级口令'; return; }
+            var btn = document.getElementById('loginBtn');
+            btn.disabled = true; btn.textContent = '验证中…';
+            var fd = new FormData();
+            fd.append('action', 'verify_class_password');
+            fd.append('class_id', cid);
+            fd.append('password', pw);
+            fd.append('csrf_token', <?php echo json_encode($csrfToken); ?>);
+            try {
+                var resp = await fetch('index.php', { method: 'POST', body: fd });
+                if (!resp.ok) { errEl.textContent = '服务器错误 (' + resp.status + ')，请刷新页面重试'; btn.disabled = false; btn.textContent = '进入班级'; return; }
+                var r = await resp.json();
+                if (r.success) {
+                    document.cookie = 'current_class_id=' + encodeURIComponent(cid) + ';path=/;max-age=' + (86400 * 365) + ';SameSite=Lax';
+                    location.href = 'main.php?id=' + encodeURIComponent(cid);
+                    return;
+                }
+                errEl.textContent = r.error || '口令错误';
+            } catch (e) {
+                errEl.textContent = '网络异常，请重试';
+            }
+            btn.disabled = false; btn.textContent = '进入班级';
         }
 
         function showPwModal(classId) {
@@ -342,10 +392,6 @@ require 'inc/head.php';
                 document.getElementById('pwError').textContent = '网络异常: ' + (e.message || '请刷新重试');
             }
             btn.disabled = false; btn.textContent = '确认';
-        }
-
-        if (pendingAutoId) {
-            setTimeout(function() { showPwModal(pendingAutoId); }, 300);
         }
 
         async function importClass() {

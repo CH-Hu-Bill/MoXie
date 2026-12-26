@@ -11,7 +11,8 @@
  *   action=export_zip, groups[]=words|gallery|tasks|history|settings|pron|wrong
  *   → 直接输出 zip 下载
  *
- * 隐私：不导出任何用户账号信息（用户名/密码/个人列传/vlog）。
+ * 隐私与安全：不导出任何用户账号信息（用户名/密码/个人列传/vlog）；
+ * 2.5.0 起不导出 AI 配置（endpoint/api_key/model）、图集 API 密钥、大屏 token 等敏感项。
  * 错题仅导出「按单词聚合的计数」，不含用户标识。
  * ============================================================
  */
@@ -108,7 +109,10 @@ if (isset($_POST['action']) && $_POST['action'] === 'export_zip') {
         $sub = [];
         foreach ($allSettings as $k => $v) {
             if (strlen($k) > strlen($suffix) && substr($k, -strlen($suffix)) === $suffix) {
-                $sub[substr($k, 0, -strlen($suffix))] = $v; // 含 ai / volume / display_token / gallery_api_key 等
+                $baseKey = substr($k, 0, -strlen($suffix));
+                // 2.5.0 安全：AI 配置已提权到管理员后台；密钥/令牌类敏感项绝不进入班级导出包
+                if ($baseKey === 'ai' || $baseKey === 'ai_vision' || $baseKey === 'gallery_api_key' || $baseKey === 'display_token') continue;
+                $sub[$baseKey] = $v;
             }
         }
         $zip->addFromString('settings_class.json', exportJson($sub));

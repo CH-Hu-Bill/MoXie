@@ -217,10 +217,10 @@ if (isset($_POST['action']) && $_POST['action'] === 'search_all') {
         $galleryResults[] = [
             'id' => (string)($gItem['id'] ?? ''),
             'description' => $gDesc,
-            'image_url' => 'upload.php?class_id=' . rawurlencode($classId) . '&file=' . rawurlencode($effective),
+            'image_url' => lwMediaUrl($classId, $effective, 'upload'),
             'thumb_url' => $isVideo
-                ? ('video_thumb.php?class_id=' . rawurlencode($classId) . '&file=' . rawurlencode($effective))
-                : ('upload.php?class_id=' . rawurlencode($classId) . '&file=' . rawurlencode($effective)),
+                ? lwMediaUrl($classId, $effective, 'vthumb')
+                : lwMediaUrl($classId, $effective, 'upload'),
             'is_video' => $isVideo || (($gItem['type'] ?? '') === 'live'),
             'uploaded_at' => (string)($gItem['uploaded_at'] ?? ''),
         ];

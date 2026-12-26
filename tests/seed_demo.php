@@ -8,7 +8,7 @@
  *
  * 生成内容：
  *   - web/inc/config.php（不存在时，从 config.example.php 生成随机密钥）
- *   - 班级 demo001「演示班级」（无口令，便于自动化直接访问）
+ *   - 班级 demo001「演示班级」（口令 demo1234，自动化测试先登录再访问）
  *   - 今天的语文/数学作业 + 昨天的英语作业（覆盖作业页各视图）
  *   - 7 个单词 + 1 个已完成任务（避免其它页面空数据报错）
  *
@@ -27,6 +27,7 @@ $force = in_array('--force', $argv, true);
 $classId = 'demo001';
 $today = date('Y-m-d');
 $yesterday = date('Y-m-d', strtotime('-1 day'));
+$dayBefore = date('Y-m-d', strtotime('-2 day'));
 
 function jwrite(string $file, $value): void
 {
@@ -61,6 +62,7 @@ if (!isset($classes[$classId]) || $force) {
         'id' => $classId,
         'name' => '演示班级',
         'created_at' => date('Y-m-d H:i:s'),
+        'password_hash' => password_hash('demo1234', PASSWORD_DEFAULT),
         'auth_version' => 1,
     ];
     jwrite($classesFile, $classes);
@@ -129,32 +131,33 @@ jwrite($cdir . '/tasks.json', [
     // 跨天任务：昨天创建、今天完成 → 历史记录应按「最后操作日期（今天）」归属
     't3' => [
         'id' => 't3',
-        'date' => $yesterday,
+        'date' => $dayBefore,
         'label' => '跨天任务',
         'word_ids' => ['w4'],
         'status' => 'completed',
-        'created_at' => $yesterday . ' 16:00:00',
-        'completed_at' => $today . ' 09:30:00',
+        'created_at' => $dayBefore . ' 16:00:00',
+        'completed_at' => $yesterday . ' 09:30:00',
         'weekend_week' => '',
     ],
     // 旧版本数据：已完成但没有 completed_at → 最后操作显示「未知」
     't4' => [
         'id' => 't4',
-        'date' => $today,
+        'date' => $yesterday,
         'label' => '旧数据完成',
         'word_ids' => ['w5'],
         'status' => 'completed',
-        'created_at' => $today . ' 07:30:00',
+        'created_at' => $yesterday . ' 07:30:00',
         'weekend_week' => '',
     ],
     // 旧版本数据：今天手动取消但没有 cancelled_at → 显示「已取消」+ 未知
     't5' => [
         'id' => 't5',
-        'date' => $today,
+        'date' => $yesterday,
         'label' => '旧数据取消',
         'word_ids' => ['w6'],
         'status' => 'cancelled',
-        'created_at' => $today . ' 07:40:00',
+        'created_at' => $yesterday . ' 07:40:00',
+        'cancelled_at' => $yesterday . ' 07:45:00',
         'weekend_week' => '',
     ],
     // 旧版本数据：早于今天且无取消时间 → 按「到日期自动取消」显示，归属任务日期
@@ -185,6 +188,18 @@ if (!is_file($annFile) || $force) {
                 'target_platforms' => ['web'],
                 'mode' => 'banner',
                 'allow_close' => false,
+                'fullscreen_seconds' => 1,
+            ],
+            [
+                'id' => 'ann_demo_fs',
+                'content' => '自动化测试超级霸屏：点击 And now / 历史 时应出现，点击任意处跳过。',
+                'color' => '#2d6cdf',
+                'start_time' => date('Y-m-d 00:00:00'),
+                'end_time' => date('Y-m-d 23:59:59', strtotime('+30 day')),
+                'target_classes' => ['all'],
+                'target_platforms' => ['web'],
+                'mode' => 'fullscreen',
+                'allow_close' => true,
                 'fullscreen_seconds' => 1,
             ],
         ],

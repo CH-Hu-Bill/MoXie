@@ -31,7 +31,14 @@ $__enFont = ($__cid !== '' && lw_class_en_font($__cid) === 'andika') ? ' class="
 <link rel="shortcut icon" href="favicon.png" type="image/png">
 <script>window.LAN_URL = <?php echo json_encode(lw_lan_url()); ?>;</script>
 <script>window.LW_WEB_VERSION = <?php echo json_encode(LW_WEB_VERSION); ?>;</script>
+<script>(function(){try{var v=localStorage.getItem('lw_font_size')||'large';if(['standard','large','xlarge'].indexOf(v)<0)v='large';document.documentElement.setAttribute('data-font-size',v);}catch(e){document.documentElement.setAttribute('data-font-size','large');}})();</script>
+<style>
+/* 2.5.0 三档原生字号：每台设备本地记忆；默认「大」 */
+html[data-font-size="standard"] { zoom: 1; }
+html[data-font-size="large"] { zoom: 1.12; }
+html[data-font-size="xlarge"] { zoom: 1.25; }
+</style>
 <?php if ($requireFonts): ?>
 <!-- 字体已自托管于 web/fonts/，通过 common.css 的 @font-face 加载（无需外部 CDN） -->
 <?php endif; ?>
-<link rel="stylesheet" href="common.css?v=27">
+<link rel="stylesheet" href="common.css?v=28">

@@ -32,13 +32,13 @@
 | **默写任务** (`task.php`) | 三种模式：**看词**(show) / **默写**(hide) / **听写**(dict)；听写状态机（音量/间隔/朗读次数可调，支持暂停）；顶部按钮完成 / 取消；**跟读**（任务单词，乱序可选） |
 | **默写记录** (`history.php`) | 历史任务列表（按日期倒序）、单词详情、一键重新创建任务 |
 | **周末大礼包** | 周末从本周已完成默写中随机抽最多 20 个单词组成加练任务；本周没有完成单词时显示「真懒」，每周只创建一次 |
-| **班级史记** (`history_book.php`) | Vlog 风格日记，Quill 富文本编辑器 + 月历导航；仅今日可编辑（带时钟容差，详见下文）；个人列传（需授权）；**手写板嵌入「快捷白板 8.2.5 / ParkerStudio」的笔迹与分页引擎**（Pointer Events 统一鼠标/触摸/笔，笔压/速度模拟，白底黑色画笔，支持多页、图形、撤销/清屏；弹窗内嵌，插入时按页生成图片并依次放入 Quill；移除原版菜单、保存/加载、更多工具、板中板、插件等无关入口）；**编辑器支持拖拽图片直接上传插入**（配合原有 Ctrl+V 粘贴，绕开 Windows 触屏设备文件选择对话框卡死问题） |
+| **班级史记** (`history_book.php`) | Vlog 风格日记，contenteditable 富文本编辑器 + 月历导航；仅今日可编辑（带时钟容差，详见下文）；个人列传（需授权）；**手写板嵌入「快捷白板 8.2.5 / ParkerStudio」的笔迹与分页引擎**（Pointer Events 统一鼠标/触摸/笔，笔压/速度模拟，白底黑色画笔，支持多页、图形、撤销/清屏；弹窗内嵌，插入时按页生成图片并依次放入 Quill；移除原版菜单、保存/加载、更多工具、板中板、插件等无关入口）；**编辑器支持拖拽图片直接上传插入**（配合原有 Ctrl+V 粘贴，绕开 Windows 触屏设备文件选择对话框卡死问题） |
 | **作业** (`homework.php`) | 每天各科作业（语数英物化生 + 其他），供教室大屏展示。落地页左「历史」右「And now」；当天视图为科目卡片网格（自适应拉伸填满），右下角悬浮添加；历史视图左日历选日期、右看当天内容。编辑弹窗上下 6:4：上为手写板（笔/橡皮/撤回、单指书写双指缩放），右下角「AI 转文本」；下为文字输入。**每天每科一条**，全班同学可编辑，数据存 `classes/{cid}/homework.json` |
 | **班级图集** (`gallery.php` / `gallery_api.php`) | 图片/GIF/MP4/实况照片上传 + 瀑布流展示；图片建议 **5MB**/硬上限 100MB，视频建议 **40MB**/硬上限 1GB（8MB 分片，无时长限制），GIF 16MB；超过建议值会询问是否压缩（前端压图 / 服务端视频转码 H.264）；**单/多文件上传弹窗（底部描述在左、上传/取消在右）**；MP4 自动生成首帧缩略图；**描述搜索已并入主页全局搜索**，搜索结果点击跳转图集并保持高亮；标题显示「班级图集 · N 张」，排序按钮为右下角上传键上方的点击切换按钮；卡片显示上传者；删除进 7 天回收站（仅管理员可见/恢复/彻底删除）；**灯箱布局为「左媒体 + 右描述整列」**，描述过长自动滚动；**灯箱层级高于悬浮键，打开时隐藏悬浮键**；**打开详情时暂停网格所有预览视频/GIF**；提供公开随机 API（同一设备连续两次不重复）；**压缩上传**（图片 5MB / 视频 40MB 触发，原文件保留） |
 | **展示大屏** (`display.php`) | 壁纸投屏页（用于 Lively Wallpaper / 希沃大屏）：顶部公告跑马灯 + **最近任务（单词 / 句子 / 作文）** + **「好好学习 天天向上」标语**；图集轮播已移除，不再加载图集媒体；班级鉴权状态机自动处理口令重置 / 班级删除 / cookie 失效；60s 轮询，性能友好 |
 | **小游戏** (`games.php` / `game.php`) | 内置 2048、别踩白块、拳皇（双人同屏触屏键）、人生重开模拟器、数独工坊；小游戏页顶部有**近 7 天游玩时长曲线**（SVG，班级维度）；班级统一每日时长，管理员在后台按班设置上限（0/空 = 不限时），每天 0 点重置；只托管内置 HTML 游戏，不接外站 iframe；数据存 `classes/{classId}/game_time.json` |
 | **设置** (`settings.php`) | 听写 / 朗读 / 跟读参数（跟读停顿 = 单词音频实际时长 + 缓冲时间，长词停得久、短词停得短；缓冲 **-0.5~5 秒**，负数让停顿比音频短、节奏更紧凑，实际停顿不低于 0）、图集公开 API 密钥保护、展示大屏 token、**英文字体切换（仅影响英文，可选 Andika 教学字体）**、**作文默写方式（思维导图 / 中文）**、**内网主网址展示**，均按班级隔离存储 |
-| **全球发音** (`pronunciation.php` + `app_api.php` + 单词库卡片) | 班级内真人发音共享：APP 端单词卡（单词库/错题本/搜索）地球按钮**长按录音（AAC/M4A ≤10s ≤2MB，`inc/audio_guard.php` 校验 magic bytes + mvhd 时长）**、松手上传，**短按播放列表**（选同学发音播放）；web 端单词库卡片地球按钮短按弹手绘风列表播放（只听不录）。数据：`data/classes/{cid}/pronunciations.json`（wordId→uid→{file,name,duration,size}）+ `pronunciations/{wordId}/{32hex}.m4a`；**每人每单词 1 条（重录覆盖）**；文件名随机不可枚举，输出端点无需鉴权（同图集模式） |
+| **全球发音** (`pronunciation.php` + `app_api.php` + 单词库卡片) | 班级内真人发音共享：APP 端单词卡（单词库/错题本/搜索）地球按钮**长按录音（AAC/M4A ≤10s ≤2MB，`inc/audio_guard.php` 校验 magic bytes + mvhd 时长）**、松手上传，**短按播放列表**（选同学发音播放）；web 端单词库卡片地球按钮短按弹手绘风列表播放（只听不录）。数据：`data/classes/{cid}/pronunciations.json`（wordId→uid→{file,name,duration,size}）+ `pronunciations/{wordId}/{32hex}.m4a`；**每人每单词 1 条（重录覆盖）**；文件名随机不可枚举；2.5.0 起输出端点需班级登录态 / 媒体签名 / APP 令牌（同图集模式） |
 | **管理后台** (`admin.php`) | 班级删除（级联清理）、重置班级口令、APP 版本发布（含渠道/日志）、**APK 安装包上传**（只保留最新一版，自动关联最新发布版本的版本号与更新日志，写入 `app_versions.json` 的 `apk` 字段）、**全服公告管理**（内容/颜色/班级/平台/时间/可关闭，超级霸屏限 60 字、顶部横幅限 200 字，前端实时计数）。页面已加 no-store 防缓存 + 分区导航（班级/APP/公告/大屏） |
 | **全服公告** | 公告分两类：**顶部横幅**（状态栏跑马灯，可关闭）与**超级霸屏**（mode=fullscreen）。超级霸屏：仅站内点击跳转时触发（刷新/直达/系统返回不触发），新页面**首帧即渲染**（无内容闪现），页面加载完成后开始计时展示 1~5 秒、点击任意处跳过；霸屏层只占状态栏（横幅）**下方**区域，不遮挡顶部横幅。两类同时间段可共存、同类互斥。后台时间选择已预填服务器当前时间（默认立即生效），并醒目显示服务器时间 |
 | **APP 后端 API** (`app_api.php`) | 用户注册 / 登录 / token 鉴权、单词 / 任务 / 错题本 / 收藏、史记、图集、导出等完整接口 |
@@ -61,7 +61,7 @@
 | 数据库 | 无，使用 JSON 文件存储（`inc/db.php` 封装，原子写入 + 文件锁） |
 | APP 运行环境 | Android 7.0（API 24）+ |
 | 最低兼容版本 | Web 要求 APP **2.0.0+**；APP 要求 Web **2.0.0+** |
-| 当前正式版本 | Web **2.1.4** / APP **2.1.2** |
+| 当前正式版本 | Web **2.5.0** / APP **2.4.6** |
 | 前端依赖 | 原生 HTML/CSS/JS；**Hand-Drawn 设计系统**（手绘风格，纸纹理背景，wobbly 不规则边框，硬阴影）；中文字体 [ZCOOL KuaiLe](https://fonts.google.com/specimen/ZCOOL+KuaiLe) + [Ma Shan Zheng](https://fonts.google.com/specimen/Ma+Shan+Zheng)（**自托管于 `web/fonts/`，无外部 CDN**）；可选英文字体 **Andika**（`web/fonts/Andika-*.ttf`，班级设置页切换）；富文本编辑器 [Quill 2.x](https://quilljs.com)（**本地 `web/lib/quill/`**）；手写板基于 **快捷白板 8.2.5 / ParkerStudio**（`web/lib/handwrite/`）；图标 **Font Awesome Free 6.5.0**（`web/lib/fontawesome/`）；内置 2048 来自 [gabrielecirulli/2048](https://github.com/gabrielecirulli/2048)（MIT，`web/games/2048/`）；数独工坊来自 [mini-browser-games](https://github.com/wangzifan396-wzf/mini-browser-games)（MIT，`web/games/mini/`）；别踩白块来自 [DontTapTheWhiteTile](https://github.com/zero-icespirit/DontTapTheWhiteTile)（MIT）；拳皇来自 [kaiyanWang/kof](https://github.com/kaiyanWang/kof)（原仓库未附许可证，含本地触屏改动）；人生重开模拟器来自 [AliyunWorkbench/lifeRestart](https://github.com/AliyunWorkbench/lifeRestart)（上游 [VickScarlet/lifeRestart](https://github.com/VickScarlet/lifeRestart)，MIT）；拳皇使用本地 `jquery-3.3.1.min.js` |
 | 外部服务 | [DeepSeek API](https://platform.deepseek.com)（AI 导入单词、名言翻译；可选，不配置则相关功能不可用） |
 | 视频首帧缩略图（可选） | **系统 ffmpeg 4.x**（`/usr/bin/ffmpeg` + `/usr/bin/ffprobe`）+ composer 包 [php-ffmpeg/php-ffmpeg](https://github.com/PHP-FFMpeg/PHP-FFMpeg) `^1.4`（`web/composer.json`）。用于 MP4 图集卡片/APP 端首帧预览图；**未安装时优雅降级**（视频卡片直接播放，不影响上传） |
@@ -221,6 +221,16 @@ cp inc/config.example.php inc/config.php
 
 > ⚠️ **这是部署时必须完成的步骤。** 源码层面无法阻止工具（如 wget/HTTrack）爬取数据文件，以下配置由 Web 服务器在请求入口拦截。
 
+### 2.5.0 安全加固摘要（部署前必读）
+
+- **严格班级闭环**：首页不再列出全部班级，老师需向同学发送「班级专属入口」（设置页可复制 `index.php?id=班级编号`）；所有班级页面/API/媒体（图片、视频、缩略图、录音）都必须携带班级登录 Cookie、APP 登录令牌或媒体 HMAC 签名，否则返回 401/403。
+- **APP / 大屏**：大屏壁纸请用「展示 token」链接（`display.php?id=...&token=...`），`?json=1` 同样需要登录态或 token；APP 端请使用 2.4.6 及以上（旧版可通过签名链接过渡，但建议升级）。
+- **AI 接口**：仅管理员后台「AI 配置」按班级配置（HTTPS 公网地址，自动拦截 localhost、内网、云元数据与重定向）；班级设置页不再显示 API Key。
+- **app_secret**：`config.php` 里的占位/弱密钥会在首次请求自动生成 64 位随机密钥（旧登录态需重新验证）；也可主动运行 `php scripts/rotate-secrets.php`（如存在）并备份 `config.php`。
+- **导出脱敏**：超级导出的 `settings_class.json` 不再包含 AI 配置、图集 API 密钥、大屏 token。
+- **错误回显**：生产默认 `display_errors=Off`；排障时临时设置环境变量 `LW_DEBUG=1`。
+- **Nginx**：除下方模板中的 `/data/`、`/inc/`、`*.json`，请同时拒绝 `/bin/`、`/tests/`、`/scripts/`、`/runtime/` 与 `.md/.txt/.zip/.bak` 等扩展名（已补入下方模板）。
+
 ### Nginx 完整安全配置
 
 ```nginx
@@ -232,7 +242,7 @@ server {
 
     # ---- 基础安全头 ----
     add_header X-Content-Type-Options  "nosniff" always;
-    add_header X-Frame-Options         "DENY" always;
+    add_header X-Frame-Options         "SAMEORIGIN" always;
     add_header X-XSS-Protection        "1; mode=block" always;
     add_header Referrer-Policy         "no-referrer" always;
     add_header Permissions-Policy      "camera=(), microphone=(), geolocation=()" always;
@@ -250,8 +260,15 @@ server {
     # 禁止下载 .json 文件（即使不在 data/ 下）
     location ~ \.json$     { deny all; }
 
+    # 2.5.0：脚本/测试/运行目录与文档、压缩包、配置类扩展名一律拒绝直链
+    location ~ ^/(bin|tests|scripts|runtime)/ { deny all; }
+    location ~ \.(md|txt|zip|bak|ini|yml|yaml|sh|ps1|bat|vbs)$ { deny all; }
+
     # 禁止直接访问隐藏文件（.htaccess / .git / .env 等）
     location ~ /\.         { deny all; }
+
+    # 开发路由脚本不可被 Web 访问
+    location = /router.php { deny all; }
 
     # 禁止目录浏览
     autoindex off;
@@ -356,8 +373,8 @@ Web 端日历的"今天"以**浏览器本机时钟**计算（与 APP 端手机�
 | `words.php` | 单词库：卡片网格、选中建任务、AI 批量导入、CSV；进入时自动定位到最近一次创建任务（pending）的最后一个单词并持久高亮（用户操作后清除）；`?highlight={wordId}` 可定位到指定单词 | `?id={classId}` `?highlight={wordId}` |
 | `task.php` | 默写任务：列表视图 + 执行视图（看词/默写/听写） | `?id={classId}` `?task_id={taskId}` |
 | `history.php` | 默写记录：历史任务、重新创建 | `?id={classId}` `?task_id={taskId}` |
-| `history_book.php` | 班级史记：月历 + Quill 编辑器 + 导出 | `?id={classId}` |
-| `display.php` | 壁纸投屏页（公告跑马灯 + 今日单词/句子/作文 + 文字标语） | `?id={classId}` 指定班级；`?token={token}` 免口令直达（壁纸场景）；`?json=1` 轮询数据接口 |
+| `history_book.php` | 班级史记：月历 + contenteditable 富文本编辑器 + 导出 | `?id={classId}` |
+| `display.php` | 壁纸投屏页（公告 + 最近任务单词/句子/作文 + 作业视图） | `?id={classId}` 指定班级；`?token={token}` 只读直达（壁纸场景）；`?json=1` 轮询（需登录 Cookie 或 token） |
 | `app_api.php` `get_announcements` | 获取当前有效公告（按班级 + 平台 + 时间段筛选） | POST `class_id` `platform` |
 | `gallery.php` | 图集：图片/GIF/MP4/实况上传（单/多文件、上传进度、原文件上传）、描述搜索（主页全局搜索）、点击排序、上传者、7 天回收站、Lightbox 播放；上传区支持拖拽与 Ctrl+V 粘贴 | `?id={classId}` `?highlight={itemId}` |
 | `gallery_api.php` | 图集公开 API | `?class_id={id}` `?apikey=`（每次返回一张随机图片） |

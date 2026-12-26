@@ -48,12 +48,29 @@ async function classOf(page, sel) {
   return (await page.getAttribute(sel, 'class')) || '';
 }
 
+async function dismissFsIfAny(p) {
+  if (await p.locator('html.fs-active #fsOverlay').count()) {
+    await p.locator('#fsOverlay').click({ force: true });
+    await p.waitForTimeout(120);
+  }
+}
+
 const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
 const page = await context.newPage();
 attachErrorCollectors(page);
 
 try {
+  // ==================== 严格鉴权：先登录测试班级 ====================
+  await page.goto(`${BASE}/index.php?id=${CID}`, { waitUntil: 'load' });
+  if (await page.locator('#loginPassword').count()) {
+    await page.fill('#loginPassword', process.env.LW_CLASS_PASSWORD || 'demo1234');
+    await Promise.all([
+      page.waitForURL(/main\.php\?id=/, { timeout: 15000 }),
+      page.click('#loginBtn'),
+    ]);
+  }
+
   // ==================== 作业页 ====================
   await page.goto(`${BASE}/homework.php?id=${CID}`, { waitUntil: 'load' });
   await page.waitForSelector('#hwHome', { state: 'visible', timeout: 15000 });
@@ -77,9 +94,11 @@ try {
     check((annBox?.width ?? 0) > 200, `公告可用宽度过小：${Math.round(annBox?.width ?? 0)}px`);
   }
 
-  // 落地页 → And now
+  // 落地页 → And now（2.5.0：同页切换也触发超级霸屏）
   await page.click('.hw-tile-now');
   await page.waitForSelector('#hwToday', { state: 'visible' });
+  check(await page.locator('html.fs-active #fsOverlay').count() === 1, '点击 And now 没有触发超级霸屏');
+  await dismissFsIfAny(page);
   check(await page.locator('#hwFab').isVisible(), 'And now 视图没有显示悬浮添加按钮');
 
   // 顶部栏标题显示当前位置（有公告时在左侧小标签，否则在居中标题）
@@ -114,19 +133,30 @@ try {
   // 顶部返回键：子视图 → 回作业首页
   await page.click('.status-bar .back-btn');
   await page.waitForSelector('#hwHome', { state: 'visible' });
+  await dismissFsIfAny(page);
 
-  // 历史：翻月 + 选日期
+  // 历史：2.5.0 不含今天；无作业日期标灰不可点；今天标灰不可点
   await page.click('.hw-tile-history');
   await page.waitForSelector('#hwHistory', { state: 'visible' });
-  await page.click('.hw-cal-nav >> nth=0');
-  await page.click('.hw-cal-nav >> nth=1');
-  const day = page.locator('#hwCalGrid .hw-day:not(.is-blank):not(.is-future)').last();
-  await day.click();
+  check(await page.locator('html.fs-active #fsOverlay').count() === 1, '点击历史没有触发超级霸屏');
+  await dismissFsIfAny(page);
+  check(await page.locator('#hwCalGrid .hw-day.is-today.is-disabled').count() > 0, '作业历史日历中的今天应标灰不可点');
+  const disabledClickable = await page.evaluate(() => Array.from(document.querySelectorAll('#hwCalGrid .hw-day.is-disabled')).some((e) => e.hasAttribute('onclick')));
+  check(disabledClickable === false, '无作业/今天/未来日期不应绑定点击事件');
+  let selectableDay = page.locator('#hwCalGrid .hw-day.has-hw:not(.is-disabled)');
+  if (await selectableDay.count() === 0) {
+    await page.click('.hw-cal-nav >> nth=0');
+    selectableDay = page.locator('#hwCalGrid .hw-day.has-hw:not(.is-disabled)');
+  }
+  check(await selectableDay.count() > 0, '历史中应有可点击的过去有作业日期');
+  await selectableDay.last().click();
   await page.waitForSelector('#hwHistoryBody .hw-history-date', { state: 'visible' });
 
   // 回到今天，删除刚加的作业（验证自定义确认框）
   await page.click('.status-bar .back-btn');
+  await dismissFsIfAny(page);
   await page.click('.hw-tile-now');
+  await dismissFsIfAny(page);
   await page.waitForSelector('.hw-card:has-text("化学")');
   await page.click('.hw-card:has-text("化学") button[title="删除"]');
   const dialog = page.locator('.hw-mask[style*="8600"]');
@@ -143,49 +173,39 @@ try {
   // ==================== 默写记录（历史任务） ====================
   await page.goto(`${BASE}/history.php?id=${CID}`, { waitUntil: 'load' });
   await page.waitForSelector('.hist-cal-grid', { state: 'visible' });
-  // 未选日期时不再列出“全部记录”
-  const sidebarText = (await page.locator('.hist-side').innerText()) || '';
-  check(!sidebarText.includes('全部记录'), '默认视图仍列出全部任务（应只用日期选择）');
-  check(!sidebarText.includes('历史记录（'), '默认视图仍显示“历史记录（N 条）”全量列表');
-  // 选今天（有任务）：任务卡显示“最后操作”时间；跨天任务按最后操作日归到今天
-  const taskDay = page.locator('.hist-day.has-task.is-today');
-  check(await taskDay.count() > 0, '今天应有历史任务（种子数据含今日已完成任务）');
+  const sidebarText0 = (await page.locator('.hist-side').innerText()) || '';
+  check(!sidebarText0.includes('全部记录'), '默认视图仍列出全部任务（应只用日期选择）');
+  check(!sidebarText0.includes('历史记录（'), '默认视图仍显示“历史记录（N 条）”全量列表');
+  // 2.5.0：历史不含今天；今天与无任务日期标灰不可点
+  check(await page.locator('.hist-day.is-today.is-disabled').count() > 0, '历史记录日历中的今天应标灰不可点');
+  const histDisabledHref = await page.evaluate(() => Array.from(document.querySelectorAll('.hist-day.is-disabled')).some((e) => e.tagName === 'A' || e.hasAttribute('href')));
+  check(histDisabledHref === false, '历史记录中无内容/今天的日期应为不可点击的灰色格');
+  // 选昨天（有任务）：任务卡显示最后操作时间与旧数据兼容结果
+  const taskDay = page.locator('.hist-day.has-task:not(.is-disabled)').last();
+  check(await taskDay.count() > 0, '应有可点击的过去有任务日期（种子数据昨天有已完成/旧任务）');
   if (await taskDay.count()) {
     await taskDay.click();
     await page.waitForSelector('.hist-side .task-item');
     const sideText = (await page.locator('.hist-side').innerText()) || '';
     check(sideText.includes('最后操作'), `任务卡未显示最后操作时间：${sideText}`);
-    check(sideText.includes('跨天任务'), `跨天任务（昨天创建今天完成）应归到今天：${sideText}`);
+    check(sideText.includes('跨天任务'), `跨天任务（前天创建昨天完成）应归到昨天：${sideText}`);
     check(sideText.includes('旧数据完成') && sideText.includes('最后操作 未知'), `旧版无完成时间应显示「未知」：${sideText}`);
-    check(sideText.includes('旧数据取消') && sideText.includes('已取消'), `旧版今天手动取消应显示已取消：${sideText}`);
-  }
-  // 旧版早于今天且无取消时间的 cancelled → 到日期自动取消 + 未知，归属任务日期
-  const todayStr = await page.evaluate(async (cid) => {
-    const r = await fetch(`display.php?json=1&id=${encodeURIComponent(cid)}`);
-    const j = await r.json();
-    return (j.homework && j.homework.date) || '';
-  }, CID);
-  if (todayStr) {
-    const d = new Date(`${todayStr}T12:00:00Z`);
-    d.setUTCDate(d.getUTCDate() - 1);
-    const yStr = d.toISOString().slice(0, 10);
-    await page.goto(`${BASE}/history.php?id=${CID}&date=${yStr}`, { waitUntil: 'load' });
-    await page.waitForSelector('.hist-cal-grid', { state: 'visible' });
-    const yText = (await page.locator('.hist-side').innerText()) || '';
-    check(yText.includes('旧数据自动取消'), `昨天的旧自动取消任务没有归到昨天：${yText}`);
-    check(yText.includes('到日期自动取消'), `旧自动取消任务未显示「到日期自动取消」：${yText}`);
-    check(yText.includes('最后操作 未知'), `旧自动取消任务时间应为未知：${yText}`);
+    check(sideText.includes('旧数据取消') && sideText.includes('已取消'), `旧版手动取消应显示已取消：${sideText}`);
+    check(sideText.includes('旧数据自动取消') && sideText.includes('到日期自动取消'), `旧版早于今天的 cancelled 应显示「到日期自动取消」：${sideText}`);
   }
   assertNoConsoleErrors('默写记录');
 
   // ==================== 设置页 ====================
   await page.goto(`${BASE}/settings.php?id=${CID}`, { waitUntil: 'load' });
-  await page.waitForSelector('#aiVisionSeg', { state: 'attached' });
-  check(await page.locator('#aiVisionBadge').count() === 0, '设置页仍存在历史遗留的视觉能力徽标');
-  check(
-    (await classOf(page, '#aiVisionSeg .ai-seg-btn[data-value="yes"]')).includes('active'),
-    '已保存「支持视觉」，但三态选择器没有选中「支持」'
-  );
+  await page.waitForSelector('#fontSizeSeg', { state: 'attached' });
+  check(await page.locator('#aiApiKey, #aiEndpoint, #aiVisionSeg').count() === 0, '设置页仍暴露班级 AI 密钥/端点配置（应已提权到管理员后台）');
+  check(await page.locator('#fontSizeSeg .ai-seg-btn').count() === 3, '设置页缺少三档字号（标准/大/超大）');
+  const defFont = await page.evaluate(() => document.documentElement.getAttribute('data-font-size'));
+  check(defFont === 'large', `默认字号应为「大」，实际：${defFont}`);
+  await page.click('#fontSizeSeg .ai-seg-btn[data-value="xlarge"]');
+  await page.waitForTimeout(120);
+  check(await page.evaluate(() => document.documentElement.getAttribute('data-font-size')) === 'xlarge', '点击超大字号未即时生效');
+  await page.click('#fontSizeSeg .ai-seg-btn[data-value="large"]');
   check(await page.locator('#galleryVideoPreview').count() === 1, '设置页缺少「图集视频小窗预览」开关');
   assertNoConsoleErrors('设置页');
 
@@ -445,7 +465,12 @@ try {
   assertNoConsoleErrors('展示大屏');
 
   // 减少动效（Windows 关闭系统动画时 Edge 会启用）下公告仍保持循环滚动
-  const rmCtx = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
+  // 严格闭环下展示页需要班级登录 Cookie（或配置 display token）；复用已登录会话
+  const rmCtx = await browser.newContext({
+    viewport: { width: 1280, height: 720 },
+    reducedMotion: 'reduce',
+    storageState: await context.storageState(),
+  });
   const rmPage = await rmCtx.newPage();
   try {
     await rmPage.goto(`${BASE}/display.php?id=${CID}`, { waitUntil: 'load' });

@@ -230,6 +230,19 @@
 }
 .hw-day.is-selected.has-hw::after { background: var(--post-it); }
 .hw-day.is-future { color: #c9c2b6; cursor: default; }
+/* 2.5.0：历史不含今天；没有作业的日期与今天/未来一样标灰不可点（对齐史记日历） */
+.hw-day.is-disabled,
+.hw-day.is-empty,
+.hw-day.is-today {
+    color: #cdc7bf !important;
+    background: transparent !important;
+    border-color: transparent !important;
+    cursor: not-allowed !important;
+    font-weight: 400 !important;
+}
+.hw-day.is-disabled:hover,
+.hw-day.is-empty:hover,
+.hw-day.is-today:hover { background: transparent !important; }
 .hw-history-body { min-height: 320px; }
 .hw-history-date {
   font-family: var(--font-heading);

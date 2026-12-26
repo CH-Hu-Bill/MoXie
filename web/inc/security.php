@@ -1,15 +1,70 @@
 <?php
 
+/** 判断会话密钥是否弱/占位（VULN-02） */
+function lwAppSecretWeak(string $secret): bool {
+    if (strlen($secret) < 32) return true;
+    if (preg_match('/replace[-_ ]?with|placeholder|changeme|change[-_ ]?me|your[-_ ]?(app[-_ ]?)?secret|example|test1234/i', $secret)) return true;
+    if (count(array_unique(str_split($secret))) < 8) return true;
+    return false;
+}
+
+/** 原子写回 config.php 的新 app_secret；保留其余配置 */
+function lwPersistAppSecret(string $newSecret): bool {
+    $file = __DIR__ . '/config.php';
+    if (!is_file($file) || !is_writable($file)) return false;
+    $raw = @include $file;
+    if (!is_array($raw)) return false;
+    $raw['app_secret'] = $newSecret;
+    $php = "<?php
+/**
+ * 全局配置（app_secret 已自动更换为随机密钥；请勿提交/泄露本文件）
+ */
+return " . var_export($raw, true) . ";
+";
+    $tmp = $file . '.tmp' . bin2hex(random_bytes(4));
+    if (@file_put_contents($tmp, $php, LOCK_EX) === false) return false;
+    @chmod($tmp, 0640);
+    if (!@rename($tmp, $file)) { @unlink($tmp); return false; }
+    if (function_exists('opcache_invalidate')) { @opcache_invalidate($file, true); }
+    return true;
+}
+
 function appSecret() {
     static $secret;
     if ($secret !== null) return $secret;
 
-    $config = require __DIR__ . '/config.php';
-    $secret = getenv('APP_SECRET');
-    if ($secret === false || $secret === '') $secret = $config['app_secret'] ?? '';
-    if (strlen($secret) < 32) {
-        throw new RuntimeException('APP_SECRET or config app_secret must be at least 32 characters.');
+    $env = getenv('APP_SECRET');
+    if ($env !== false && $env !== '') {
+        if (lwAppSecretWeak((string)$env)) {
+            throw new RuntimeException('APP_SECRET 会话密钥过弱，请设置至少 32 位高熵随机值。');
+        }
+        $secret = (string)$env;
+        return $secret;
     }
+    $config = require __DIR__ . '/config.php';
+    $secret = (string)($config['app_secret'] ?? '');
+    if (!lwAppSecretWeak($secret)) return $secret;
+
+    // 占位/弱密钥：自动生成 CSPRNG 密钥写回 config.php（并发加锁，只写一次）。
+    // 更换后旧班级 Cookie 与旧会话签名自然失效，需要重新验证口令。
+    $dataDir = dirname(__DIR__) . '/data';
+    if (!is_dir($dataDir)) @mkdir($dataDir, 0750, true);
+    $fp = @fopen($dataDir . '/.app_secret.lock', 'c');
+    if ($fp) flock($fp, LOCK_EX);
+    $latest = @include __DIR__ . '/config.php';
+    $cur = is_array($latest) ? (string)($latest['app_secret'] ?? '') : '';
+    if (!lwAppSecretWeak($cur)) {
+        $secret = $cur;
+    } else {
+        $fresh = bin2hex(random_bytes(32));
+        if (lwPersistAppSecret($fresh)) {
+            $secret = $fresh;
+        } else {
+            if ($fp) { flock($fp, LOCK_UN); fclose($fp); }
+            throw new RuntimeException('会话密钥未配置或过弱，且 config.php 不可写：请手动设置至少 32 位随机 app_secret。');
+        }
+    }
+    if ($fp) { flock($fp, LOCK_UN); fclose($fp); }
     return $secret;
 }
 
@@ -126,7 +181,7 @@ function setClassAuthCookie($classId, $authVersion, $expires = null) {
 }
 
 function isClassAuthenticated($classId, $class) {
-    if (empty($class['password_hash'])) return true;
+    // 严格闭环：即使旧班级没有口令哈希，也必须携带有效签名 Cookie（不再默认放行）
     $rawCookie = $_COOKIE[classAuthCookieName($classId)] ?? '';
     if (!is_scalar($rawCookie)) return false;
     $cookie = (string)$rawCookie;
@@ -163,6 +218,99 @@ function csrfToken() {
 function verifyCsrfToken($token) {
     ensureSecuritySession();
     return is_string($token) && isset($_SESSION['csrf_token']) && hash_equals($_SESSION['csrf_token'], $token);
+}
+
+/**
+ * 媒体签名（2.5.0 严格班级闭环）：
+ * upload.php / video_thumb.php / pronunciation.php 不再接受匿名直链；
+ * 服务端为每个媒体生成绑定「班级+类型+资源」的 HMAC 签名（不可枚举、稳定以利缓存），
+ * 同时仍接受班级登录 Cookie 与 APP Bearer 令牌（校验班级归属）。
+ */
+function lwMediaSignature(string $classId, string $kind, string $resource): string {
+    $payload = 'media|' . $kind . '|' . $classId . '|' . $resource;
+    return base64UrlEncode(hash_hmac('sha256', $payload, appSecret(), true));
+}
+
+function lwVerifyMediaRequest(string $classId, string $kind, string $resource): bool {
+    $sig = $_GET['sig'] ?? '';
+    if (!is_string($sig) || $sig === '') return false;
+    return hash_equals(lwMediaSignature($classId, $kind, $resource), $sig);
+}
+
+/** 读取媒体请求的签名参数并生成带 sig 的查询串片段 */
+function lwMediaSigQuery(string $classId, string $kind, string $resource): string {
+    return 'sig=' . rawurlencode(lwMediaSignature($classId, $kind, $resource));
+}
+
+/** 统一媒体地址生成（相对路径；APP/Web 通用） */
+function lwMediaUrl(string $classId, string $file, string $kind = 'upload', string $wordId = ''): string {
+    if ($kind === 'vthumb') {
+        return 'video_thumb.php?class_id=' . rawurlencode($classId) . '&file=' . rawurlencode($file)
+            . '&' . lwMediaSigQuery($classId, 'vthumb', $file);
+    }
+    if ($kind === 'pron') {
+        $res = $wordId . '/' . $file;
+        return 'pronunciation.php?class_id=' . rawurlencode($classId) . '&word_id=' . rawurlencode($wordId)
+            . '&file=' . rawurlencode($file) . '&' . lwMediaSigQuery($classId, 'pron', $res);
+    }
+    return 'upload.php?class_id=' . rawurlencode($classId) . '&file=' . rawurlencode($file)
+        . '&' . lwMediaSigQuery($classId, 'upload', $file);
+}
+
+/** 把已生成的 upload.php / video_thumb.php / pronunciation.php 相对地址补上签名（若尚未带 sig） */
+function lwSignMediaPath(string $url, string $classId): string {
+    if ($url === '' || str_contains($url, 'sig=')) return $url;
+    $parts = parse_url($url);
+    if (!is_array($parts)) return $url;
+    $path = basename((string)($parts['path'] ?? ''));
+    parse_str((string)($parts['query'] ?? ''), $q);
+    $file = (string)($q['file'] ?? '');
+    if ($file === '') return $url;
+    if ($path === 'upload.php') {
+        $kind = 'upload'; $res = $file;
+    } elseif ($path === 'video_thumb.php') {
+        $kind = 'vthumb'; $res = $file;
+    } elseif ($path === 'pronunciation.php') {
+        $kind = 'pron'; $res = (string)($q['word_id'] ?? '') . '/' . $file;
+    } else {
+        return $url;
+    }
+    return $url . (str_contains($url, '?') ? '&' : '?') . lwMediaSigQuery($classId, $kind, $res);
+}
+
+/** APP Bearer 令牌是否可读该班级媒体（校验令牌、用户绑定、班级版本） */
+function lwAppTokenAllowsClass(string $classId, array $class): bool {
+    $header = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+    if (!preg_match('/^Bearer\s+([^\s]+)$/i', trim((string)$header), $m)) return false;
+    $token = $m[1];
+    if (strlen($token) < 32 || strlen($token) > 200) return false;
+    $tokens = Database::getTokens();
+    $rec = $tokens['tokens'][hash('sha256', $token)] ?? null;
+    if (!is_array($rec) || (int)($rec['expires_at'] ?? 0) <= time()) return false;
+    $user = Database::getUser((string)($rec['user_id'] ?? ''));
+    if (!is_array($user)) return false;
+    if (!in_array($classId, $user['class_ids'] ?? [], true)) return false;
+    $current = array_key_exists('auth_version', $class)
+        ? 'v:' . (string)$class['auth_version']
+        : 'p:' . hash('sha256', (string)($class['password_hash'] ?? ''));
+    $stored = $user['class_auth_versions'][$classId] ?? null;
+    return is_string($stored) && hash_equals($current, $stored);
+}
+
+/** 媒体访问统一判定：班级登录 Cookie / 媒体签名 / APP 令牌，三选一 */
+function lwMediaAccessAllowed(string $classId, array $class, string $kind, string $resource): bool {
+    if (isClassAuthenticated($classId, $class)) return true;
+    if (lwVerifyMediaRequest($classId, $kind, $resource)) return true;
+    if (lwAppTokenAllowsClass($classId, $class)) return true;
+    return false;
+}
+
+function lwRequireMediaAccess(string $classId, array $class, string $kind, string $resource): void {
+    if (lwMediaAccessAllowed($classId, $class, $kind, $resource)) return;
+    http_response_code(403);
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode(['success' => false, 'error' => '无权访问该班级媒体，请先通过班级验证或重新登录'], JSON_UNESCAPED_UNICODE);
+    exit;
 }
 
 function requireCsrf() {

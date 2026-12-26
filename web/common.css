@@ -548,12 +548,12 @@ body {
 .word-card .card-body {
   flex: 1; display: flex; flex-direction: column;
   justify-content: center; align-items: center;
-  text-align: center; padding: 18px 16px 14px;
+  text-align: center; padding: 20px 18px 16px;
   overflow: hidden; width: 100%;
 }
 .word-card .word {
   overflow: hidden; white-space: nowrap; width: 100%;
-  font-size: 38px; font-weight: 700; color: var(--pencil);
+  font-size: 42px; font-weight: 700; color: var(--pencil);
   /* 1.15 + overflow:hidden 会切掉 y/g/p 等下伸笔画（单词底部一撇被挡）；留出下伸空间 */
   line-height: 1.32; padding-bottom: 0.14em; margin-bottom: calc(5px - 0.1em);
   font-family: var(--font-heading);
@@ -569,7 +569,7 @@ body {
 }
 .word-card .meaning {
   overflow: hidden; white-space: nowrap; width: 100%;
-  font-size: 23px; color: #555; line-height: 1.4; padding-bottom: 0.08em; margin-bottom: calc(3px - 0.04em);
+  font-size: 24px; color: #555; line-height: 1.4; padding-bottom: 0.08em; margin-bottom: calc(3px - 0.04em);
   font-family: var(--font-body);
 }
 .word-card .meaning.scrollable {
@@ -1419,3 +1419,6 @@ body.music-page {
 .lw-modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
 .lw-modal-actions .btn { margin: 0; }
 @media (max-width: 480px) { .lw-modal { max-width: 100%; } }
+
+/* 2.5.0：窄屏适配三档字号，避免单词卡片溢出 */
+@media (max-width: 720px) { .word-card .word { font-size: 36px; } .word-card .meaning { font-size: 21px; } }

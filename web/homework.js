@@ -78,13 +78,16 @@
 
   // 顶部返回键分级：子视图 → 回作业首页；首页 → 回主界面（只保留顶部栏这一个返回键）
   function hwGoBack() {
-    if (currentView !== 'home') { showHome(); return; }
+    if (currentView !== 'home') { showHome(); if (typeof window.showFsNow === 'function') { try { showFsNow(); } catch (e) {} } return; }
     if (typeof showOkOverlayThen === 'function') showOkOverlayThen('main.php?id=' + encodeURIComponent(HW_CID));
     else location.href = 'main.php?id=' + encodeURIComponent(HW_CID);
   }
 
-  function showHomeView(view) {
+  function showHomeView(view, triggerFs) {
     currentView = view;
+    if (triggerFs && typeof window.showFsNow === 'function') {
+      try { window.showFsNow(); } catch (e) {}
+    }
     $('hwHome').style.display = 'none';
     $('hwToday').style.display = view === 'today' ? '' : 'none';
     $('hwHistory').style.display = view === 'history' ? '' : 'none';
@@ -168,11 +171,20 @@
   // ---------- 日历 ----------
   var calYear = 0, calMonth = 0, calSelected = '';
 
+  function hasHomeworkOn(ds) {
+    var map = byDate[ds];
+    if (!map) return false;
+    for (var k in map) if (Object.prototype.hasOwnProperty.call(map, k)) return true;
+    return false;
+  }
+
   function initCal() {
     var base = today ? new Date(today + 'T00:00:00') : new Date();
     calYear = base.getFullYear();
     calMonth = base.getMonth(); // 0-based
     calSelected = HW_INIT_DATE || '';
+    // 2.5.0：历史不含今天（今天还没结束）；指向今天/未来/无作业日期一律不选中
+    if (calSelected && (calSelected >= today || !hasHomeworkOn(calSelected))) calSelected = '';
   }
 
   function renderCalendar() {
@@ -189,14 +201,18 @@
       var mm = String(calMonth + 1).padStart(2, '0');
       var dd = String(d).padStart(2, '0');
       var ds = calYear + '-' + mm + '-' + dd;
+      var has = hasHomeworkOn(ds);
+      var past = ds < today; // 今天未结束：历史不含今天
+      var clickable = past && has;
       var cls = 'hw-day';
       if (ds === today) cls += ' is-today';
-      if (byDate[ds]) cls += ' has-hw';
-      if (ds === calSelected) cls += ' is-selected';
+      if (has) cls += ' has-hw';
+      if (ds === calSelected && clickable) cls += ' is-selected';
       if (ds > today) cls += ' is-future';
-      var clickable = ds <= today;
+      if (!clickable) cls += ' is-disabled';
+      if (has && !past) cls += ' is-empty';
       html += '<span class="' + cls + '" data-date="' + ds + '"'
-        + (clickable ? ' onclick="selectDate(\'' + ds + '\')"' : '')
+        + (clickable ? ' aria-label="' + ds + ' 有作业" onclick="selectDate(\'' + ds + '\')"' : ' aria-disabled="true"')
         + '>' + d + '</span>';
     }
     grid.innerHTML = html;
@@ -210,6 +226,7 @@
   }
 
   function selectDate(ds) {
+    if (!ds || ds >= today || !hasHomeworkOn(ds)) return;
     calSelected = ds;
     renderCalendar();
     renderHistoryBody(ds);

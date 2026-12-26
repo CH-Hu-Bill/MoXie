@@ -17,8 +17,8 @@ $parts   = explode('/', ltrim($trimmed, '/'));
 $first   = $parts[0] ?? '';
 $base    = basename($trimmed);
 
-$blockedDirs  = ['data', 'inc', 'bin', 'vendor'];
-$blockedExt   = ['json', 'lock', 'log', 'md', 'sql', 'bak', 'ini', 'yml', 'yaml'];
+$blockedDirs  = ['data', 'inc', 'bin', 'vendor', 'tests', 'scripts', 'runtime'];
+$blockedExt   = ['json', 'lock', 'log', 'md', 'sql', 'bak', 'ini', 'yml', 'yaml', 'zip', 'txt', 'sh', 'ps1', 'bat', 'vbs'];
 $blockedFiles = ['router.php', 'composer.json', 'composer.lock', 'phpunit.xml'];
 
 $deny = false;

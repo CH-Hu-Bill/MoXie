@@ -10,6 +10,7 @@ require_once 'inc/update_apply.php';
 require_once 'inc/gallery_trash.php';
 require_once 'inc/gallery_compress.php'; // 2.2.x：后台展示 ffmpeg/编码器能力
 require_once 'inc/ratelimit.php';
+require_once 'inc/api.php';
 // 后台页面一律禁止缓存：删除公告等操作后刷新必须拿到最新数据，
 // 避免浏览器缓存导致"删了还在/改了没变"的错觉。
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
@@ -125,6 +126,92 @@ if ($isAuthed && ($_POST['action'] ?? '') === 'exit_maintenance') {
 $msg = '';
 if ($isAuthed) {
     $classes = Database::getClasses();
+
+    // ===== 2.5.0：AI 配置（管理员按班级统一管理，班级设置页不再暴露密钥） =====
+    $adminAiInput = function () use ($classes) {
+        $cid = trim((string)reqPost('class_id'));
+        if ($cid === '' || !isset($classes[$cid])) return ['error' => '请选择有效班级'];
+        $provider = trim((string)reqPost('ai_provider'));
+        if (!in_array($provider, ['openai', 'anthropic'], true)) return ['error' => '请选择接口协议'];
+        $endpoint = trim((string)reqPost('ai_endpoint'));
+        $endpoint = AIClient::normalizeEndpoint($provider, $endpoint);
+        $check = AIClient::validateEndpointUrl($endpoint);
+        if (!$check['ok']) return ['error' => (string)($check['error'] ?? '接口地址不合规')];
+        $model = trim((string)reqPost('ai_model'));
+        if (strlen($endpoint) > 500 || strlen($model) > 200) return ['error' => '输入内容过长'];
+        $settings = Database::getSettings();
+        $existing = is_array($settings['ai_' . $cid] ?? null) ? $settings['ai_' . $cid] : [];
+        $key = trim((string)reqPost('ai_api_key'));
+        if ($key === '') $key = trim((string)($existing['api_key'] ?? ''));
+        if ($key === '') return ['error' => '请填写 API 密钥'];
+        if (strlen($key) > 500) return ['error' => 'API 密钥过长'];
+        return ['ok' => true, 'class_id' => $cid, 'provider' => $provider, 'endpoint' => $endpoint, 'api_key' => $key, 'model' => $model, 'existing' => $existing];
+    };
+
+    if (isset($_POST['action']) && $_POST['action'] === 'admin_save_ai') {
+        header('Content-Type: application/json; charset=UTF-8');
+        $in = $adminAiInput();
+        if (!empty($in['error'])) { echo json_encode(['success' => false, 'error' => $in['error']], JSON_UNESCAPED_UNICODE); exit; }
+        if ($in['model'] === '') { echo json_encode(['success' => false, 'error' => '请填写模型名'], JSON_UNESCAPED_UNICODE); exit; }
+        $cid = $in['class_id'];
+        $settings = Database::getSettings();
+        if (!is_array($settings)) $settings = [];
+        $settings['ai_' . $cid] = [
+            'provider' => $in['provider'],
+            'endpoint' => $in['endpoint'],
+            'api_key'  => $in['api_key'],
+            'model'    => $in['model'],
+            // 配置变化后视觉能力需重新确认
+            'vision' => 'unknown',
+            'vision_source' => 'manual',
+            'vision_supported' => null,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ];
+        unset($settings['ai_vision_' . $cid]);
+        if (!Database::saveSettings($settings)) {
+            echo json_encode(['success' => false, 'error' => '保存失败：数据目录不可写'], JSON_UNESCAPED_UNICODE); exit;
+        }
+        echo json_encode(['success' => true], JSON_UNESCAPED_UNICODE); exit;
+    }
+
+    if (isset($_POST['action']) && $_POST['action'] === 'admin_ai_models') {
+        header('Content-Type: application/json; charset=UTF-8');
+        $in = $adminAiInput();
+        if (!empty($in['error'])) { echo json_encode(['success' => false, 'error' => $in['error']], JSON_UNESCAPED_UNICODE); exit; }
+        $res = AIClient::listModels(['provider' => $in['provider'], 'endpoint' => $in['endpoint'], 'api_key' => $in['api_key']]);
+        echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); exit;
+    }
+
+    if (isset($_POST['action']) && $_POST['action'] === 'admin_ai_test') {
+        header('Content-Type: application/json; charset=UTF-8');
+        $in = $adminAiInput();
+        if (!empty($in['error'])) { echo json_encode(['success' => false, 'error' => $in['error']], JSON_UNESCAPED_UNICODE); exit; }
+        $model = trim((string)reqPost('ai_model'));
+        if ($model === '') { echo json_encode(['success' => false, 'error' => '请先填写模型名'], JSON_UNESCAPED_UNICODE); exit; }
+        $cfg = ['provider' => $in['provider'], 'endpoint' => $in['endpoint'], 'api_key' => $in['api_key'], 'model' => $model];
+        $res = AIClient::testConfig($cfg);
+        if (empty($res['success'])) { echo json_encode($res, JSON_UNESCAPED_UNICODE); exit; }
+        $det = AIClient::detectVisionConfig($cfg);
+        // 实测结果回写视觉三态（source=probe），供 APP/Web 手写识别判断
+        if (!empty($det['success'])) {
+            $settings = Database::getSettings();
+            if (!is_array($settings)) $settings = [];
+            if (is_array($settings['ai_' . $in['class_id']] ?? null)) {
+                $settings['ai_' . $in['class_id']]['vision'] = !empty($det['supported']) ? 'yes' : 'no';
+                $settings['ai_' . $in['class_id']]['vision_source'] = 'probe';
+                $settings['ai_' . $in['class_id']]['vision_supported'] = !empty($det['supported']);
+                Database::saveSettings($settings);
+            }
+        }
+        $res['vision'] = [
+            'checked' => !empty($det['success']),
+            'supported' => !empty($det['supported']),
+            'message' => !empty($det['success'])
+                ? (!empty($det['supported']) ? '模型支持图片识别，作业手写板「AI 转文本」可用' : '模型不支持图片识别，作业手写板「AI 转文本」不可用')
+                : ('视觉检测未完成：' . (string)($det['error'] ?? '未知原因')),
+        ];
+        echo json_encode($res, JSON_UNESCAPED_UNICODE); exit;
+    }
 
     if (isset($_POST['action']) && $_POST['action'] === 'delete_class') {
         $delId = trim(reqPost('class_id'));
@@ -279,65 +366,96 @@ if ($isAuthed) {
         }
     }
 
-    if (isset($_POST['action']) && $_POST['action'] === 'save_announcement') {
+    if (isset($_POST['action']) && ($_POST['action'] === 'save_announcement' || $_POST['action'] === 'edit_announcement')) {
+        $editId = trim((string)reqPost('ann_id'));
         $content = sanitizePlainText(reqPost('content'));
-        $color = trim(reqPost('color'));
-        $targetClasses = $_POST['target_classes'] ?? [];
-        $targetPlatforms = $_POST['target_platforms'] ?? [];
+        $color = strtolower(trim((string)reqPost('color')));
+        $mode = (reqPost('mode') === 'fullscreen') ? 'fullscreen' : 'banner';
+        $fsSeconds = max(1, min(5, (int)(reqPost('fullscreen_seconds') ?: 1)));
         $allowClose = !empty($_POST['allow_close']);
-        $mode = ($_POST['mode'] ?? 'banner') === 'fullscreen' ? 'fullscreen' : 'banner';
-        $fsSeconds = max(1, min(5, (int)($_POST['fullscreen_seconds'] ?? 1)));
-        $startTime = str_replace('T', ' ', trim(reqPost('start_time')));
-        $endTime = str_replace('T', ' ', trim(reqPost('end_time')));
-        $startTs = strtotime($startTime);
-        $endTs = strtotime($endTime);
-        // 超级霸屏是大字全屏展示，超长内容会溢出（网页端和 APP 端都会）；
-        // 顶部横幅可长一些（跑马灯无限滚动）。超长则直接拒绝并提示。
+        $startRaw = trim((string)reqPost('start_time'));
+        $endRaw = trim((string)reqPost('end_time'));
+        $startTs = strtotime(str_replace('T', ' ', $startRaw));
+        $endTs = strtotime(str_replace('T', ' ', $endRaw));
+        $startTime = $startTs !== false ? date('Y-m-d H:i:s', $startTs) : '';
+        $endTime = $endTs !== false ? date('Y-m-d H:i:s', $endTs) : '';
+
+        $platforms = $_POST['target_platforms'] ?? [];
+        if (!is_array($platforms)) $platforms = [];
+        $platforms = array_values(array_intersect(['web', 'app'], array_map('strval', $platforms)));
+        $targetClassesRaw = $_POST['target_classes'] ?? [];
+        if (!is_array($targetClassesRaw)) $targetClassesRaw = [];
+        $targetClasses = [];
+        if (in_array('all', array_map('strval', $targetClassesRaw), true)) {
+            $targetClasses = ['all'];
+        } else {
+            foreach ($targetClassesRaw as $tc) {
+                if (is_scalar($tc) && isset($classes[(string)$tc])) $targetClasses[] = (string)$tc;
+            }
+            $targetClasses = array_values(array_unique($targetClasses));
+        }
+
         $contentLen = mb_strlen($content);
-        $fsLimit = 60;      // 超级霸屏：60 字以内，保证 28px 大字不溢出卡片
-        $bannerLimit = 200; // 顶部横幅：跑马灯无限滚动，放宽到 200
-        if ($mode === 'fullscreen' && $contentLen > $fsLimit) {
+        $fsLimit = 60;
+        $bannerLimit = 200;
+        if ($content === '' || $startTs === false || $endTs === false) {
+            $msg = '请填写公告内容、开始时间和结束时间';
+        } elseif ($mode === 'fullscreen' && $contentLen > $fsLimit) {
             $msg = '超级霸屏内容不能超过 ' . $fsLimit . ' 字（当前 ' . $contentLen . ' 字），请精简后重试';
         } elseif ($contentLen > $bannerLimit) {
             $msg = '公告内容不能超过 ' . $bannerLimit . ' 字（当前 ' . $contentLen . ' 字）';
-        } elseif ($content === '' || $startTs === false || $endTs === false) {
-            $msg = '请填写公告内容、开始时间和结束时间';
         } elseif (!preg_match('/\A#[0-9a-fA-F]{3,8}\z/D', $color)) {
             $msg = '颜色格式无效';
         } elseif ($startTs >= $endTs) {
             $msg = '结束时间必须晚于开始时间';
+        } elseif (empty($platforms)) {
+            $msg = '请至少选择一个投送平台（Web / APP）';
+        } elseif (empty($targetClasses)) {
+            $msg = '请选择目标班级（可勾选「全部班级」）';
         } else {
             $announcements = Database::getAnnouncements();
-            // 检查时间冲突：仅同 mode 冲突（横幅↔横幅、超级↔超级），跨 mode 可共存
+            $existingIndex = -1;
+            foreach ($announcements as $idx => $ann) {
+                if ($editId !== '' && (string)($ann['id'] ?? '') === $editId) { $existingIndex = $idx; break; }
+            }
             $conflict = false;
-            foreach ($announcements as $ann) {
+            foreach ($announcements as $idx => $ann) {
+                if ($existingIndex >= 0 && $idx === $existingIndex) continue;
                 $annStartTs = strtotime((string)($ann['start_time'] ?? ''));
                 $annEndTs = strtotime((string)($ann['end_time'] ?? ''));
                 $annMode = $ann['mode'] ?? 'banner';
                 if ($annStartTs !== false && $annEndTs !== false && $annMode === $mode && $annStartTs < $endTs && $annEndTs > $startTs) {
                     $conflict = true;
-                    $msg = '该时间段已有同类型公告（' . htmlspecialchars($ann['content']) . '）冲突';
+                    $msg = '该时间段已有同类型公告（' . htmlspecialchars((string)($ann['content'] ?? '')) . '）冲突';
                     break;
                 }
             }
             if (!$conflict) {
-                $announcements[] = [
-                    'id' => 'ann_' . time(),
+                $item = [
                     'content' => $content,
                     'color' => $color,
                     'mode' => $mode,
                     'fullscreen_seconds' => $fsSeconds,
                     'target_classes' => $targetClasses,
-                    'target_platforms' => $targetPlatforms,
+                    'target_platforms' => $platforms,
                     'allow_close' => $allowClose,
                     'start_time' => $startTime,
                     'end_time' => $endTime,
-                    'created_at' => date('Y-m-d H:i:s'),
                 ];
-                if (Database::saveAnnouncements($announcements)) {
-                    $msg = '公告已发布';
+                if ($existingIndex >= 0) {
+                    $old = $announcements[$existingIndex];
+                    $item['id'] = (string)($old['id'] ?? $editId);
+                    $item['created_at'] = (string)($old['created_at'] ?? date('Y-m-d H:i:s'));
+                    $item['updated_at'] = date('Y-m-d H:i:s');
+                    $announcements[$existingIndex] = $item;
+                    $ok = Database::saveAnnouncements($announcements);
+                    $msg = $ok ? '公告已更新' : '公告保存失败：服务器数据目录不可写，请检查权限';
                 } else {
-                    $msg = '公告保存失败：服务器数据目录不可写，请检查权限';
+                    $item['id'] = 'ann_' . time() . '_' . bin2hex(random_bytes(2));
+                    $item['created_at'] = date('Y-m-d H:i:s');
+                    $announcements[] = $item;
+                    $ok = Database::saveAnnouncements($announcements);
+                    $msg = $ok ? '公告已发布' : '公告保存失败：服务器数据目录不可写，请检查权限';
                 }
             }
         }
@@ -474,7 +592,7 @@ $versionHistory = array_reverse($versionData['history'] ?? []);
 .admin-section.active { display: block; }
 /* 右侧只显示当前功能，避免所有卡片同时拉长页面 */
 #sec-overview { order: 1; } #sec-classes { order: 2; } #sec-trash { order: 3; }
-#sec-announce { order: 4; } #sec-display { order: 5; } #sec-app { order: 6; } #sec-games { order: 7; } #sec-update { order: 8; }
+#sec-announce { order: 4; } #sec-display { order: 5; } #sec-app { order: 6; } #sec-games { order: 7; } #sec-update { order: 8; } #sec-ai { order: 9; }
 @media (max-width: 880px) {
     .admin-shell { flex-direction: column; }
     .admin-side { position: static; width: 100%; flex: none; }
@@ -528,6 +646,7 @@ $versionHistory = array_reverse($versionData['history'] ?? []);
         <details class="admin-side-details" open>
             <summary class="admin-side-group">系统</summary>
             <div class="admin-side-children">
+                <a href="#sec-ai" class="admin-side-link">🤖 AI 配置</a>
                 <a href="#sec-app" class="admin-side-link">📱 APP 发布</a>
                 <a href="#sec-games" class="admin-side-link">🎮 小游戏时长</a>
                 <a href="#sec-update" class="admin-side-link">🔄 系统更新</a>
@@ -867,6 +986,261 @@ $serverEndInput = date('Y-m-d\TH:i', time() + 3600);
 $displaySettings = Database::getSettings();
 $displayBottomMargin = max(0, (int)($displaySettings['display_bottom_margin'] ?? 48));
 ?>
+<?php
+$aiSettings = Database::getSettings();
+$aiRows = [];
+foreach ($classes as $cid => $c) {
+    $cfg = $aiSettings['ai_' . $cid] ?? null;
+    $aiRows[$cid] = [
+        'name' => (string)($c['name'] ?? $cid),
+        'configured' => is_array($cfg) && !empty($cfg['endpoint']) && !empty($cfg['api_key']) && !empty($cfg['model']),
+        'provider' => is_array($cfg) && in_array(($cfg['provider'] ?? ''), ['openai', 'anthropic'], true) ? $cfg['provider'] : 'openai',
+        'endpoint' => is_array($cfg) ? (string)($cfg['endpoint'] ?? '') : '',
+        'model' => is_array($cfg) ? (string)($cfg['model'] ?? '') : '',
+        'has_key' => is_array($cfg) && trim((string)($cfg['api_key'] ?? '')) !== '',
+        'updated_at' => is_array($cfg) ? (string)($cfg['updated_at'] ?? '') : '',
+    ];
+}
+?>
+<div class="card" id="sec-ai" style="margin-bottom:16px;scroll-margin-top:60px;">
+    <div class="adm-head">
+        <div>
+            <h2>🤖 AI 配置（按班级）</h2>
+            <div class="adm-sub">
+                2.5.0 起 AI 接口地址、密钥与模型<b>仅管理员可配置</b>，班级设置页不再显示，也不会随班级导出泄露。<br>
+                所有请求强制 <b>HTTPS + 公网 IP</b> 校验（禁止内网/环回/云元数据地址与重定向），密钥仅保存在服务器本地配置中。
+            </div>
+        </div>
+    </div>
+    <div style="overflow-x:auto;border:2px solid var(--old-paper);border-radius:var(--wobbly-sm);">
+        <table class="adm-ai-table">
+            <thead><tr><th>班级</th><th>AI 状态</th><th>协议</th><th>接口地址</th><th>模型</th><th>密钥</th><th>最近更新</th><th>操作</th></tr></thead>
+            <tbody>
+            <?php foreach ($aiRows as $cid => $row): ?>
+                <tr>
+                    <td><b><?php echo htmlspecialchars($row['name']); ?></b><div style="font-size:12px;color:#999;margin-top:2px;"><?php echo htmlspecialchars((string)$cid); ?></div></td>
+                    <td><?php echo $row['configured'] ? '<span class="adm-badge is-on">已配置</span>' : '<span class="adm-badge">未配置</span>'; ?></td>
+                    <td><?php echo $row['configured'] ? htmlspecialchars($row['provider'] === 'anthropic' ? 'Anthropic' : 'OpenAI 兼容') : '—'; ?></td>
+                    <td style="max-width:240px;word-break:break-all;font-size:13px;"><?php echo $row['configured'] ? htmlspecialchars($row['endpoint']) : '—'; ?></td>
+                    <td style="max-width:180px;word-break:break-all;font-size:13px;"><?php echo $row['configured'] ? htmlspecialchars($row['model']) : '—'; ?></td>
+                    <td><?php echo $row['has_key'] ? '已保存（隐藏）' : '—'; ?></td>
+                    <td style="white-space:nowrap;font-size:13px;color:#888;"><?php echo htmlspecialchars($row['updated_at'] !== '' ? $row['updated_at'] : '—'); ?></td>
+                    <td><button type="button" class="btn btn-primary btn-sm" data-ai-class="<?php echo htmlspecialchars((string)$cid, ENT_QUOTES, 'UTF-8'); ?>" onclick="openAiModal(this.getAttribute('data-ai-class'))" style="white-space:nowrap;"><?php echo $row['configured'] ? '修改配置' : '配置 AI'; ?></button></td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="adm-mask" id="aiModal" role="dialog" aria-modal="true" aria-labelledby="aiModalTitle">
+    <div class="adm-modal">
+        <div class="adm-modal-head">
+            <div class="adm-modal-title" id="aiModalTitle">AI 配置</div>
+            <button type="button" class="adm-x" onclick="closeAiModal()" aria-label="关闭">×</button>
+        </div>
+        <form id="aiForm" autocomplete="off" onsubmit="return false;">
+            <div class="adm-field">
+                <label class="adm-label" for="aiClassSel">目标班级 *</label>
+                <select id="aiClassSel" class="input" style="width:100%;" onchange="aiLoadClass()">
+                    <?php foreach ($aiRows as $cid => $row): ?>
+                    <option value="<?php echo htmlspecialchars((string)$cid, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($row['name'] . '（' . $cid . '）'); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="adm-field">
+                <label class="adm-label">接口协议 *</label>
+                <div class="adm-seg2" id="aiProviderSeg">
+                    <button type="button" data-provider="openai" class="is-active">OpenAI 兼容</button>
+                    <button type="button" data-provider="anthropic">Anthropic</button>
+                </div>
+                <input type="hidden" id="aiProvider" value="openai">
+                <div class="adm-help" id="aiProviderHelp">OpenAI 兼容：自动补全 /v1/chat/completions，使用 Bearer 鉴权。</div>
+            </div>
+            <div class="adm-field">
+                <label class="adm-label" for="aiEndpoint">接口地址（必须 HTTPS 公网地址）*</label>
+                <input type="text" id="aiEndpoint" class="input" placeholder="https://api.deepseek.com" style="width:100%;">
+                <div class="adm-help">只填域名也可自动补全路径；http://、localhost、内网 IP、云元数据地址会被拒绝。</div>
+            </div>
+            <div class="adm-field">
+                <label class="adm-label" for="aiApiKey">API 密钥 <span style="font-weight:400;font-size:13px;color:#8a8378;" id="aiKeyState"></span></label>
+                <div style="display:flex;gap:8px;align-items:center;">
+                    <input type="password" id="aiApiKey" class="input" placeholder="sk-..." style="flex:1;" autocomplete="new-password">
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="toggleAiKey()" id="aiKeyToggle">显示</button>
+                </div>
+                <div class="adm-help" id="aiKeyHelp">密钥不会回显到页面；编辑时留空表示保持原密钥不变。</div>
+            </div>
+            <div class="adm-field">
+                <label class="adm-label" for="aiModel">模型名 *</label>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                    <input type="text" id="aiModel" class="input" placeholder="如 deepseek-chat / gpt-4o-mini" style="flex:1;min-width:150px;">
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="aiListModels()" id="aiModelsBtn" style="white-space:nowrap;">获取模型列表</button>
+                </div>
+                <div id="aiModelList" style="display:none;margin-top:8px;max-height:210px;overflow-y:auto;border:2px solid var(--pencil);border-radius:var(--wobbly-sm);background:var(--white);padding:4px;"></div>
+                <div class="adm-help" id="aiModelsHint">可先获取模型列表点选，也可以直接手动填写模型名。</div>
+            </div>
+            <div class="adm-err" id="aiFormStatus" role="alert"></div>
+            <div class="adm-foot">
+                <button type="button" class="btn btn-secondary" onclick="aiTestConnection()" id="aiTestBtn">测试连接</button>
+                <button type="button" class="btn btn-secondary" onclick="closeAiModal()">取消</button>
+                <button type="button" class="btn btn-primary" onclick="aiSave()" id="aiSaveBtn">保存 AI 配置</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+(function () {
+    var AI_CLASSES = <?php echo json_encode($aiRows, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+    var ADMIN_CSRF = <?php echo json_encode($csrfToken, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+    var $ = function (id) { return document.getElementById(id); };
+    function provider() { return $('aiProvider').value === 'anthropic' ? 'anthropic' : 'openai'; }
+    function syncProviderUI() {
+        document.querySelectorAll('#aiProviderSeg button').forEach(function (b) {
+            b.classList.toggle('is-active', b.getAttribute('data-provider') === provider());
+        });
+        $('aiProviderHelp').textContent = provider() === 'anthropic'
+            ? 'Anthropic：自动补全 /v1/messages，使用 x-api-key 鉴权。'
+            : 'OpenAI 兼容：自动补全 /v1/chat/completions，使用 Bearer 鉴权。';
+    }
+    document.querySelectorAll('#aiProviderSeg button').forEach(function (b) {
+        b.addEventListener('click', function () { $('aiProvider').value = b.getAttribute('data-provider'); syncProviderUI(); });
+    });
+    function status(msg, ok) {
+        var el = $('aiFormStatus');
+        el.textContent = msg || '';
+        el.style.color = ok ? '#256b3c' : 'var(--red)';
+    }
+    window.toggleAiKey = function () {
+        var inp = $('aiApiKey');
+        var show = inp.type === 'password';
+        inp.type = show ? 'text' : 'password';
+        $('aiKeyToggle').textContent = show ? '隐藏' : '显示';
+    };
+    function setProvider(p) {
+        $('aiProvider').value = p === 'anthropic' ? 'anthropic' : 'openai';
+        syncProviderUI();
+    }
+    window.aiLoadClass = function () {
+        var cid = $('aiClassSel').value;
+        var cfg = AI_CLASSES[cid] || {};
+        setProvider(cfg.provider || 'openai');
+        $('aiEndpoint').value = cfg.endpoint || '';
+        $('aiModel').value = cfg.model || '';
+        $('aiApiKey').value = '';
+        $('aiApiKey').type = 'password';
+        $('aiKeyToggle').textContent = '显示';
+        $('aiKeyState').textContent = cfg.has_key ? '（该班已保存密钥，留空则保持不变）' : '（该班尚未配置密钥）';
+        $('aiApiKey').placeholder = cfg.has_key ? '已保存，留空保持不变；输入新值可覆盖' : 'sk-...';
+        $('aiModelList').style.display = 'none';
+        $('aiModelList').innerHTML = '';
+        $('aiModelsHint').textContent = '可先获取模型列表点选，也可以直接手动填写模型名。';
+        status('', true);
+        $('aiModalTitle').textContent = 'AI 配置 · ' + (cfg.name || cid);
+    };
+    window.openAiModal = function (cid) {
+        if (!cid || !AI_CLASSES[cid]) return;
+        $('aiClassSel').value = cid;
+        aiLoadClass();
+        $('aiModal').classList.add('active');
+    };
+    window.closeAiModal = function () { $('aiModal').classList.remove('active'); };
+    $('aiModal').addEventListener('click', function (e) { if (e.target === $('aiModal')) closeAiModal(); });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && $('aiModal').classList.contains('active')) closeAiModal();
+    });
+    function payload(extra) {
+        var fd = new FormData();
+        fd.append('csrf_token', ADMIN_CSRF);
+        fd.append('class_id', $('aiClassSel').value);
+        fd.append('ai_provider', provider());
+        fd.append('ai_endpoint', $('aiEndpoint').value.trim());
+        fd.append('ai_api_key', $('aiApiKey').value.trim());
+        fd.append('ai_model', $('aiModel').value.trim());
+        if (extra) Object.keys(extra).forEach(function (k) { fd.append(k, extra[k]); });
+        return fd;
+    }
+    async function postAdmin(extra) {
+        var fd = payload(extra);
+        var resp = await fetch('admin.php', { method: 'POST', body: fd });
+        var text = await resp.text();
+        try { return JSON.parse(text); } catch (e) { return { success: false, error: '服务器返回异常（HTTP ' + resp.status + '）' }; }
+    }
+    function esc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+    window.aiListModels = async function () {
+        var btn = $('aiModelsBtn');
+        if (!$('aiEndpoint').value.trim()) { status('请先填写接口地址', false); return; }
+        if (!$('aiApiKey').value.trim() && !(AI_CLASSES[$('aiClassSel').value] || {}).has_key) { status('请先填写 API 密钥', false); return; }
+        btn.disabled = true; btn.textContent = '获取中…'; status('正在请求模型列表…', true);
+        try {
+            var d = await postAdmin({ action: 'admin_ai_models' });
+            if (!d.success) { status(d.error || '获取模型列表失败', false); return; }
+            var list = d.models || [];
+            if (!list.length) { status('接口返回了空模型列表，可以手动填写模型名', false); return; }
+            var box = $('aiModelList');
+            var cur = $('aiModel').value.trim();
+            box.innerHTML = list.map(function (m) {
+                var v = m.vision || 'unknown';
+                var vt = v === 'yes' ? '支持视觉' : (v === 'no' ? '纯文本' : '未确认');
+                return '<button type="button" data-model="' + esc(m.id) + '" style="display:flex;width:100%;justify-content:space-between;gap:8px;padding:6px 8px;border:0;border-bottom:1px dashed var(--old-paper);background:' + (m.id === cur ? 'var(--post-it)' : 'transparent') + ';cursor:pointer;text-align:left;font-size:14px;"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(m.id) + '</span><span class="adm-badge" style="flex-shrink:0;">' + vt + '</span></button>';
+            }).join('');
+            box.style.display = 'block';
+            box.querySelectorAll('button').forEach(function (b) {
+                b.addEventListener('click', function () {
+                    $('aiModel').value = b.getAttribute('data-model');
+                    box.style.display = 'none';
+                    status('已选择模型：' + b.getAttribute('data-model'), true);
+                });
+            });
+            $('aiModelsHint').textContent = '共 ' + list.length + ' 个模型，点击即可选中；仍可手动修改。';
+            status('已获取 ' + list.length + ' 个模型', true);
+        } catch (e) {
+            status('网络异常，获取模型列表失败', false);
+        } finally {
+            btn.disabled = false; btn.textContent = '获取模型列表';
+        }
+    };
+    window.aiTestConnection = async function () {
+        if (!$('aiEndpoint').value.trim() || !$('aiModel').value.trim()) { status('请先填写接口地址与模型名', false); return; }
+        var btn = $('aiTestBtn');
+        btn.disabled = true; btn.textContent = '测试中…'; status('正在测试连接（可能需要几秒）…', true);
+        try {
+            var d = await postAdmin({ action: 'admin_ai_test' });
+            if (!d.success) { status(d.error || '连接失败', false); return; }
+            var msg = d.message || '连接成功';
+            if (d.vision && d.vision.message) msg += '；' + d.vision.message;
+            status(msg, true);
+        } catch (e) {
+            status('网络异常，测试连接失败', false);
+        } finally {
+            btn.disabled = false; btn.textContent = '测试连接';
+        }
+    };
+    window.aiSave = async function () {
+        var endpoint = $('aiEndpoint').value.trim();
+        var model = $('aiModel').value.trim();
+        var hasKey = (AI_CLASSES[$('aiClassSel').value] || {}).has_key;
+        if (!endpoint) { status('请填写接口地址', false); return; }
+        if (!model) { status('请填写模型名', false); return; }
+        if (!$('aiApiKey').value.trim() && !hasKey) { status('请填写 API 密钥', false); return; }
+        var btn = $('aiSaveBtn');
+        btn.disabled = true; btn.textContent = '保存中…';
+        try {
+            var d = await postAdmin({ action: 'admin_save_ai' });
+            if (!d.success) { status(d.error || '保存失败', false); return; }
+            status('AI 配置已保存，正在刷新列表…', true);
+            btn.textContent = '已保存';
+            setTimeout(function () { location.reload(); }, 500);
+        } catch (e) {
+            status('网络异常，保存失败', false);
+        } finally {
+            btn.disabled = false;
+            if ($('aiSaveBtn').textContent.indexOf('已保存') < 0) $('aiSaveBtn').textContent = '保存 AI 配置';
+        }
+    };
+})();
+</script>
+
 <div class="card" id="sec-display" style="margin-bottom:16px;scroll-margin-top:60px;">
     <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:16px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">🖥️ 大屏壁纸设置</h2>
     <p style="font-size:15px;color:var(--pencil);opacity:0.75;margin-bottom:12px;">
@@ -907,8 +1281,8 @@ $displayBottomMargin = max(0, (int)($displaySettings['display_bottom_margin'] ??
                     $tImg = (string)($it['image'] ?? '');
                     $tIsMp4 = strtolower(pathinfo($tImg, PATHINFO_EXTENSION)) === 'mp4';
                     $tThumb = $tIsMp4
-                        ? ('video_thumb.php?class_id=' . rawurlencode($cid) . '&file=' . rawurlencode($tImg))
-                        : ('upload.php?class_id=' . rawurlencode($cid) . '&file=' . rawurlencode($tImg));
+                        ? lwMediaUrl($cid, $tImg, 'vthumb')
+                        : lwMediaUrl($cid, $tImg, 'upload');
                     ?>
                     <div style="border:2px solid var(--pencil);border-radius:var(--wobbly-sm);background:var(--white);padding:8px;box-shadow:var(--shadow-sm);">
                         <img src="<?php echo htmlspecialchars($tThumb, ENT_QUOTES, 'UTF-8'); ?>" alt=""
@@ -949,179 +1323,338 @@ $displayBottomMargin = max(0, (int)($displaySettings['display_bottom_margin'] ??
     ?>
 </div>
 
+<style>
+/* 2.5.0 管理员公告 / AI 配置新界面：暖纸手绘风格 + 自定义模态框 */
+.adm-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:14px; padding-bottom:10px; border-bottom:2px solid var(--old-paper); }
+.adm-head h2 { font-family:var(--font-heading); font-size:20px; margin:0; }
+.adm-sub { font-size:14px; color:#8a8378; margin-top:4px; line-height:1.6; }
+.adm-list { display:flex; flex-direction:column; gap:10px; }
+.adm-item { border:2px solid var(--pencil); border-radius:var(--wobbly-sm); background:var(--white); padding:12px 14px; box-shadow:var(--shadow-sm); display:flex; gap:12px; align-items:flex-start; flex-wrap:wrap; }
+.adm-item-main { flex:1 1 260px; min-width:0; }
+.adm-item-content { font-size:16px; color:var(--pencil); line-height:1.65; white-space:pre-wrap; word-break:break-word; max-height:84px; overflow:hidden; }
+.adm-badges { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+.adm-badge { font-size:12px; padding:2px 8px; border-radius:999px; border:1.5px solid var(--pencil); background:var(--paper); color:var(--pencil); white-space:nowrap; }
+.adm-badge.is-on { background:#e8f6ea; border-color:#2d7a46; color:#256b3c; font-weight:700; }
+.adm-badge.is-future { background:#fff6d8; border-color:#b8860b; color:#8a6508; }
+.adm-badge.is-expired { background:#f2ede7; color:#9a948c; }
+.adm-badge.is-fs { background:var(--post-it); }
+.adm-item-meta { font-size:13px; color:#8a8378; line-height:1.7; margin-top:6px; word-break:break-word; }
+.adm-acts { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.adm-mask { display:none; position:fixed; inset:0; z-index:9500; background:rgba(45,45,45,.46); align-items:center; justify-content:center; padding:16px; }
+.adm-mask.active { display:flex; }
+.adm-modal { width:min(680px, 100%); max-height:92vh; overflow-y:auto; background:var(--paper); border:2.5px solid var(--pencil); border-radius:var(--wobbly); box-shadow:var(--shadow-md); padding:18px 20px 16px; }
+.adm-modal-head { display:flex; align-items:center; justify-content:space-between; gap:10px; padding-bottom:10px; border-bottom:2px dashed var(--old-paper); margin-bottom:14px; }
+.adm-modal-title { font-family:var(--font-heading); font-size:20px; color:var(--pencil); }
+.adm-x { width:34px; height:34px; border:2px solid var(--pencil); border-radius:50%; background:var(--white); color:var(--pencil); font-size:20px; line-height:1; cursor:pointer; box-shadow:var(--shadow-sm); }
+.adm-field { margin-bottom:12px; }
+.adm-label { display:block; font-family:var(--font-heading); font-size:15px; color:var(--pencil); margin-bottom:5px; }
+.adm-help { font-size:13px; color:#8a8378; line-height:1.65; margin-top:4px; }
+.adm-grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:10px; }
+.adm-checks { display:flex; flex-wrap:wrap; gap:6px 14px; padding:8px 10px; border:2px solid var(--pencil); border-radius:var(--wobbly-sm); background:var(--white); }
+.adm-check { display:inline-flex; align-items:center; gap:5px; font-size:15px; color:var(--pencil); cursor:pointer; }
+.adm-checks input { width:17px; height:17px; accent-color:var(--red); }
+.adm-seg2 { display:flex; gap:8px; flex-wrap:wrap; }
+.adm-seg2 button { flex:1; min-width:110px; padding:7px 10px; border:2px solid var(--pencil); border-radius:var(--wobbly-sm); background:var(--white); color:var(--pencil); font-family:var(--font-heading); font-size:15px; cursor:pointer; box-shadow:2px 2px 0 var(--pencil); }
+.adm-seg2 button.is-active { background:var(--pencil); color:var(--white); }
+.adm-foot { display:flex; justify-content:flex-end; gap:10px; margin-top:14px; padding-top:12px; border-top:2px dashed var(--old-paper); flex-wrap:wrap; align-items:center; }
+.adm-err { color:var(--red); font-size:14px; line-height:1.6; min-height:20px; }
+.adm-ok { color:#256b3c; font-size:14px; line-height:1.6; min-height:20px; }
+.adm-ai-table { width:100%; border-collapse:collapse; font-size:14px; }
+.adm-ai-table th { background:var(--old-paper); color:var(--pencil); font-family:var(--font-heading); text-align:left; padding:8px 10px; border-bottom:2px solid var(--old-paper); white-space:nowrap; }
+.adm-ai-table td { padding:8px 10px; border-bottom:1.5px solid var(--old-paper); vertical-align:middle; }
+.adm-ai-table tr:last-child td { border-bottom:none; }
+.adm-empty { text-align:center; padding:26px 16px; border:2px dashed var(--old-paper); border-radius:var(--wobbly-sm); color:#9a948c; font-size:15px; }
+@media (max-width: 600px) { .adm-modal { padding:14px; } .adm-item { padding:10px; } }
+</style>
+
 <div class="card" id="sec-announce" style="margin-bottom:16px;scroll-margin-top:60px;">
-    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:16px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 010 14.14M15.54 8.46a5 5 0 010 7.07"/></svg> 全服公告</h2>
-    <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:14px;padding:12px;background:var(--post-it);border:2px solid var(--pencil);border-radius:var(--wobbly-sm);">
-        <div><span style="display:block;font-size:13px;color:var(--pencil);margin-bottom:2px;opacity:0.7;">当前公告</span><b style="font-size:16px;"><?php echo count($announcements); ?> 条</b></div>
-        <div><span style="display:block;font-size:13px;color:var(--red);margin-bottom:2px;font-weight:700;">服务器时间（以此为准）</span><b style="font-size:16px;color:var(--red);"><?php echo date('Y-m-d H:i'); ?></b></div>
-    </div>
-    <form method="post">
-        <input type="hidden" name="action" value="save_announcement">
-        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
-            <div style="flex:1;min-width:200px">
-                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">公告内容 *</label>
-                <input type="text" name="content" id="annContent" class="input" placeholder="例如：周五下午进行默写测试" style="width:100%" maxlength="200" required>
-                <div style="font-size:13px;color:var(--pencil);opacity:0.6;margin-top:3px;"><span id="annCount">0</span>/<span id="annMax">200</span> 字 <span id="annLimitHint" style="display:none;color:var(--red);"></span></div>
+    <div class="adm-head">
+        <div>
+            <h2>📢 公告管理</h2>
+            <div class="adm-sub">
+                当前 <b id="annTotal"><?php echo count($announcements); ?></b> 条 ·
+                服务器时间 <b style="color:var(--red);" id="annServerNow"><?php echo date('Y-m-d H:i'); ?></b>
+                （以此为准）<br>公告仅在「开始～结束」时间段内显示；同一时间段同类型（横幅 / 超级霸屏）只允许一条，两类可共存。
             </div>
-            <div>
-                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">颜色</label>
-                <input type="color" name="color" value="#ff4d4d" style="width:44px;height:44px;border:2px solid var(--pencil);border-radius:var(--wobbly-sm);cursor:pointer;padding:2px;">
-            </div>
-            <div>
-                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">目标班级</label>
-                <select name="target_classes[]" multiple style="height:80px;padding:6px;border:2px solid var(--pencil);border-radius:var(--wobbly-sm);font-size:14px;font-family:var(--font-body);background:var(--white);min-width:120px;">
-                    <option value="all" selected>全部班级</option>
-                    <?php foreach ($allClassIds as $cid): ?>
-                    <option value="<?php echo htmlspecialchars($cid); ?>"><?php echo htmlspecialchars($classes[$cid]['name'] ?? $cid); ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div>
-                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">投送平台</label>
-                <div style="display:flex;gap:8px;padding:4px 0;">
-                    <label style="font-size:15px;display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" name="target_platforms[]" value="app" checked> APP</label>
-                    <label style="font-size:15px;display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" name="target_platforms[]" value="web" checked> Web</label>
-                </div>
-            </div>
-            <div>
-                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">提醒类型</label>
-                <div style="display:flex;gap:8px;padding:4px 0;">
-                    <label style="font-size:15px;display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="radio" name="mode" value="banner" checked onchange="toggleFsSec()"> 顶部横幅</label>
-                    <label style="font-size:15px;display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="radio" name="mode" value="fullscreen" onchange="toggleFsSec()"> 超级霸屏</label>
-                </div>
-            </div>
-            <div id="fsSecWrap" style="display:none;">
-                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">霸屏时长(秒)</label>
-                <input type="number" name="fullscreen_seconds" min="1" max="5" value="1" class="input" style="width:80px;">
-            </div>
-            <div>
-                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">允许关闭</label>
-                <div style="padding:4px 0;">
-                    <label style="font-size:15px;display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" name="allow_close" value="1" checked> 是</label>
-                </div>
-            </div>
-            <div>
-                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">开始时间</label>
-                <input type="datetime-local" name="start_time" class="input" style="width:180px" required value="<?php echo $serverNowInput; ?>">
-            </div>
-            <div>
-                <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">结束时间</label>
-                <input type="datetime-local" name="end_time" class="input" style="width:180px" required value="<?php echo $serverEndInput; ?>">
-            </div>
-            <button type="submit" class="btn btn-primary" style="white-space:nowrap;">发布公告</button>
         </div>
-        <p style="margin-top:8px;font-size:14px;color:var(--pencil);opacity:0.7;">已预填服务器当前时间（默认发布后立即生效，可自行改为预约时段）。公告仅在「开始~结束」时间段内显示。同一时间段同类公告只允许一条（顶部横幅与超级霸屏可共存）。</p>
-    </form>
-    <script>
-    var ANN_FS_LIMIT = 60;
-    var ANN_BANNER_LIMIT = 200;
-    function annModeLimit() {
-        return document.querySelector('input[name="mode"]:checked').value === 'fullscreen' ? ANN_FS_LIMIT : ANN_BANNER_LIMIT;
-    }
-    function toggleFsSec() {
-        var fs = document.querySelector('input[name="mode"]:checked').value === 'fullscreen';
-        document.getElementById('fsSecWrap').style.display = fs ? '' : 'none';
-        var c = document.getElementById('annContent');
-        var max = annModeLimit();
-        if (c) {
-            c.maxLength = max;
-            document.getElementById('annMax').textContent = max;
-            document.getElementById('annLimitHint').style.display = fs ? '' : 'none';
-            document.getElementById('annLimitHint').textContent = '超级霸屏限制 ' + max + ' 字以内（大字全屏展示，过长会溢出）';
-            updateAnnCount();
-        }
-    }
-    function updateAnnCount() {
-        var c = document.getElementById('annContent');
-        if (!c) return;
-        var len = (c.value || '').length;
-        var max = annModeLimit();
-        document.getElementById('annCount').textContent = len;
-        document.getElementById('annCount').style.color = len > max ? 'var(--red)' : '';
-    }
-    document.addEventListener('DOMContentLoaded', function() {
-        var c = document.getElementById('annContent');
-        if (c) {
-            c.addEventListener('input', updateAnnCount);
-            var radios = document.querySelectorAll('input[name="mode"]');
-            radios.forEach(function(r) { r.addEventListener('change', toggleFsSec); });
-        }
-        toggleFsSec();
-    });
-    </script>
-    <script>
-    (function() {
-        var serverNow = '<?php echo $serverNowInput; ?>';
-        var form = document.querySelector('form input[name="start_time"]');
-        if (form) {
-            var annForm = form.closest('form');
-            annForm.addEventListener('submit', function(e) {
-                var startVal = form.value;
-                if (!startVal || startVal <= serverNow) return;
-                if (annForm.dataset.lwOk === '1') return;
-                e.preventDefault();
-                lwConfirm('开始时间（' + startVal + '）晚于服务器当前时间（' + serverNow + '），公告需到点才显示。', { title: '这个公告还不会立刻显示', okText: '照常发布' })
-                    .then(function(ok) { if (ok) { annForm.dataset.lwOk = '1'; annForm.submit(); } });
-            });
-        }
-    })();
-    </script>
+        <button type="button" class="btn btn-primary" onclick="openAnnModal()" style="white-space:nowrap;">＋ 发布公告</button>
+    </div>
 
     <?php if (count($announcements) > 0): ?>
-    <h3 style="font-family:var(--font-heading);font-size:17px;margin:18px 0 10px;color:var(--pencil);">公告列表</h3>
-    <div style="overflow-x:auto;border:2px solid var(--old-paper);border-radius:var(--wobbly-sm);">
-        <table style="width:100%;border-collapse:collapse;font-size:14px;">
-            <thead>
-                <tr>
-                    <th style="padding:6px 8px;border-bottom:2px solid var(--old-paper);text-align:left;background:var(--old-paper);color:var(--pencil);font-weight:700;font-family:var(--font-heading);">内容</th>
-                    <th style="padding:6px 8px;border-bottom:2px solid var(--old-paper);text-align:left;background:var(--old-paper);color:var(--pencil);font-weight:700;font-family:var(--font-heading);">类型</th>
-                    <th style="padding:6px 8px;border-bottom:2px solid var(--old-paper);text-align:left;background:var(--old-paper);color:var(--pencil);font-weight:700;font-family:var(--font-heading);">颜色</th>
-                    <th style="padding:6px 8px;border-bottom:2px solid var(--old-paper);text-align:left;background:var(--old-paper);color:var(--pencil);font-weight:700;font-family:var(--font-heading);">班级</th>
-                    <th style="padding:6px 8px;border-bottom:2px solid var(--old-paper);text-align:left;background:var(--old-paper);color:var(--pencil);font-weight:700;font-family:var(--font-heading);">平台</th>
-                    <th style="padding:6px 8px;border-bottom:2px solid var(--old-paper);text-align:left;background:var(--old-paper);color:var(--pencil);font-weight:700;font-family:var(--font-heading);">开始</th>
-                    <th style="padding:6px 8px;border-bottom:2px solid var(--old-paper);text-align:left;background:var(--old-paper);color:var(--pencil);font-weight:700;font-family:var(--font-heading);">结束</th>
-                    <th style="padding:6px 8px;border-bottom:2px solid var(--old-paper);text-align:left;background:var(--old-paper);color:var(--pencil);font-weight:700;font-family:var(--font-heading);">状态</th>
-                    <th style="padding:6px 8px;border-bottom:2px solid var(--old-paper);text-align:left;background:var(--old-paper);color:var(--pencil);font-weight:700;font-family:var(--font-heading);">操作</th>
-                </tr>
-            </thead>
-            <tbody>
-            <?php foreach ($announcements as $ann): ?>
-                <?php
-                $now = time();
-                $annStartTs = strtotime((string)($ann['start_time'] ?? ''));
-                $annEndTs = strtotime((string)($ann['end_time'] ?? ''));
-                $active = $annStartTs !== false && $annEndTs !== false && $annStartTs <= $now && $annEndTs >= $now;
-                $future = $annStartTs !== false && $annEndTs !== false && $annStartTs > $now;
-                ?>
-                <tr>
-                    <td style="padding:6px 8px;border-bottom:2px solid var(--old-paper);vertical-align:top;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><?php echo htmlspecialchars($ann['content']); ?></td>
-                    <td style="padding:6px 8px;border-bottom:2px solid var(--old-paper);vertical-align:top;white-space:nowrap;"><?php echo ($ann['mode'] ?? 'banner') === 'fullscreen' ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 010 14.14M15.54 8.46a5 5 0 010 7.07"/></svg> 霸屏' . (int)($ann['fullscreen_seconds'] ?? 1) . 's' : '顶部横幅'; ?></td>
-                    <td style="padding:6px 8px;border-bottom:2px solid var(--old-paper);vertical-align:top;"><span style="display:inline-block;width:20px;height:20px;border-radius:4px;background:<?php echo htmlspecialchars($ann['color'] ?? '#ff4d4d'); ?>;border:1px solid var(--pencil);"></span></td>
-                    <td style="padding:6px 8px;border-bottom:2px solid var(--old-paper);vertical-align:top;"><?php echo in_array('all', $ann['target_classes'] ?? []) ? '全部' : implode(', ', $ann['target_classes']); ?></td>
-                    <td style="padding:6px 8px;border-bottom:2px solid var(--old-paper);vertical-align:top;"><?php echo implode(', ', $ann['target_platforms'] ?? []); ?></td>
-                    <td style="padding:6px 8px;border-bottom:2px solid var(--old-paper);vertical-align:top;white-space:nowrap;"><?php echo htmlspecialchars($ann['start_time']); ?></td>
-                    <td style="padding:6px 8px;border-bottom:2px solid var(--old-paper);vertical-align:top;white-space:nowrap;"><?php echo htmlspecialchars($ann['end_time']); ?></td>
-                    <td style="padding:6px 8px;border-bottom:2px solid var(--old-paper);vertical-align:top;">
-                        <?php if ($active): ?><span style="color:var(--blue);font-weight:700;">进行中</span>
-                        <?php elseif ($future): ?><span style="color:#888;">待生效</span>
-                        <?php else: ?><span style="color:var(--red);">已过期</span><?php endif; ?>
-                    </td>
-                    <td style="padding:6px 8px;border-bottom:2px solid var(--old-paper);vertical-align:top;">
-                        <form method="post" style="display:inline;" onsubmit="return lwConfirmSubmit(this, '确认删除此公告？', { okText: '删除', danger: true })">
-                            <input type="hidden" name="action" value="delete_announcement">
-                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
-                            <input type="hidden" name="id" value="<?php echo htmlspecialchars($ann['id']); ?>">
-                            <button type="submit" class="btn btn-danger btn-sm" style="font-size:13px;padding:2px 8px;">删除</button>
-                        </form>
-                    </td>
-                </tr>
-            <?php endforeach; ?>
-            </tbody>
-        </table>
+    <div class="adm-list">
+        <?php foreach ($announcements as $ann):
+            $nowTs = time();
+            $aStart = strtotime((string)($ann['start_time'] ?? ''));
+            $aEnd = strtotime((string)($ann['end_time'] ?? ''));
+            $aActive = $aStart !== false && $aEnd !== false && $aStart <= $nowTs && $aEnd >= $nowTs;
+            $aFuture = $aStart !== false && $aEnd !== false && $aStart > $nowTs;
+            $aMode = ($ann['mode'] ?? 'banner') === 'fullscreen';
+            $aClasses = $ann['target_classes'] ?? [];
+            $clsText = in_array('all', $aClasses, true) ? '全部班级' : implode('、', array_map(function($id) use ($classes) { return (string)($classes[$id]['name'] ?? $id); }, $aClasses));
+            $platText = implode(' / ', array_map(function($p) { return $p === 'web' ? 'Web' : ($p === 'app' ? 'APP' : $p); }, $ann['target_platforms'] ?? []));
+        ?>
+        <div class="adm-item">
+            <div class="adm-item-main">
+                <div class="adm-item-content"><?php echo nl2br(htmlspecialchars((string)($ann['content'] ?? ''), ENT_QUOTES, 'UTF-8')); ?></div>
+                <div class="adm-badges">
+                    <?php if ($aActive): ?><span class="adm-badge is-on">进行中</span>
+                    <?php elseif ($aFuture): ?><span class="adm-badge is-future">待生效</span>
+                    <?php else: ?><span class="adm-badge is-expired">已过期</span><?php endif; ?>
+                    <span class="adm-badge<?php echo $aMode ? ' is-fs' : ''; ?>"><?php echo $aMode ? '超级霸屏 · ' . (int)($ann['fullscreen_seconds'] ?? 1) . ' 秒' : '顶部横幅'; ?></span>
+                    <span class="adm-badge"><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:<?php echo htmlspecialchars((string)($ann['color'] ?? '#ff4d4d'), ENT_QUOTES, 'UTF-8'); ?>;margin-right:4px;"></span><?php echo htmlspecialchars((string)($ann['color'] ?? '#ff4d4d'), ENT_QUOTES, 'UTF-8'); ?></span>
+                    <span class="adm-badge"><?php echo htmlspecialchars($platText); ?></span>
+                    <?php if (!empty($ann['allow_close'])): ?><span class="adm-badge">允许关闭</span><?php endif; ?>
+                </div>
+                <div class="adm-item-meta">
+                    目标：<?php echo htmlspecialchars($clsText); ?><br>
+                    <?php echo htmlspecialchars((string)($ann['start_time'] ?? '')); ?> ～ <?php echo htmlspecialchars((string)($ann['end_time'] ?? '')); ?>
+                </div>
+            </div>
+            <div class="adm-acts">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="openAnnModal(<?php echo htmlspecialchars(json_encode((string)$ann['id'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8'); ?>)">编辑</button>
+                <form method="post" style="display:inline;" onsubmit="return lwConfirmSubmit(this, '确认删除此公告？', { okText: '删除', danger: true })">
+                    <input type="hidden" name="action" value="delete_announcement">
+                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="hidden" name="id" value="<?php echo htmlspecialchars((string)$ann['id']); ?>">
+                    <button type="submit" class="btn btn-danger btn-sm">删除</button>
+                </form>
+            </div>
+        </div>
+        <?php endforeach; ?>
     </div>
+    <?php else: ?>
+    <div class="adm-empty">还没有公告，点击右上角「＋ 发布公告」创建第一条。</div>
     <?php endif; ?>
 </div>
+
+<!-- 发布 / 编辑公告模态框 -->
+<div class="adm-mask" id="annModal" role="dialog" aria-modal="true" aria-labelledby="annModalTitle">
+    <div class="adm-modal">
+        <div class="adm-modal-head">
+            <div class="adm-modal-title" id="annModalTitle">发布公告</div>
+            <button type="button" class="adm-x" onclick="closeAnnModal()" aria-label="关闭">×</button>
+        </div>
+        <form id="annForm" method="post" autocomplete="off">
+            <input type="hidden" name="action" value="save_announcement">
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+            <input type="hidden" name="ann_id" id="annIdInput" value="">
+
+            <div class="adm-field">
+                <label class="adm-label" for="annContent">公告内容 * <span style="font-weight:400;color:#8a8378;font-size:13px;">（纯文本，支持换行；<span id="annCount">0</span>/<span id="annMax">200</span> 字）</span></label>
+                <textarea id="annContent" name="content" class="input" rows="4" maxlength="200" placeholder="例如：周五下午进行默写测试，请同学们提前复习。" required style="width:100%;resize:vertical;line-height:1.7;"></textarea>
+                <div class="adm-help" id="annLimitHint">顶部横幅最多 200 字（跑马灯循环滚动）。</div>
+            </div>
+
+            <div class="adm-grid2">
+                <div class="adm-field">
+                    <label class="adm-label">提醒类型</label>
+                    <div class="adm-seg2" id="annModeSeg">
+                        <button type="button" data-mode="banner" class="is-active">顶部横幅</button>
+                        <button type="button" data-mode="fullscreen">超级霸屏</button>
+                    </div>
+                    <input type="hidden" name="mode" id="annMode" value="banner">
+                    <div class="adm-help" id="annModeHelp">顶部横幅：页面顶部跑马灯滚动。</div>
+                </div>
+                <div class="adm-field">
+                    <label class="adm-label" for="annColor">公告颜色</label>
+                    <div style="display:flex;gap:8px;align-items:center;">
+                        <input type="color" id="annColor" name="color" value="#ff4d4d" style="width:48px;height:40px;border:2px solid var(--pencil);border-radius:var(--wobbly-sm);padding:2px;background:var(--white);cursor:pointer;">
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                            <?php foreach (['#ff4d4d' => '红', '#2d6cdf' => '蓝', '#2d7a46' => '绿', '#b8860b' => '金', '#6b3fa0' => '紫'] as $hex => $name): ?>
+                            <button type="button" class="btn btn-sm btn-secondary" onclick="document.getElementById('annColor').value='<?php echo $hex; ?>'" title="<?php echo $name; ?>" style="width:30px;height:30px;padding:0;background:<?php echo $hex; ?>;border-color:var(--pencil);"></button>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="adm-field" id="annFsWrap" style="display:none;">
+                <label class="adm-label" for="annFsSeconds">霸屏时长（秒，1～5）</label>
+                <input type="number" id="annFsSeconds" name="fullscreen_seconds" class="input" min="1" max="5" value="1" style="width:120px;">
+            </div>
+
+            <div class="adm-field">
+                <label class="adm-label">目标班级 *</label>
+                <div class="adm-checks" id="annClassBox">
+                    <label class="adm-check"><input type="checkbox" id="annAllClasses" checked onchange="syncAnnAllClasses()"> 全部班级</label>
+                    <?php foreach ($allClassIds as $cid): ?>
+                    <label class="adm-check"><input type="checkbox" class="ann-class-cb" name="target_classes[]" value="<?php echo htmlspecialchars((string)$cid, ENT_QUOTES, 'UTF-8'); ?>" disabled onchange="syncAnnAllClasses()"> <?php echo htmlspecialchars((string)($classes[$cid]['name'] ?? $cid)); ?></label>
+                    <?php endforeach; ?>
+                </div>
+                <div class="adm-help">勾选「全部班级」会推送给所有班级（含以后新建）；也可以只给指定班级。</div>
+            </div>
+
+            <div class="adm-field">
+                <label class="adm-label">投送平台 *</label>
+                <div class="adm-checks">
+                    <label class="adm-check"><input type="checkbox" name="target_platforms[]" value="web" checked> Web 网页端</label>
+                    <label class="adm-check"><input type="checkbox" name="target_platforms[]" value="app" checked> APP 客户端</label>
+                </div>
+            </div>
+
+            <div class="adm-grid2">
+                <div class="adm-field">
+                    <label class="adm-label" for="annStart">开始时间 *</label>
+                    <input type="datetime-local" id="annStart" name="start_time" class="input" required style="width:100%;">
+                </div>
+                <div class="adm-field">
+                    <label class="adm-label" for="annEnd">结束时间 *</label>
+                    <input type="datetime-local" id="annEnd" name="end_time" class="input" required style="width:100%;">
+                </div>
+            </div>
+
+            <div class="adm-field">
+                <label class="adm-check"><input type="checkbox" id="annAllowClose" name="allow_close" value="1" checked> 允许用户手动关闭这条公告</label>
+                <div class="adm-help">取消勾选后，用户无法关闭，公告在结束时间前会一直显示（超级霸屏仍会在配置时长后自动消失，但下次站内跳转仍会出现）。</div>
+            </div>
+
+            <div class="adm-err" id="annFormError" role="alert"></div>
+            <div class="adm-foot">
+                <button type="button" class="btn btn-secondary" onclick="closeAnnModal()">取消</button>
+                <button type="submit" class="btn btn-primary" id="annSubmitBtn">发布公告</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+(function () {
+    var ANN_LIST = <?php
+        $annJs = [];
+        foreach ($announcements as $a) {
+            $annJs[(string)($a['id'] ?? '')] = [
+                'id' => (string)($a['id'] ?? ''),
+                'content' => (string)($a['content'] ?? ''),
+                'color' => (string)($a['color'] ?? '#ff4d4d'),
+                'mode' => ($a['mode'] ?? 'banner') === 'fullscreen' ? 'fullscreen' : 'banner',
+                'fullscreen_seconds' => (int)($a['fullscreen_seconds'] ?? 1),
+                'target_classes' => array_values($a['target_classes'] ?? []),
+                'target_platforms' => array_values($a['target_platforms'] ?? []),
+                'allow_close' => !empty($a['allow_close']),
+                'start_time' => (string)($a['start_time'] ?? ''),
+                'end_time' => (string)($a['end_time'] ?? ''),
+            ];
+        }
+        echo json_encode($annJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+    ?>;
+    var ANN_SERVER_NOW = <?php echo json_encode(date('Y-m-d\TH:i'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+    var $ = function (id) { return document.getElementById(id); };
+    function pad(n) { return String(n).length < 2 ? '0' + n : String(n); }
+    function nowLocal() { return ANN_SERVER_NOW; }
+    function plusHour(localStr) {
+        var d = new Date(localStr.replace(' ', 'T'));
+        if (isNaN(d.getTime())) return localStr;
+        d.setHours(d.getHours() + 1);
+        return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+    function toLocalInput(s) { return String(s || '').replace(' ', 'T').slice(0, 16); }
+
+    function currentMode() { return $('annMode').value === 'fullscreen' ? 'fullscreen' : 'banner'; }
+    function modeLimit() { return currentMode() === 'fullscreen' ? 60 : 200; }
+    function updateCount() {
+        var c = $('annContent');
+        var len = (c.value || '').length;
+        var max = modeLimit();
+        $('annMax').textContent = max;
+        $('annCount').textContent = len;
+        $('annCount').style.color = len > max ? 'var(--red)' : '';
+        c.maxLength = max;
+    }
+    function syncModeUI() {
+        var full = currentMode() === 'fullscreen';
+        document.querySelectorAll('#annModeSeg button').forEach(function (b) {
+            b.classList.toggle('is-active', b.getAttribute('data-mode') === (full ? 'fullscreen' : 'banner'));
+        });
+        $('annFsWrap').style.display = full ? '' : 'none';
+        $('annLimitHint').textContent = full
+            ? '超级霸屏为全屏大字展示，最多 60 字（超过会溢出，请精简）。'
+            : '顶部横幅最多 200 字（跑马灯循环滚动）。';
+        $('annModeHelp').textContent = full ? '超级霸屏：站内跳转/切换标签时全屏展示，持续上方配置的秒数。' : '顶部横幅：页面顶部跑马灯滚动。';
+        updateCount();
+    }
+    document.querySelectorAll('#annModeSeg button').forEach(function (b) {
+        b.addEventListener('click', function () {
+            $('annMode').value = b.getAttribute('data-mode');
+            syncModeUI();
+        });
+    });
+    $('annContent').addEventListener('input', updateCount);
+
+    function syncAnnAllClasses() {
+        var all = $('annAllClasses').checked;
+        document.querySelectorAll('.ann-class-cb').forEach(function (cb) {
+            cb.disabled = all;
+            if (all) cb.checked = false;
+        });
+    }
+    window.syncAnnAllClasses = function () {
+        var all = $('annAllClasses').checked;
+        document.querySelectorAll('.ann-class-cb').forEach(function (cb) {
+            cb.disabled = all;
+            if (all) cb.checked = false;
+        });
+    };
+
+    window.openAnnModal = function (id) {
+        var editing = id && ANN_LIST[id] ? ANN_LIST[id] : null;
+        $('annModalTitle').textContent = editing ? '编辑公告' : '发布公告';
+        $('annSubmitBtn').textContent = editing ? '保存修改' : '发布公告';
+        $('annIdInput').value = editing ? editing.id : '';
+        $('annFormError').textContent = '';
+        $('annContent').value = editing ? editing.content : '';
+        $('annColor').value = editing ? editing.color : '#ff4d4d';
+        $('annMode').value = editing ? editing.mode : 'banner';
+        $('annFsSeconds').value = editing ? editing.fullscreen_seconds : 1;
+        $('annAllowClose').checked = editing ? !!editing.allow_close : true;
+        var tc = editing ? editing.target_classes : ['all'];
+        var all = tc.indexOf('all') >= 0;
+        $('annAllClasses').checked = all;
+        document.querySelectorAll('.ann-class-cb').forEach(function (cb) {
+            cb.checked = !all && tc.indexOf(cb.value) >= 0;
+            cb.disabled = all;
+        });
+        var tp = editing ? editing.target_platforms : ['web', 'app'];
+        document.querySelectorAll('input[name="target_platforms[]"]').forEach(function (cb) {
+            cb.checked = tp.indexOf(cb.value) >= 0;
+        });
+        $('annStart').value = editing ? toLocalInput(editing.start_time) : nowLocal();
+        $('annEnd').value = editing ? toLocalInput(editing.end_time) : plusHour(nowLocal());
+        syncModeUI();
+        $('annModal').classList.add('active');
+        setTimeout(function () { $('annContent').focus(); }, 120);
+    };
+    window.closeAnnModal = function () { $('annModal').classList.remove('active'); };
+    $('annModal').addEventListener('click', function (e) { if (e.target === $('annModal')) closeAnnModal(); });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && $('annModal').classList.contains('active')) closeAnnModal();
+    });
+
+    $('annForm').addEventListener('submit', function (e) {
+        var form = this;
+        var content = $('annContent').value.trim();
+        var err = $('annFormError');
+        err.textContent = '';
+        if (!content) { err.textContent = '请填写公告内容'; e.preventDefault(); return; }
+        if (content.length > modeLimit()) { err.textContent = '内容超过 ' + modeLimit() + ' 字上限，请精简'; e.preventDefault(); return; }
+        var startVal = $('annStart').value, endVal = $('annEnd').value;
+        if (!startVal || !endVal) { err.textContent = '请填写开始和结束时间'; e.preventDefault(); return; }
+        if (startVal >= endVal) { err.textContent = '结束时间必须晚于开始时间'; e.preventDefault(); return; }
+        var all = $('annAllClasses').checked;
+        if (!all && !Array.from(document.querySelectorAll('.ann-class-cb')).some(function (c) { return c.checked; })) {
+            err.textContent = '请至少选择一个目标班级'; e.preventDefault(); return;
+        }
+        if (!Array.from(document.querySelectorAll('input[name="target_platforms[]"]')).some(function (c) { return c.checked; })) {
+            err.textContent = '请至少选择一个投送平台'; e.preventDefault(); return;
+        }
+        if (form.dataset.lwOk === '1') return;
+        if (startVal > ANN_SERVER_NOW) {
+            e.preventDefault();
+            lwConfirm('开始时间（' + startVal.replace('T', ' ') + '）晚于服务器当前时间（' + ANN_SERVER_NOW.replace('T', ' ') + '），公告需到点才显示。', { title: '这个公告不会立刻显示', okText: '照常保存' })
+                .then(function (ok) { if (ok) { form.dataset.lwOk = '1'; form.submit(); } });
+        }
+    });
+})();
+</script>
 
 <script>
 // 真正的后台分区：左侧选择功能，右侧只显示该功能。

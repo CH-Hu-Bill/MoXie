@@ -27,9 +27,101 @@
  */
 
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/version.php';
 
 class AIClient
 {
+    /** IP 是否为公网地址（非私网/环回/链路本地/保留/多播/未指定） */
+    public static function ipIsPublic(string $ip): bool
+    {
+        $ip = trim($ip);
+        if ($ip === '' || filter_var($ip, FILTER_VALIDATE_IP) === false) return false;
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) return false;
+        $bin = @inet_pton($ip);
+        if ($bin === false) return false;
+        if (strlen($bin) === 16) {
+            // IPv4-mapped / IPv4-compatible IPv6
+            if (substr($bin, 0, 12) === str_repeat("\0", 10) . "\xff\xff" || substr($bin, 0, 12) === str_repeat("\0", 12)) {
+                $v4 = inet_ntop(substr($bin, 12, 4));
+                return $v4 !== false && self::ipIsPublic($v4);
+            }
+            // fc00::/7, fe80::/10, ::1, ::
+            $b0 = ord($bin[0]);
+            if (($b0 & 0xfe) === 0xfc || ($b0 & 0xff) === 0xfe) return false;
+        }
+        return true;
+    }
+
+    /**
+     * 校验 AI 接口地址（SSRF 防护，VULN-01）：
+     * 仅允许 https；禁止 userinfo、localhost、内网/保留/链路本地（含云元数据）地址；
+     * DNS 全部解析结果都必须是公网 IP。返回用于 CURLOPT_RESOLVE 的固定 IP。
+     *
+     * @return array{ok:bool,error?:string,host?:string,port?:int,ip?:string}
+     */
+    public static function validateEndpointUrl(string $url): array
+    {
+        $url = trim($url);
+        if ($url === '' || strlen($url) > 500) return ['ok' => false, 'error' => '接口地址为空或过长'];
+        $p = @parse_url($url);
+        if (!is_array($p)) return ['ok' => false, 'error' => '接口地址格式无效'];
+        $scheme = strtolower((string)($p['scheme'] ?? ''));
+        if ($scheme !== 'https') return ['ok' => false, 'error' => '接口地址必须使用 https://（禁止 HTTP 与其他协议）'];
+        if (isset($p['user']) || isset($p['pass'])) return ['ok' => false, 'error' => '接口地址不能包含用户名或密码'];
+        $host = strtolower(trim((string)($p['host'] ?? ''), '[]'));
+        if ($host === '') return ['ok' => false, 'error' => '接口地址缺少域名'];
+        if ($host === 'localhost' || str_ends_with($host, '.localhost') || str_ends_with($host, '.local')
+            || str_ends_with($host, '.internal') || str_ends_with($host, '.home.arpa')) {
+            return ['ok' => false, 'error' => '接口地址不能指向本机或内网域名'];
+        }
+        $port = isset($p['port']) ? (int)$p['port'] : 443;
+        if ($port < 1 || $port > 65535) return ['ok' => false, 'error' => '接口端口无效'];
+
+        $candidates = [];
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            $candidates = [$host];
+        } else {
+            if (!preg_match('/\A[a-z0-9.-]{1,253}\z/', $host) || !str_contains($host, '.')) {
+                return ['ok' => false, 'error' => '接口域名格式无效'];
+            }
+            $v4 = @gethostbynamel($host);
+            if (is_array($v4)) foreach ($v4 as $ip) $candidates[] = $ip;
+            $aaaa = @dns_get_record($host, DNS_AAAA);
+            if (is_array($aaaa)) foreach ($aaaa as $rec) if (!empty($rec['ipv6'])) $candidates[] = $rec['ipv6'];
+            $candidates = array_values(array_unique(array_filter($candidates)));
+            if (!$candidates) return ['ok' => false, 'error' => '接口域名无法解析'];
+        }
+        foreach ($candidates as $ip) {
+            if (!self::ipIsPublic($ip)) return ['ok' => false, 'error' => '接口地址解析到内网/保留 IP，已拒绝（SSRF 防护）'];
+        }
+        return ['ok' => true, 'host' => $host, 'port' => $port, 'ip' => $candidates[0]];
+    }
+
+    /** 生成带 SSRF 固定解析与协议限制的 cURL 选项（所有 AI 请求共用） */
+    private static function curlSafetyOptions(string $url): array
+    {
+        $v = self::validateEndpointUrl($url);
+        if (!$v['ok']) throw new InvalidArgumentException((string)($v['error'] ?? '接口地址不安全'));
+        $p = @parse_url($url);
+        $host = (string)($v['host'] ?? '');
+        $port = (int)($v['port'] ?? 443);
+        $opts = [
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_MAXREDIRS => 0,
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_REDIR_PROTOCOLS => 0,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+        ];
+        if (filter_var($host, FILTER_VALIDATE_IP) === false) {
+            $ip = (string)($v['ip'] ?? '');
+            if (str_contains($ip, ':')) $ip = '[' . $ip . ']';
+            $opts[CURLOPT_RESOLVE] = [$host . ':' . $port . ':' . $ip];
+        }
+        $ca = __DIR__ . '/cacert.pem';
+        if (is_file($ca)) $opts[CURLOPT_CAINFO] = $ca;
+        return $opts;
+    }
     /** 读取并校验某班级的 AI 配置，缺失/不完整返回 null */
     public static function getConfig($classId)
     {
@@ -45,6 +137,9 @@ class AIClient
         $apiKey   = trim((string)($cfg['api_key'] ?? ''));
         $model    = trim((string)($cfg['model'] ?? ''));
         if ($endpoint === '' || $apiKey === '' || $model === '') return null;
+        // 2.5.0：SSRF 防护——历史/后台配置的端点也必须通过 https + 公网 IP 校验才允许请求
+        $check = self::validateEndpointUrl($endpoint);
+        if (!$check['ok']) return null;
 
         return ['provider' => $provider, 'endpoint' => $endpoint, 'api_key' => $apiKey, 'model' => $model];
     }
@@ -58,7 +153,7 @@ class AIClient
     /** 统一返回"未配置"错误 */
     public static function unavailableError()
     {
-        return ['success' => false, 'error' => 'AI 服务不可用：请先在「设置 → AI 设置」中配置接口地址、密钥与模型'];
+        return ['success' => false, 'error' => 'AI 服务不可用：请联系管理员在「管理后台 → AI 配置」中为该班级配置合规接口（HTTPS 公网地址）'];
     }
 
     /** 按班级调用 */
@@ -89,6 +184,8 @@ class AIClient
     /** 用给定配置测试连接 */
     public static function testConfig($cfg)
     {
+        $check = self::validateEndpointUrl((string)($cfg['endpoint'] ?? ''));
+        if (!$check['ok']) return ['success' => false, 'error' => '接口地址不合规：' . ($check['error'] ?? '校验失败')];
         $r = self::callConfig($cfg, [
             ['role' => 'system', 'content' => 'You are a connection tester.'],
             ['role' => 'user', 'content' => 'Reply with exactly: OK'],
@@ -226,6 +323,8 @@ class AIClient
             return ['success' => false, 'error' => 'PHP 未启用 curl，无法获取模型列表'];
         }
         $full = self::normalizeEndpoint($provider, $endpoint);
+        $check = self::validateEndpointUrl($full);
+        if (!$check['ok']) return ['success' => false, 'error' => '接口地址不合规：' . ($check['error'] ?? '校验失败')];
         // 从对话端点推导模型目录地址
         if (preg_match('#/chat/completions$#i', $full)) {
             $url = preg_replace('#/chat/completions$#i', '/models', $full);
@@ -243,17 +342,19 @@ class AIClient
             $headers[] = 'Authorization: Bearer ' . $key;
         }
 
+        try {
+            $safety = self::curlSafetyOptions($url);
+        } catch (Throwable $e) {
+            return ['success' => false, 'error' => '接口地址不合规：' . $e->getMessage()];
+        }
         $ch = curl_init($url);
-        $opts = [
+        $opts = array_merge([
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_TIMEOUT => 25,
             CURLOPT_CONNECTTIMEOUT => 12,
             CURLOPT_HTTPHEADER => $headers,
-            CURLOPT_USERAGENT => 'ListenWrite/' . LW_WEB_VERSION,
-        ];
-        $ca = __DIR__ . '/cacert.pem';
-        if (is_file($ca)) $opts[CURLOPT_CAINFO] = $ca;
+            CURLOPT_USERAGENT => 'ListenWrite/' . (defined('LW_WEB_VERSION') ? LW_WEB_VERSION : '2'),
+        ], $safety);
         curl_setopt_array($ch, $opts);
         $body = curl_exec($ch);
         $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -646,28 +747,24 @@ PROMPT;
         if (!function_exists('curl_init')) {
             return ['success' => false, 'error' => '服务器未启用 cURL 扩展，无法调用 AI'];
         }
+        try {
+            $safety = self::curlSafetyOptions($endpoint);
+        } catch (Throwable $e) {
+            return ['success' => false, 'error' => 'AI 接口地址不合规：' . $e->getMessage()];
+        }
         $ch = curl_init($endpoint);
-        curl_setopt_array($ch, [
+        curl_setopt_array($ch, array_merge([
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_POST           => true,
             CURLOPT_HTTPHEADER     => $headers,
             CURLOPT_POSTFIELDS     => json_encode($body, JSON_UNESCAPED_UNICODE),
             CURLOPT_TIMEOUT        => $timeout,
             CURLOPT_CONNECTTIMEOUT => 10,
-        ]);
+            CURLOPT_USERAGENT      => 'ListenWrite/' . (defined('LW_WEB_VERSION') ? LW_WEB_VERSION : '2'),
+        ], $safety));
         $response  = curl_exec($ch);
-        $httpCode  = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $httpCode  = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlError = curl_error($ch);
-
-        // Windows 便携版 PHP 常缺少 HTTPS 根证书（curl.cainfo 为空）→ SSL 校验失败。
-        // 本地部署场景下，遇到证书类错误时关闭校验重试一次，保证 AI 可用。
-        if ($curlError !== '' && stripos($curlError, 'certificate') !== false) {
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
-            $response  = curl_exec($ch);
-            $httpCode  = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            $curlError = curl_error($ch);
-        }
         curl_close($ch);
 
         if ($curlError) {

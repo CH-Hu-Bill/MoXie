@@ -43,22 +43,58 @@ $pages = [
 $errors = [];
 $checked = 0;
 
+$smokeCookie = sys_get_temp_dir() . '/lw-smoke-cookie-' . getmypid() . '.txt';
+
 function httpGet(string $url): array
 {
-    $ctx = stream_context_create([
-        'http' => [
-            'method' => 'GET',
-            'timeout' => 20,
-            'ignore_errors' => true,
-            'follow_location' => 0,
-            'header' => "User-Agent: ListenWrite-Smoke/1.0\r\n",
-        ],
+    global $smokeCookie;
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HEADER => false,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_TIMEOUT => 20,
+        CURLOPT_COOKIEJAR => $smokeCookie,
+        CURLOPT_COOKIEFILE => $smokeCookie,
+        CURLOPT_USERAGENT => 'ListenWrite-Smoke/1.0',
     ]);
-    $body = @file_get_contents($url, false, $ctx);
-    $status = 0;
-    $headers = $http_response_header ?? [];
-    if ($headers && preg_match('#^HTTP/\S+\s+(\d{3})#', $headers[0], $m)) $status = (int)$m[1];
-    return [$status, $body === false ? '' : $body, $headers];
+    $body = curl_exec($ch);
+    $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $err = curl_error($ch);
+    curl_close($ch);
+    return [$status, $body === false ? ('CURL_ERROR:' . $err) : (string)$body, []];
+}
+
+// 2.5.0 严格班级闭环：先用测试班级口令登录，拿到签名 Cookie 后再访问各页面
+function smokeClassLogin(string $base, string $cid, string $password): bool
+{
+    global $smokeCookie;
+    @unlink($smokeCookie);
+    [$st, $html] = httpGet($base . '/index.php?id=' . rawurlencode($cid));
+    if ($st !== 200) return false;
+    if (!preg_match('/name="csrf_token" value="([^"]+)"/', $html, $m)) return false;
+    $csrf = html_entity_decode($m[1], ENT_QUOTES, 'UTF-8');
+    $ch = curl_init($base . '/index.php');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => http_build_query([
+            'action' => 'verify_class_password',
+            'class_id' => $cid,
+            'password' => $password,
+            'csrf_token' => $csrf,
+        ]),
+        CURLOPT_COOKIEJAR => $smokeCookie,
+        CURLOPT_COOKIEFILE => $smokeCookie,
+        CURLOPT_TIMEOUT => 20,
+        CURLOPT_USERAGENT => 'ListenWrite-Smoke/1.0',
+    ]);
+    $res = curl_exec($ch);
+    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($code !== 200 || !is_string($res)) return false;
+    $d = json_decode($res, true);
+    return is_array($d) && !empty($d['success']);
 }
 
 function resolveUrl(string $base, string $ref): ?string
@@ -85,6 +121,11 @@ $tmpDir = sys_get_temp_dir() . '/lw-smoke-' . getmypid();
 @mkdir($tmpDir, 0777, true);
 
 $inlinedScripts = [];
+
+if (!smokeClassLogin($base, $cid, getenv('LW_CLASS_PASSWORD') ?: 'demo1234')) {
+    fwrite(STDERR, "✗ 测试班级登录失败（demo001 / demo1234）：请确认 tests/seed_demo.php 已运行且严格鉴权正常\n");
+    exit(1);
+}
 
 foreach ($pages as $page => $expect) {
     $url = $base . '/' . $page . '?id=' . urlencode($cid);
@@ -196,6 +237,7 @@ if ($adminPw !== '' && function_exists('curl_init')) {
 // 清理
 foreach (glob($tmpDir . '/*') ?: [] as $f) @unlink($f);
 @rmdir($tmpDir);
+@unlink($smokeCookie);
 
 if ($errors) {
     fwrite(STDERR, "✗ 冒烟测试失败（{$checked} 个页面，" . count($errors) . " 个问题）：\n");

@@ -262,6 +262,8 @@ if ($action === 'login') {
 }
 
 if ($action === 'get_classes') {
+    // 2.5.0：关闭匿名班级枚举（VULN-04），登录后才能读取班级名称列表用于绑定
+    list($userId, $authUser, $tokenHash) = appRequireAuth();
     $list = [];
     foreach (Database::getClasses() as $cid => $class) {
         $list[] = ['id' => $cid, 'name' => $class['name'], 'has_password' => !empty($class['password_hash'])];
@@ -368,6 +370,7 @@ if ($action === 'check_version') {
 if ($action === 'get_announcements') {
     list($userId, $authUser) = appRequireAuth();
     $classId = trim(reqPost('class_id'));
+    if ($classId !== '') appRequireClass($userId, $classId);
     $platform = trim(reqPost('platform', 'app'));
     $announcements = Database::getAnnouncements();
     $nowTs = time();
@@ -407,9 +410,10 @@ if ($action === 'bind_class') {
     $classId = appStrictId($_POST['class_id'] ?? '', 'class_id');
     $classes = Database::getClasses();
     if (!isset($classes[$classId])) appError('班级不存在');
-    $hash = $classes[$classId]['password_hash'] ?? '';
+    $hash = (string)($classes[$classId]['password_hash'] ?? '');
     $classPassword = reqPost('password', reqPost('class_password'));
-    if ($hash !== '' && !password_verify($classPassword, $hash)) appError('口令错误');
+    // 2.5.0：严格闭环，没有口令哈希的旧班级也禁止直接绑定（需管理员重置口令）
+    if ($hash === '' || !password_verify((string)$classPassword, $hash)) appError('口令错误或该班级尚未设置口令，请联系管理员');
     $version = appClassVersion($classes[$classId]);
     Database::updateUser($userId, function($data) use ($classId, $version) {
         $ids = $data['class_ids'] ?? [];
@@ -584,10 +588,16 @@ switch ($action) {
         $map = [];
         foreach (Database::getWords($classId) as $word) $map[(string)$word['id']] = $word;
         $list = [];
+        $todayYmd = date('Y-m-d');
         foreach (Database::getTasks($classId) as $tid => $task) {
             $status = $task['status'] ?? '';
             if ($type === 'pending' && $status !== 'pending') continue;
             if ($type === 'history' && !in_array($status, ['completed', 'cancelled'], true)) continue;
+            // 2.5.0：任务历史同样不含今天（今天未结束）
+            if ($type === 'history') {
+                $hm = Database::taskOpMeta($task);
+                if (($hm['op_date'] ?? '') === '' || (string)$hm['op_date'] >= $todayYmd) continue;
+            }
             // 兼容旧数据：任务引用的条目可能已被删除；为空的任务不再展示
             $wordIds = array_values(array_filter($task['word_ids'] ?? [], function($wid) use ($map) {
                 return isset($map[(string)$wid]);
@@ -876,7 +886,7 @@ switch ($action) {
             appError($msg, null, $code);
         }
 
-        appJson(['success' => true, 'data' => ['url' => 'upload.php?class_id=' . rawurlencode($classId) . '&file=' . rawurlencode($filename)]]);
+        appJson(['success' => true, 'data' => ['url' => lwMediaUrl($classId, $filename, 'upload')]]);
 
     // ===== 全球发音 =====
     // pronunciations.json 结构: {wordId: {uid: {file,name,duration,size,uploaded_at}}}
@@ -897,7 +907,7 @@ switch ($action) {
                 'duration' => (float)($p['duration'] ?? 0),
                 'size' => (int)($p['size'] ?? 0),
                 'uploaded_at' => (string)($p['uploaded_at'] ?? ''),
-                'url' => 'pronunciation.php?class_id=' . rawurlencode($classId) . '&word_id=' . rawurlencode($wordId) . '&file=' . rawurlencode($p['file']),
+                'url' => lwMediaUrl($classId, (string)$p['file'], 'pron', $wordId),
             ];
         }
         appJson(['success' => true, 'data' => ['items' => $items, 'mine' => isset($wordPron[(string)$userId])]]);
@@ -950,7 +960,7 @@ switch ($action) {
         if ($oldFile && $oldFile !== $newFile) @unlink($dir . '/' . $oldFile); // 重录覆盖：清理旧文件
         appJson(['success' => true, 'data' => [
             'duration' => $info['duration'],
-            'url' => 'pronunciation.php?class_id=' . rawurlencode($classId) . '&word_id=' . rawurlencode($wordId) . '&file=' . rawurlencode($newFile),
+            'url' => lwMediaUrl($classId, $newFile, 'pron', $wordId),
         ]]);
 
     case 'delete_pronunciation':

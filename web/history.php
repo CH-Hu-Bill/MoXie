@@ -50,7 +50,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'pron_list') {
             'name' => (string)($p['name'] ?? '同学'),
             'duration' => (float)($p['duration'] ?? 0),
             'uploaded_at' => (string)($p['uploaded_at'] ?? ''),
-            'url' => 'pronunciation.php?class_id=' . rawurlencode($classId) . '&word_id=' . rawurlencode($pronWordId) . '&file=' . rawurlencode($p['file']),
+            'url' => lwMediaUrl($classId, (string)$p['file'], 'pron', (string)$pronWordId),
         ];
     }
     echo json_encode(['success' => true, 'items' => $pronItems], JSON_UNESCAPED_UNICODE);
@@ -67,8 +67,11 @@ $today = date('Y-m-d');
 $taskMeta = function (array $t): array { return Database::taskOpMeta($t); };
 $historyOpDate = function (array $t) use ($taskMeta): string { return $taskMeta($t)['op_date']; };
 
-$completedTasks = array_filter($tasks, function($t) use ($searchQ, $words) {
+$completedTasks = array_filter($tasks, function($t) use ($searchQ, $words, $taskMeta, $today) {
     if (($t['status'] ?? '') !== 'completed' && ($t['status'] ?? '') !== 'cancelled') return false;
+    // 2.5.0：历史记录不含今天（今天还未结束）；按最后操作日期判断
+    $m = $taskMeta($t);
+    if ($m['op_date'] === '' || $m['op_date'] >= $today) return false;
     if ($searchQ === '') return true;
     static $wmap = null; if ($wmap === null) { $wmap = []; foreach ($words as $w) $wmap[(string)$w['id']] = $w; }
     foreach (($t['word_ids'] ?? []) as $wid) {
@@ -100,6 +103,7 @@ krsort($tasksByDate);
 $selectedDate = reqGet('date');
 if (!preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $selectedDate)) $selectedDate = '';
 if ($selectedDate === '' && $selectedTask !== null) $selectedDate = $historyOpDate($selectedTask);
+if ($selectedDate !== '' && ($selectedDate >= $today || !isset($tasksByDate[$selectedDate]))) $selectedDate = '';
 
 // 日历所在月份：?month=YYYY-MM，否则跟随选中日期 / 当月
 $calMonth = reqGet('month');
@@ -173,6 +177,15 @@ if ($selectedTask) {
         }
         .hist-day.is-today { border-color: var(--blue); color: var(--blue); font-weight: 700; }
         .hist-day.is-future { color: #cdc7bf; }
+        /* 2.5.0：无内容 / 今天 / 未来日期标灰不可点（对齐史记日历） */
+        .hist-day.is-disabled,
+        .hist-day.is-disabled:hover {
+            color: #b3aca3; background: transparent; cursor: default;
+            font-weight: 400; border-color: transparent;
+            box-shadow: none;
+        }
+        .hist-day.is-disabled.has-task::after { opacity: 0.35; }
+        .hist-day.is-disabled.is-today { color: #b3aca3; border-color: transparent; }
         .hist-day.is-selected { background: var(--pencil); color: var(--white); border-color: var(--pencil); }
         .hist-day.is-selected.has-task::after { background: var(--post-it); }
         .hist-cal-legend {
@@ -207,13 +220,14 @@ if ($selectedTask) {
                     <?php for ($d = 1; $d <= $calDaysInMonth; $d++):
                         $ds = $calMonth . '-' . str_pad((string)$d, 2, '0', STR_PAD_LEFT);
                         $has = isset($tasksByDate[$ds]);
-                        $cls = 'hist-day' . ($has ? ' has-task' : '') . ($ds === $selectedDate ? ' is-selected' : '') . ($ds === $today ? ' is-today' : '');
-                        if ($ds > $today) $cls .= ' is-future';
+                        $selectable = $has && $ds < $today;
+                        $cls = 'hist-day' . ($has ? ' has-task' : '') . ($selectable ? '' : ' is-disabled') . ($ds === $selectedDate ? ' is-selected' : '') . ($ds === $today ? ' is-today' : '');
+                        if ($ds >= $today) $cls .= ' is-future';
                     ?>
-                        <?php if ($has): ?>
+                        <?php if ($selectable): ?>
                             <a class="<?php echo $cls; ?>" href="history.php?id=<?php echo $classId; ?>&month=<?php echo $calMonth; ?>&date=<?php echo $ds; ?>"><?php echo $d; ?></a>
                         <?php else: ?>
-                            <span class="<?php echo $cls; ?>"><?php echo $d; ?></span>
+                            <span class="<?php echo $cls; ?>" aria-disabled="true"><?php echo $d; ?></span>
                         <?php endif; ?>
                     <?php endfor; ?>
                 </div>

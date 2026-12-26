@@ -4,8 +4,8 @@
  *
  * GET/HEAD: pronunciation.php?class_id={cid}&word_id={wid}&file={32hex}
  *
- * 安全模型与 upload.php 一致：文件名为随机 32 位 hex 不可枚举，
- * 输出端点无需鉴权（班级内容靠不可猜测的文件名保护）；路径全程白名单校验防穿越。
+ * 安全模型与 upload.php 一致：2.5.0 起需要班级登录态 / 媒体签名 / APP 令牌，
+ * 路径全程白名单校验防穿越。
  * 仅输出 M4A（audio/mp4），支持 Range（流式播放必需）与 immutable 长缓存。
  */
 require_once 'inc/db.php';
@@ -32,6 +32,11 @@ if (!is_string($wordId) || !preg_match('/\A[A-Za-z0-9_-]{1,64}\z/D', $wordId)) p
 
 $file = reqGet('file');
 if (!is_string($file) || !preg_match('/\A[a-f0-9]{32}\.m4a\z/D', $file)) pronError('文件参数无效', 400);
+
+// 2.5.0 严格班级闭环：录音同样需要班级登录 Cookie / 签名 URL / APP 令牌
+if (!lwMediaAccessAllowed($classId, $classes[$classId], 'pron', $wordId . '/' . $file)) {
+    pronError('无权访问该班级录音，请先通过班级验证', 403);
+}
 
 $path = Database::getClassDir($classId) . '/pronunciations/' . $wordId . '/' . $file;
 if (!is_file($path)) pronError('录音不存在', 404);

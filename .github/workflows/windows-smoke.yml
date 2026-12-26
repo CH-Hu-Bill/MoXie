@@ -33,7 +33,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.2'
-          extensions: mbstring, curl, gd, fileinfo, zip, exif
+          extensions: mbstring, curl, gd, fileinfo, zip, exif, dom
           coverage: none
 
       - name: Setup Node 22
@@ -78,6 +78,8 @@ jobs:
       - name: Start PHP server (display_errors=1, E_ALL)
         shell: pwsh
         run: |
+          # 仅 CI 临时打开 PHP 错误显示，便于页面冒烟抓出任何 Warning/Notice；生产默认关闭
+          $env:LW_DEBUG = '1'
           $phpArgs = @(
             '-d','display_errors=1',
             '-d','error_reporting=E_ALL',
@@ -103,6 +105,10 @@ jobs:
         env:
           LW_ADMIN_PASSWORD: admin12345
         run: php tests/smoke_pages.php http://127.0.0.1:8770 demo001
+
+      - name: Security regression (SSRF / media auth / strict class isolation)
+        shell: pwsh
+        run: php tests/security_test.php http://127.0.0.1:8770 demo001
 
       - name: Install Playwright + Chromium
         working-directory: tests/ui

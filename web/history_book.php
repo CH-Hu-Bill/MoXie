@@ -174,8 +174,8 @@ require 'inc/header.php';
             <h2>📔 班级史记</h2>
         </div>
         <div class="timeline-tabs" id="viewTabs">
-            <button type="button" class="timeline-tab active" data-view="class" onclick="switchView('class')">班级史记</button>
-            <button type="button" class="timeline-tab" data-view="personal" onclick="switchView('personal')">个人列传</button>
+            <button type="button" class="timeline-tab active" data-view="class" onclick="switchView('class', true)">班级史记</button>
+            <button type="button" class="timeline-tab" data-view="personal" onclick="switchView('personal', true)">个人列传</button>
         </div>
         <div class="month-selector">
             <button type="button" onclick="changeMonth(-1)">◀</button>
@@ -700,7 +700,8 @@ function showPersonalEntry(authorUid) {
     document.getElementById('bottomBar').classList.add('show');
 }
 
-function switchView(view) {
+function switchView(view, triggerFs) {
+    if (triggerFs && typeof window.showFsNow === 'function') { try { window.showFsNow(); } catch (e) {} }
     // 切换视图前先把当前编辑内容落到本地草稿
     if (hasUnsavedChanges && canEditClass()) saveDraftLocal();
     currentView = view;

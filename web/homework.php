@@ -230,7 +230,7 @@ try {
 $pageTitle = '作业';
 require 'inc/head.php';
 ?>
-<link rel="stylesheet" href="homework.css?v=3">
+<link rel="stylesheet" href="homework.css?v=4">
 <body>
 <script>
 var CSRF_TOKEN = '<?php echo $csrfToken; ?>';
@@ -258,14 +258,14 @@ require 'inc/header.php';
 
   <!-- ===== 落地页：左「历史」/ 右「And now」 ===== -->
   <div class="hw-home" id="hwHome">
-    <div class="hw-tile hw-tile-history" onclick="showHomeView('history')" role="button" tabindex="0">
+    <div class="hw-tile hw-tile-history" onclick="showHomeView('history', true)" role="button" tabindex="0">
       <div class="hw-tile-icon">
         <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
       </div>
       <div class="hw-tile-title">历史</div>
       <div class="hw-tile-sub">按日期翻看之前布置过的作业</div>
     </div>
-    <div class="hw-tile hw-tile-now" onclick="showHomeView('today')" role="button" tabindex="0">
+    <div class="hw-tile hw-tile-now" onclick="showHomeView('today', true)" role="button" tabindex="0">
       <div class="hw-tile-icon">
         <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
       </div>

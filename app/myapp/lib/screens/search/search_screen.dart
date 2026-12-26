@@ -278,6 +278,7 @@ class _SearchScreenState extends State<SearchScreen> {
                         g.thumbUrl.isNotEmpty ? g.thumbUrl : g.imageUrl,
                       ),
                       cacheManager: MediaCache.manager,
+                      httpHeaders: MediaCache.authHeaders,
                       fit: BoxFit.cover,
                       placeholder: (_, __) =>
                           Container(color: AppColors.oldPaper),

@@ -88,7 +88,7 @@ if (isset($_POST['action'])) {
                 'name' => (string)($p['name'] ?? '同学'),
                 'duration' => (float)($p['duration'] ?? 0),
                 'uploaded_at' => (string)($p['uploaded_at'] ?? ''),
-                'url' => 'pronunciation.php?class_id=' . rawurlencode($classId) . '&word_id=' . rawurlencode($pronWordId) . '&file=' . rawurlencode($p['file']),
+                'url' => lwMediaUrl($classId, (string)$p['file'], 'pron', (string)$pronWordId),
             ];
         }
         echo json_encode(['success' => true, 'items' => $pronItems], JSON_UNESCAPED_UNICODE);
@@ -793,8 +793,16 @@ require 'inc/header.php';
 
     // ==================== Task Follow-along ====================
     let taskFollowCtrl = null, taskFollowPaused = false, taskFollowCollapsed = false, taskFollowCollapseTimer = null, taskFollowSessionSeq = 0;
-    const taskWords = [];
-    for (const wid of taskWordIds) { if (wordMapData[wid] && (wordMapData[wid].type || 'word') === 'word') taskWords.push(wordMapData[wid].word); }
+    // 2.5.0：跟读覆盖任务中的单词、句子、作文（按任务条目顺序），不再只读 type=word
+    const taskFollowItems = [];
+    for (const wid of taskWordIds) {
+        const fw = wordMapData[wid];
+        if (!fw) continue;
+        const ftype = (fw.type === 'sentence' || fw.type === 'essay') ? fw.type : 'word';
+        const ftext = String(fw.word || '').trim();
+        if (!ftext) continue;
+        taskFollowItems.push({ id: String(wid), type: ftype, text: ftext, label: ftype === 'sentence' ? '句子' : (ftype === 'essay' ? '作文' : '单词') });
+    }
 
     function showTaskFollow() { document.getElementById('taskFollowModal').classList.add('active'); }
     function closeTaskFollowModal() {
@@ -825,15 +833,9 @@ require 'inc/header.php';
         const buffer = isNaN(bufferRaw) ? 0.5 : Math.max(-0.5, Math.min(5, bufferRaw));
         const shuffle = document.getElementById('taskFollowShuffle').checked;
         closeModal('taskFollowModal');
-        if (taskWords.length === 0) { showToast('没有单词', 'error'); return; }
-        const playWords = shuffle ? shuffleArray(taskWords.slice()) : taskWords;   // 乱序只作用于播放顺序
-
-        // 高亮定位：小写单词 -> 卡片元素 映射（大小写安全、无选择器注入风险）
-        const cardMap = new Map();
-        document.querySelectorAll('.word-card[data-word]').forEach(function(c) {
-            const k = (c.getAttribute('data-word') || '').toLowerCase();
-            if (k && !cardMap.has(k)) cardMap.set(k, c);
-        });
+        if (taskFollowItems.length === 0) { showToast('任务里没有可跟读的内容', 'error'); return; }
+        const playItems = shuffle ? shuffleArray(taskFollowItems.slice()) : taskFollowItems;   // 乱序只作用于播放顺序
+        const playWords = playItems.map(function(it) { return it.text; });
 
         // Save follow settings
         fetch('settings.php?id=' + classId, { method: 'POST', headers: {'Content-Type':'application/x-www-form-urlencoded'}, body: 'action=save_settings&follow_repeat=' + repeat + '&follow_buffer=' + buffer + '&csrf_token=' + encodeURIComponent(CSRF_TOKEN) }).catch(function(){});
@@ -854,7 +856,7 @@ require 'inc/header.php';
                 clearTimeout(taskFollowCollapseTimer);
                 taskFollowCtrl = null;
                 taskFollowCollapsed = false;
-                document.querySelectorAll('.word-card.follow-highlight').forEach(function(c) { c.classList.remove('follow-highlight'); });
+                document.querySelectorAll('.word-card.follow-highlight, .task-line-card.follow-highlight').forEach(function(c) { c.classList.remove('follow-highlight'); });
                 if (info.stopped) {
                     document.getElementById('taskFollowPlayer').style.display = 'none';
                     document.getElementById('taskFollowBubble').style.display = 'none';
@@ -863,7 +865,7 @@ require 'inc/header.php';
                     document.getElementById('taskFollowProgress').textContent = playWords.length + '/' + playWords.length;
                     document.getElementById('taskFollowWord').textContent = '完成';
                     var _tfc = info.failedCount || 0;
-                    if (_tfc > 0) showToast('跟读完成，' + _tfc + ' 个单词无发音已跳过', '');
+                    if (_tfc > 0) showToast('跟读完成，' + _tfc + ' 条内容无发音已跳过', '');
                     else showToast('跟读完成', 'success');
                     setTimeout(function() {
                         if (mySeq === taskFollowSessionSeq) {
@@ -873,12 +875,16 @@ require 'inc/header.php';
                     }, 800);
                 }
             } else {
-                // Always update display text（无发音的词加提示）
-                document.getElementById('taskFollowWord').textContent = info.failed ? (info.word + '（无发音）') : info.word;
+                var curItem = playItems[Math.max(0, (info.index || 1) - 1)] || null;
+                var curText = curItem ? curItem.text : info.word;
+                // Always update display text（无发音的内容加提示）
+                var fwEl = document.getElementById('taskFollowWord');
+                fwEl.textContent = info.failed ? (curText + '（无发音）') : curText;
+                fwEl.title = curItem ? (curItem.label + ' · ' + curText) : curText;
                 document.getElementById('taskFollowProgress').textContent = info.index + '/' + info.total;
-                // Highlight and scroll to current word card
-                document.querySelectorAll('.word-card.follow-highlight').forEach(function(c) { c.classList.remove('follow-highlight'); });
-                var card = cardMap.get(info.word.toLowerCase());
+                // Highlight and scroll to current word/sentence/essay card
+                document.querySelectorAll('.word-card.follow-highlight, .task-line-card.follow-highlight').forEach(function(c) { c.classList.remove('follow-highlight'); });
+                var card = curItem ? document.querySelector('.word-card[data-id="' + CSS.escape(curItem.id) + '"], .task-line-card[data-id="' + CSS.escape(curItem.id) + '"]') : null;
                 if (card) {
                     card.classList.add('follow-highlight');
                     card.scrollIntoView({ behavior: 'smooth', block: 'center' });

@@ -188,20 +188,22 @@ function displayTokenValid($classId, $settings) {
 if (isset($_POST['action']) && $_POST['action'] === 'verify_class_password') {
     header('Content-Type: application/json');
     requireCsrf();
-    $cid = reqPost('class_id');
-    $pw = reqPost('password');
-    if (!isset($classes[$cid])) { echo json_encode(['success' => false, 'error' => '班级不存在']); exit; }
+    $cid = (string)reqPost('class_id');
+    $pw = (string)reqPost('password');
+    if (!preg_match('/\A[A-Za-z0-9_-]{1,80}\z/D', $cid) || !isset($classes[$cid])) { echo json_encode(['success' => false, 'error' => '班级不存在']); exit; }
     $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
     list($allow, $retry) = RateLimiter::check('class_pw:' . $cid, $ip, 12, 300);
     if (!$allow) {
         echo json_encode(['success' => false, 'error' => '口令尝试过于频繁，请 ' . max(1, (int)$retry) . ' 秒后再试']);
         exit;
     }
-    $hash = $classes[$cid]['password_hash'] ?? null;
-    if (!$hash || password_verify($pw, $hash)) {
+    $hash = (string)($classes[$cid]['password_hash'] ?? '');
+    if ($hash !== '' && password_verify((string)$pw, $hash)) {
         setClassAuthCookie($cid, $classes[$cid]['auth_version'] ?? 1);
         setSecureCookie('current_class_id', $cid, time() + 86400 * 365);
         echo json_encode(['success' => true]);
+    } elseif ($hash === '') {
+        echo json_encode(['success' => false, 'error' => '该班级尚未设置口令，请联系管理员重置口令']);
     } else {
         echo json_encode(['success' => false, 'error' => '口令错误']);
     }
@@ -244,7 +246,7 @@ if (reqGet('json') === '1') {
             'bottom_margin' => $bottomMargin,
         ], JSON_UNESCAPED_UNICODE);
     } catch (Throwable $e) {
-        echo json_encode(['ok' => false, 'code' => 'error', 'message' => $e->getMessage()]);
+        echo json_encode(['ok' => false, 'code' => 'error', 'message' => '加载失败，请稍后重试']);
     }
     exit;
 }
@@ -311,14 +313,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
     exit;
 }
 
-// 班级列表（选择页 + 口令弹窗共用）
+// 班级信息只回传当前目标班级（2.5.0 严格闭环：不得向匿名页面枚举全部班级）
 $publicClasses = [];
-foreach ($classes as $id => $c) {
-    $publicClasses[$id] = [
-        'id' => $id,
-        'name' => (string)($c['name'] ?? ''),
-        'has_password' => !empty($c['password_hash']),
-        'authenticated' => isClassAuthenticated($id, $c),
+if ($classId !== '' && isset($classes[$classId])) {
+    $publicClasses[$classId] = [
+        'id' => $classId,
+        'name' => (string)($classes[$classId]['name'] ?? ''),
+        'has_password' => !empty($classes[$classId]['password_hash']),
+        'authenticated' => isClassAuthenticated($classId, $classes[$classId]),
     ];
 }
 $csrfToken = csrfToken();
