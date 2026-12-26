@@ -64,7 +64,7 @@ foreach (glob($scripts . '/*.ps1') ?: [] as $file) {
     $lf = substr_count($b, "\n");
     $crlf = substr_count($b, "\r\n");
     if ($lf !== $crlf) {
-        $errors[] = "$name: 换行必须是 CRLF（当前 $crlf/$lf）";
+        $errors[] = "{$name}: 换行必须是 CRLF（当前 {$crlf}/{$lf}）";
     }
 }
 

@@ -133,7 +133,7 @@ foreach ($pages as $page => $expect) {
     $checked++;
 
     if ($status !== $expect) {
-        $errors[] = "$page: 期望 HTTP $expect，实际 $status";
+        $errors[] = "{$page}: 期望 HTTP {$expect}，实际 {$status}";
         continue;
     }
     if ($body === '') continue;
@@ -156,7 +156,7 @@ foreach ($pages as $page => $expect) {
         $abs = resolveUrl($url, $ref);
         if ($abs === null) continue;
         [$rs] = httpGet($abs);
-        if ($rs !== 200) $errors[] = "$page: 引用的资源取不到（$rs）→ $ref";
+        if ($rs !== 200) $errors[] = "{$page}: 引用的资源取不到（{$rs}）→ {$ref}";
     }
 
     // 4) 收集内联脚本（过滤 JSON-LD）
