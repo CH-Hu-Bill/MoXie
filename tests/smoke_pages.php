@@ -115,6 +115,25 @@ function resolveUrl(string $base, string $ref): ?string
     return $origin . $dir . '/' . $ref;
 }
 
+/** 公共静态资源（css/js）不需要 Cookie，用流式 GET 避免 Windows cURL 对临时 Cookie jar 的兼容问题 */
+function httpGetAsset(string $url): array
+{
+    $ctx = stream_context_create([
+        'http' => [
+            'method' => 'GET',
+            'timeout' => 15,
+            'ignore_errors' => true,
+            'follow_location' => 0,
+            'header' => "User-Agent: ListenWrite-Smoke/1.0\r\n",
+        ],
+    ]);
+    $body = @file_get_contents($url, false, $ctx);
+    $status = 0;
+    $headers = $http_response_header ?? [];
+    if ($headers && preg_match('#^HTTP/\S+\s+(\d{3})#', $headers[0], $m)) $status = (int)$m[1];
+    return [$status, $body === false ? '' : (string)$body];
+}
+
 $node = trim((string)@shell_exec('node --version 2>/dev/null'));
 $nodeOk = $node !== '';
 $tmpDir = sys_get_temp_dir() . '/lw-smoke-' . getmypid();
@@ -155,7 +174,7 @@ foreach ($pages as $page => $expect) {
     foreach (array_unique($refs) as $ref) {
         $abs = resolveUrl($url, $ref);
         if ($abs === null) continue;
-        [$rs] = httpGet($abs);
+        [$rs] = httpGetAsset($abs);
         if ($rs !== 200) $errors[] = "{$page}: 引用的资源取不到（{$rs}）→ {$ref}";
     }
 
