@@ -825,7 +825,7 @@ async function exitMaintenance() {
     <?php else: ?>
         <?php foreach ($classes as $id => $c): ?>
         <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:2px solid var(--old-paper);">
-            <span style="font-weight:700;font-size:17px;font-family:var(--font-heading);"><?php echo htmlspecialchars($c['name']); ?><?php if (!empty($c['password_hash'])) echo ' 🔒'; ?></span>
+            <span style="font-weight:700;font-size:17px;font-family:var(--font-heading);"><?php echo htmlspecialchars((string)($c['name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?> <code class="tag" style="font-weight:400;font-size:13px;" title="班级编号"><?php echo htmlspecialchars((string)$id, ENT_QUOTES, 'UTF-8'); ?></code><?php if (!empty($c['password_hash'])) echo ' 🔒'; ?></span>
             <div style="display:flex;gap:8px;">
                 <button type="button" class="btn btn-secondary btn-sm" onclick="showResetPw('<?php echo $id; ?>','<?php echo htmlspecialchars(addslashes($c['name'])); ?>')">重置口令</button>
                 <button type="button" class="btn btn-danger btn-sm" onclick="showDelete('<?php echo $id; ?>','<?php echo htmlspecialchars(addslashes($c['name'])); ?>')">删除</button>
