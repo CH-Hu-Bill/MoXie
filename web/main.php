@@ -597,7 +597,7 @@ require 'inc/header.php';
             if (localStorage.getItem('guide_done')) return;
             const steps = [
                 { title: '欢迎使用 ListenWrite', desc: '这是一个班级单词学习工具，帮助您高效管理单词、进行默写练习。' },
-                { title: '内网访问', desc: '本服务运行在您自己的电脑上。手机 / 其它设备需与电脑连接<b>同一 WiFi（局域网）</b>，用内网地址访问：<b>' + escHtml(window.LAN_URL || '') + '</b>。若需在外网 / 外地使用，需要内网穿透服务，请联系运行本服务的管理员。' },
+                { title: '访问方式', desc: '本服务运行在老师 / 管理员的电脑上。请优先使用老师发布的<b>班级专属入口</b>与管理员提供的<b>公网网址</b>（内网穿透）：任何网络下都能访问。若手机与主机在<b>同一 WiFi（局域网）</b>内，也可使用内网地址：<b>' + escHtml(window.LAN_URL || '') + '</b>。' },
                 { title: '知识库', desc: '管理班级的单词、句子与作文。可添加、编辑、批量导入，AI 智能补全或直译。', icon: 'book' },
                 { title: '默写任务', desc: '选择单词创建默写任务，支持听写模式。完成任务后可在历史记录中查看。', icon: 'edit' },
                 { title: '默写记录', desc: '查看所有已完成和已取消的任务。可以重新创建任务或查看单词详情。', icon: 'clipboard' },

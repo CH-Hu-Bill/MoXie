@@ -549,12 +549,12 @@ $versionHistory = array_reverse($versionData['history'] ?? []);
 }
 .content.is-split .admin-side {
     position: static; top: auto; height: auto; max-height: none; align-self: stretch;
-    box-sizing: border-box; overflow-y: auto;
+    box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain;
     border-radius: 0; border-width: 0 2.5px 0 0; box-shadow: none;
 }
 .content.is-split .admin-main {
     flex: 1 1 auto; min-width: 0; min-height: 0; height: auto;
-    overflow-y: auto; box-sizing: border-box; padding: 18px 20px 32px;
+    overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; padding: 18px 20px 32px;
 }
 .admin-side {
     position: sticky; top: 16px; flex: 0 0 210px; width: 210px;
@@ -629,27 +629,27 @@ $versionHistory = array_reverse($versionData['history'] ?? []);
 <!-- S4：左侧导航 + 右侧内容。链接仍是 #sec-* 锚点，原有深链继续可用 -->
 <div class="admin-shell">
 <aside class="admin-side">
-    <div class="admin-side-brand">📚 管理后台</div>
+    <div class="admin-side-brand"><?php echo lwIcon('book', 17); ?> 管理后台</div>
     <nav class="admin-side-nav">
         <div class="admin-side-group">总览</div>
-        <a href="#sec-overview" class="admin-side-link">📊 概览</a>
+        <a href="#sec-overview" class="admin-side-link"><?php echo lwIcon('chart', 17); ?> 概览</a>
         <div class="admin-side-group">班级</div>
-        <a href="#sec-classes" class="admin-side-link">🏫 班级管理</a>
+        <a href="#sec-classes" class="admin-side-link"><?php echo lwIcon('school', 17); ?> 班级管理</a>
         <details class="admin-side-details" open>
             <summary class="admin-side-group">内容</summary>
             <div class="admin-side-children">
-                <a href="#sec-announce" class="admin-side-link">📢 公告管理</a>
-                <a href="#sec-display" class="admin-side-link">🖥️ 大屏设置</a>
-                <a href="#sec-trash" class="admin-side-link">🗑️ 图集回收站</a>
+                <a href="#sec-announce" class="admin-side-link"><?php echo lwIcon('megaphone', 17); ?> 公告管理</a>
+                <a href="#sec-display" class="admin-side-link"><?php echo lwIcon('monitor', 17); ?> 大屏设置</a>
+                <a href="#sec-trash" class="admin-side-link"><?php echo lwIcon('trash', 17); ?> 图集回收站</a>
             </div>
         </details>
         <details class="admin-side-details" open>
             <summary class="admin-side-group">系统</summary>
             <div class="admin-side-children">
-                <a href="#sec-ai" class="admin-side-link">🤖 AI 配置</a>
-                <a href="#sec-app" class="admin-side-link">📱 APP 发布</a>
-                <a href="#sec-games" class="admin-side-link">🎮 小游戏时长</a>
-                <a href="#sec-update" class="admin-side-link">🔄 系统更新</a>
+                <a href="#sec-ai" class="admin-side-link"><?php echo lwIcon('bot', 17); ?> AI 配置</a>
+                <a href="#sec-app" class="admin-side-link"><?php echo lwIcon('phone', 17); ?> APP 发布</a>
+                <a href="#sec-games" class="admin-side-link"><?php echo lwIcon('game', 17); ?> 小游戏时长</a>
+                <a href="#sec-update" class="admin-side-link"><?php echo lwIcon('refresh', 17); ?> 系统更新</a>
             </div>
         </details>
     </nav>
@@ -678,7 +678,7 @@ $ovStat = function ($label, $value, $hint = '') {
 };
 ?>
 <div class="card" id="sec-overview" style="margin-bottom:16px;scroll-margin-top:16px;">
-    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:10px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">📊 概览</h2>
+    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:10px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;"><?php echo lwIcon('chart', 20); ?> 概览</h2>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;">
         <?php
         $ovStat('班级', count(is_array($ovClasses) ? $ovClasses : []));
@@ -692,7 +692,7 @@ $ovStat = function ($label, $value, $hint = '') {
 </div>
 
 <div class="card" id="sec-update" style="margin-bottom:16px;scroll-margin-top:60px;">
-    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:10px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">🔄 系统更新</h2>
+    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:10px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;"><?php echo lwIcon('refresh', 20); ?> 系统更新</h2>
     <div style="font-size:16px;line-height:1.8;">
         当前 Web 版本：<b>v<?php echo htmlspecialchars(LW_WEB_VERSION, ENT_QUOTES, 'UTF-8'); ?></b>
         · <a href="https://github.com/CH-Hu-Bill/MoXie/releases" target="_blank" rel="noopener" style="color:var(--blue);">GitHub Releases</a>
@@ -713,7 +713,7 @@ $ovStat = function ($label, $value, $hint = '') {
     $capCron = trim((string)@shell_exec('crontab -l 2>/dev/null | grep -c compress_gallery')) === '0' ? '' : 'yes';
     ?>
     <div style="margin-top:12px;padding:12px 14px;border:2px solid var(--pencil);border-radius:var(--wobbly-sm);background:var(--paper);font-size:15px;line-height:1.9;">
-        <div style="font-family:var(--font-heading);font-size:16px;margin-bottom:6px;">🩺 服务器能力</div>
+        <div style="font-family:var(--font-heading);font-size:16px;margin-bottom:6px;"><?php echo lwIcon('health', 18); ?> 服务器能力</div>
         <div>视频压缩（ffmpeg）：
             <?php if ($capFfmpeg !== null): ?>
                 <b style="color:#2d7a46;">✓ 可用</b>
@@ -825,7 +825,7 @@ async function exitMaintenance() {
     <?php else: ?>
         <?php foreach ($classes as $id => $c): ?>
         <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:2px solid var(--old-paper);">
-            <span style="font-weight:700;font-size:17px;font-family:var(--font-heading);"><?php echo htmlspecialchars((string)($c['name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?> <code class="tag" style="font-weight:400;font-size:13px;" title="班级编号"><?php echo htmlspecialchars((string)$id, ENT_QUOTES, 'UTF-8'); ?></code><?php if (!empty($c['password_hash'])) echo ' 🔒'; ?></span>
+            <span style="font-weight:700;font-size:17px;font-family:var(--font-heading);"><?php echo htmlspecialchars((string)($c['name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?> <code class="tag" style="font-weight:400;font-size:13px;" title="班级编号"><?php echo htmlspecialchars((string)$id, ENT_QUOTES, 'UTF-8'); ?></code><?php if (!empty($c['password_hash'])) echo ' ' . lwIcon('lock', 15); ?></span>
             <div style="display:flex;gap:8px;">
                 <button type="button" class="btn btn-secondary btn-sm" onclick="showResetPw('<?php echo $id; ?>','<?php echo htmlspecialchars(addslashes($c['name'])); ?>')">重置口令</button>
                 <button type="button" class="btn btn-danger btn-sm" onclick="showDelete('<?php echo $id; ?>','<?php echo htmlspecialchars(addslashes($c['name'])); ?>')">删除</button>
@@ -836,7 +836,7 @@ async function exitMaintenance() {
 </div>
 
 <div class="card" id="sec-games" style="margin-bottom:16px;scroll-margin-top:60px;">
-    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:16px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">🎮 小游戏时长</h2>
+    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:16px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;"><?php echo lwIcon('game', 20); ?> 小游戏时长</h2>
     <p style="font-size:15px;color:var(--pencil);opacity:0.75;line-height:1.7;margin-bottom:12px;">
         按班级设置每日上限，单位分钟。留空或填 0 = 不限时。每天 0 点自动重置，周末同样限制。
     </p>
@@ -882,7 +882,7 @@ async function exitMaintenance() {
 </div>
 
 <div class="card" id="sec-app" style="margin-bottom:16px;scroll-margin-top:60px;">
-    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:16px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">📱 APP 版本发布</h2>
+    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:16px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;"><?php echo lwIcon('phone', 20); ?> APP 版本发布</h2>
     <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:14px;padding:12px;background:var(--post-it);border:2px solid var(--pencil);border-radius:var(--wobbly-sm);">
         <div><span style="display:block;font-size:13px;color:var(--pencil);margin-bottom:2px;opacity:0.7;">当前线上版本</span><b style="font-size:16px;"><?php echo htmlspecialchars((string)($versionData['latest'] ?? '1.0')); ?></b></div>
         <div><span style="display:block;font-size:13px;color:var(--pencil);margin-bottom:2px;opacity:0.7;">发布记录</span><b style="font-size:16px;"><?php echo count($versionHistory); ?> 条</b></div>
@@ -914,7 +914,7 @@ async function exitMaintenance() {
 
     <?php $apkInfo = $versionData['apk'] ?? null; ?>
     <div style="margin-top:14px;padding:12px;background:var(--post-it);border:2px solid var(--pencil);border-radius:var(--wobbly-sm);">
-        <div style="font-family:var(--font-heading);font-size:16px;margin-bottom:8px;">⬇️ 上传安装包（只保留最新一版）</div>
+        <div style="font-family:var(--font-heading);font-size:16px;margin-bottom:8px;"><?php echo lwIcon('download', 18); ?> 上传安装包（只保留最新一版）</div>
         <?php if ($apkInfo): ?>
         <div style="font-size:14px;color:var(--pencil);line-height:1.8;margin-bottom:8px;">
             <b>当前已上架：</b>v<?php echo htmlspecialchars((string)($apkInfo['version'] ?? '')); ?>
@@ -980,6 +980,16 @@ async function exitMaintenance() {
 
 <?php
 $announcements = Database::getAnnouncements();
+if (!is_array($announcements)) $announcements = [];
+// 公告列表按时间倒序（先看开始时间，相同再看创建时间），最新的排在最前
+usort($announcements, function ($a, $b) {
+    $ta = strtotime((string)($a['start_time'] ?? '')) ?: 0;
+    $tb = strtotime((string)($b['start_time'] ?? '')) ?: 0;
+    if ($ta !== $tb) return $tb <=> $ta;
+    $ca = strtotime((string)($a['created_at'] ?? '')) ?: 0;
+    $cb = strtotime((string)($b['created_at'] ?? '')) ?: 0;
+    return $cb <=> $ca;
+});
 $allClassIds = is_array($classes) ? array_keys($classes) : [];
 $serverNowInput = date('Y-m-d\TH:i');
 $serverEndInput = date('Y-m-d\TH:i', time() + 3600);
@@ -1005,7 +1015,7 @@ foreach ($classes as $cid => $c) {
 <div class="card" id="sec-ai" style="margin-bottom:16px;scroll-margin-top:60px;">
     <div class="adm-head">
         <div>
-            <h2>🤖 AI 配置（按班级）</h2>
+            <h2><?php echo lwIcon('bot', 20); ?> AI 配置（按班级）</h2>
             <div class="adm-sub">
                 2.5.0 起 AI 接口地址、密钥与模型<b>仅管理员可配置</b>，班级设置页不再显示，也不会随班级导出泄露。<br>
                 所有请求强制 <b>HTTPS + 公网 IP</b> 校验（禁止内网/环回/云元数据地址与重定向），密钥仅保存在服务器本地配置中。
@@ -1242,7 +1252,7 @@ foreach ($classes as $cid => $c) {
 </script>
 
 <div class="card" id="sec-display" style="margin-bottom:16px;scroll-margin-top:60px;">
-    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:16px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">🖥️ 大屏壁纸设置</h2>
+    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:16px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;"><?php echo lwIcon('monitor', 20); ?> 大屏壁纸设置</h2>
     <p style="font-size:15px;color:var(--pencil);opacity:0.75;margin-bottom:12px;">
         壁纸展示页 <code style="background:var(--old-paper);padding:1px 6px;border-radius:var(--wobbly-sm);">display.php</code> 的底部避让高度（防止被电脑任务栏遮挡）。内容只占右侧可用区域（左侧快捷方式区通过页面上可拖拽竖线调整）。
     </p>
@@ -1259,7 +1269,7 @@ foreach ($classes as $cid => $c) {
     </form>
 </div>
 <div class="card" id="sec-trash" style="margin-bottom:16px;scroll-margin-top:16px;">
-    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:10px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;">🗑️ 图集回收站</h2>
+    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:10px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;"><?php echo lwIcon('trash', 20); ?> 图集回收站</h2>
     <p style="font-size:15px;color:#888;line-height:1.7;margin-bottom:10px;">
         班级里删除的图片 / 视频会在这里保留 7 天（班级端看不到回收站）。到期自动清理，期间可恢复或彻底删除。
     </p>
@@ -1329,7 +1339,11 @@ foreach ($classes as $cid => $c) {
 .adm-head h2 { font-family:var(--font-heading); font-size:20px; margin:0; }
 .adm-sub { font-size:14px; color:#8a8378; margin-top:4px; line-height:1.6; }
 .adm-list { display:flex; flex-direction:column; gap:10px; }
-.adm-item { border:2px solid var(--pencil); border-radius:var(--wobbly-sm); background:var(--white); padding:12px 14px; box-shadow:var(--shadow-sm); display:flex; gap:12px; align-items:flex-start; flex-wrap:wrap; }
+/* 公告列表：固定高度内滚动（不做无限拉长），滚到底不带动外层 */
+.adm-ann-list { max-height: min(62vh, 560px); overflow-y:auto; overscroll-behavior:contain; padding-right:6px; }
+.adm-item { border:2px solid var(--pencil); border-radius:var(--wobbly-sm); background:var(--white); padding:12px 14px; box-shadow:var(--shadow-sm); display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+.adm-acts-col { display:flex; flex-direction:column; gap:8px; justify-content:center; align-items:stretch; flex-shrink:0; align-self:center; }
+.adm-acts-col .btn, .adm-acts-col form .btn { width:100%; }
 .adm-item-main { flex:1 1 260px; min-width:0; }
 .adm-item-content { font-size:16px; color:var(--pencil); line-height:1.65; white-space:pre-wrap; word-break:break-word; max-height:84px; overflow:hidden; }
 .adm-badges { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
@@ -1340,9 +1354,35 @@ foreach ($classes as $cid => $c) {
 .adm-badge.is-fs { background:var(--post-it); }
 .adm-item-meta { font-size:13px; color:#8a8378; line-height:1.7; margin-top:6px; word-break:break-word; }
 .adm-acts { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-.adm-mask { display:none; position:fixed; inset:0; z-index:9500; background:rgba(45,45,45,.46); align-items:center; justify-content:center; padding:16px; }
+.adm-mask { display:none; position:fixed; inset:0; z-index:9500; background:rgba(45,45,45,.46); align-items:center; justify-content:center; padding:24px; }
 .adm-mask.active { display:flex; }
-.adm-modal { width:min(680px, 100%); max-height:92vh; overflow-y:auto; background:var(--paper); border:2.5px solid var(--pencil); border-radius:var(--wobbly); box-shadow:var(--shadow-md); padding:18px 20px 16px; }
+.adm-modal { box-sizing:border-box; width:min(680px, 100%); max-height:calc((100vh - 64px) * var(--lw-zoom-inv, 1)); max-height:calc((100dvh - 64px) * var(--lw-zoom-inv, 1)); overflow-y:auto; overscroll-behavior:contain; background:var(--paper); border:2.5px solid var(--pencil); border-radius:var(--wobbly); box-shadow:var(--shadow-md); padding:18px 20px 16px; }
+/* 自研日期时间选择器（不用浏览器原生 datetime 控件） */
+.dt-pick { position:relative; }
+.dt-display { display:flex; align-items:center; gap:8px; width:100%; padding:10px 14px; border:2px solid var(--pencil); border-radius:var(--wobbly-sm); background:var(--white); color:var(--pencil); font-family:var(--font-body); font-size:18px; cursor:pointer; text-align:left; box-shadow:var(--shadow-sm); }
+.dt-display:hover, .dt-display.is-open { background:var(--post-it); }
+.dt-display svg { flex-shrink:0; }
+.dt-pop { box-sizing:border-box; display:none; position:absolute; left:0; right:0; top:calc(100% + 6px); z-index:20; background:var(--white); border:2.5px solid var(--pencil); border-radius:var(--wobbly-sm); box-shadow:var(--shadow-md); padding:10px 12px 12px; max-height:min(460px, calc((100vh - 80px) * var(--lw-zoom-inv, 1))); overflow-y:auto; overscroll-behavior:contain; }
+.dt-pick.is-open .dt-pop { display:block; }
+.dt-pick.is-open .dt-pop.is-up { top:auto; bottom:calc(100% + 6px); }
+.dt-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; }
+.dt-month { font-family:var(--font-heading); font-size:17px; color:var(--pencil); }
+.dt-nav { width:34px; height:34px; border:2px solid var(--pencil); border-radius:50%; background:var(--white); color:var(--pencil); cursor:pointer; font-size:18px; line-height:1; box-shadow:2px 2px 0 var(--pencil); }
+.dt-nav:hover { background:var(--old-paper); }
+.dt-week, .dt-days { display:grid; grid-template-columns:repeat(7, 1fr); gap:4px; }
+.dt-week span { text-align:center; font-size:12px; color:#9a948c; padding:2px 0; }
+.dt-day { border:1.5px solid transparent; border-radius:8px; background:transparent; color:var(--pencil); font-size:15px; padding:6px 0; cursor:pointer; font-family:var(--font-body); }
+.dt-day:hover { background:var(--old-paper); border-color:var(--pencil); }
+.dt-day.is-other { color:#c9c2b6; }
+.dt-day.is-today { border-color:var(--blue); color:var(--blue); font-weight:700; }
+.dt-day.is-sel { background:var(--blue); border-color:var(--blue); color:var(--white); font-weight:700; }
+.dt-time { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; padding-top:8px; border-top:1.5px dashed var(--old-paper); }
+.dt-time-label { font-size:12px; color:#9a948c; text-align:center; margin-bottom:4px; }
+.dt-scroll { display:flex; flex-wrap:wrap; gap:3px; max-height:112px; overflow-y:auto; overscroll-behavior:contain; justify-content:center; }
+.dt-num { min-width:34px; padding:4px 6px; border:1.5px solid var(--pencil); border-radius:8px; background:var(--white); color:var(--pencil); font-size:14px; cursor:pointer; font-family:var(--font-body); }
+.dt-num:hover { background:var(--post-it); }
+.dt-num.is-sel { background:var(--pencil); color:var(--white); }
+.dt-foot { display:flex; justify-content:flex-end; gap:8px; margin-top:10px; }
 .adm-modal-head { display:flex; align-items:center; justify-content:space-between; gap:10px; padding-bottom:10px; border-bottom:2px dashed var(--old-paper); margin-bottom:14px; }
 .adm-modal-title { font-family:var(--font-heading); font-size:20px; color:var(--pencil); }
 .adm-x { width:34px; height:34px; border:2px solid var(--pencil); border-radius:50%; background:var(--white); color:var(--pencil); font-size:20px; line-height:1; cursor:pointer; box-shadow:var(--shadow-sm); }
@@ -1370,7 +1410,7 @@ foreach ($classes as $cid => $c) {
 <div class="card" id="sec-announce" style="margin-bottom:16px;scroll-margin-top:60px;">
     <div class="adm-head">
         <div>
-            <h2>📢 公告管理</h2>
+            <h2><?php echo lwIcon('megaphone', 20); ?> 公告管理</h2>
             <div class="adm-sub">
                 当前 <b id="annTotal"><?php echo count($announcements); ?></b> 条 ·
                 服务器时间 <b style="color:var(--red);" id="annServerNow"><?php echo date('Y-m-d H:i'); ?></b>
@@ -1381,7 +1421,7 @@ foreach ($classes as $cid => $c) {
     </div>
 
     <?php if (count($announcements) > 0): ?>
-    <div class="adm-list">
+    <div class="adm-list adm-ann-list" id="annList">
         <?php foreach ($announcements as $ann):
             $nowTs = time();
             $aStart = strtotime((string)($ann['start_time'] ?? ''));
@@ -1410,9 +1450,11 @@ foreach ($classes as $cid => $c) {
                     <?php echo htmlspecialchars((string)($ann['start_time'] ?? '')); ?> ～ <?php echo htmlspecialchars((string)($ann['end_time'] ?? '')); ?>
                 </div>
             </div>
-            <div class="adm-acts">
+            <div class="adm-acts adm-acts-col">
+                <?php if ($aActive): ?>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="openAnnModal(<?php echo htmlspecialchars(json_encode((string)$ann['id'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8'); ?>)">编辑</button>
-                <form method="post" style="display:inline;" onsubmit="return lwConfirmSubmit(this, '确认删除此公告？', { okText: '删除', danger: true })">
+                <?php endif; ?>
+                <form method="post" style="display:inline;margin:0;" onsubmit="return lwConfirmSubmit(this, '确认删除此公告？', { okText: '删除', danger: true })">
                     <input type="hidden" name="action" value="delete_announcement">
                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
                     <input type="hidden" name="id" value="<?php echo htmlspecialchars((string)$ann['id']); ?>">
@@ -1445,25 +1487,24 @@ foreach ($classes as $cid => $c) {
                 <div class="adm-help" id="annLimitHint">顶部横幅最多 200 字（跑马灯循环滚动）。</div>
             </div>
 
-            <div class="adm-grid2">
-                <div class="adm-field">
-                    <label class="adm-label">提醒类型</label>
-                    <div class="adm-seg2" id="annModeSeg">
-                        <button type="button" data-mode="banner" class="is-active">顶部横幅</button>
-                        <button type="button" data-mode="fullscreen">超级霸屏</button>
-                    </div>
-                    <input type="hidden" name="mode" id="annMode" value="banner">
-                    <div class="adm-help" id="annModeHelp">顶部横幅：页面顶部跑马灯滚动。</div>
+            <div class="adm-field">
+                <label class="adm-label">提醒类型</label>
+                <div class="adm-seg2" id="annModeSeg">
+                    <button type="button" data-mode="banner" class="is-active">顶部横幅</button>
+                    <button type="button" data-mode="fullscreen">超级霸屏</button>
                 </div>
-                <div class="adm-field">
-                    <label class="adm-label" for="annColor">公告颜色</label>
-                    <div style="display:flex;gap:8px;align-items:center;">
-                        <input type="color" id="annColor" name="color" value="#ff4d4d" style="width:48px;height:40px;border:2px solid var(--pencil);border-radius:var(--wobbly-sm);padding:2px;background:var(--white);cursor:pointer;">
-                        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                            <?php foreach (['#ff4d4d' => '红', '#2d6cdf' => '蓝', '#2d7a46' => '绿', '#b8860b' => '金', '#6b3fa0' => '紫'] as $hex => $name): ?>
-                            <button type="button" class="btn btn-sm btn-secondary" onclick="document.getElementById('annColor').value='<?php echo $hex; ?>'" title="<?php echo $name; ?>" style="width:30px;height:30px;padding:0;background:<?php echo $hex; ?>;border-color:var(--pencil);"></button>
-                            <?php endforeach; ?>
-                        </div>
+                <input type="hidden" name="mode" id="annMode" value="banner">
+                <div class="adm-help" id="annModeHelp">顶部横幅：页面顶部跑马灯滚动。</div>
+            </div>
+
+            <div class="adm-field">
+                <label class="adm-label" for="annColor">公告颜色</label>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                    <input type="color" id="annColor" name="color" value="#ff4d4d" style="width:48px;height:40px;border:2px solid var(--pencil);border-radius:var(--wobbly-sm);padding:2px;background:var(--white);cursor:pointer;">
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                        <?php foreach (['#ff4d4d' => '红', '#2d6cdf' => '蓝', '#2d7a46' => '绿', '#b8860b' => '金', '#6b3fa0' => '紫'] as $hex => $name): ?>
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="document.getElementById('annColor').value='<?php echo $hex; ?>'" title="<?php echo $name; ?>" style="width:30px;height:30px;padding:0;background:<?php echo $hex; ?>;border-color:var(--pencil);"></button>
+                        <?php endforeach; ?>
                     </div>
                 </div>
             </div>
@@ -1476,7 +1517,7 @@ foreach ($classes as $cid => $c) {
             <div class="adm-field">
                 <label class="adm-label">目标班级 *</label>
                 <div class="adm-checks" id="annClassBox">
-                    <label class="adm-check"><input type="checkbox" id="annAllClasses" checked onchange="syncAnnAllClasses()"> 全部班级</label>
+                    <label class="adm-check"><input type="checkbox" id="annAllClasses" name="target_classes[]" value="all" checked onchange="syncAnnAllClasses()"> 全部班级</label>
                     <?php foreach ($allClassIds as $cid): ?>
                     <label class="adm-check"><input type="checkbox" class="ann-class-cb" name="target_classes[]" value="<?php echo htmlspecialchars((string)$cid, ENT_QUOTES, 'UTF-8'); ?>" disabled onchange="syncAnnAllClasses()"> <?php echo htmlspecialchars((string)($classes[$cid]['name'] ?? $cid)); ?></label>
                     <?php endforeach; ?>
@@ -1492,15 +1533,65 @@ foreach ($classes as $cid => $c) {
                 </div>
             </div>
 
-            <div class="adm-grid2">
-                <div class="adm-field">
-                    <label class="adm-label" for="annStart">开始时间 *</label>
-                    <input type="datetime-local" id="annStart" name="start_time" class="input" required style="width:100%;">
+            <div class="adm-field">
+                <label class="adm-label">起止时间 *（开始时间 ～ 结束时间）</label>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;">
+                    <div style="flex:1 1 240px;min-width:0;">
+                        <div style="font-size:13px;color:#8a8378;margin-bottom:4px;">开始时间</div>
+                        <div class="dt-pick" id="annStartPick">
+                            <button type="button" class="dt-display" id="annStartShow" onclick="dtToggle('start')" aria-haspopup="dialog" aria-expanded="false">
+                                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                                <span id="annStartShowText">选择时间</span>
+                            </button>
+                            <input type="hidden" id="annStart" name="start_time" value="">
+                            <div class="dt-pop" id="annStartPop" role="dialog" aria-label="选择开始时间">
+                                <div class="dt-head">
+                                    <button type="button" class="dt-nav" onclick="dtMonth('start',-1)" aria-label="上个月">‹</button>
+                                    <span class="dt-month" id="annStartMonth"></span>
+                                    <button type="button" class="dt-nav" onclick="dtMonth('start',1)" aria-label="下个月">›</button>
+                                </div>
+                                <div class="dt-week"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+                                <div class="dt-days" id="annStartDays"></div>
+                                <div class="dt-time">
+                                    <div><div class="dt-time-label">时</div><div class="dt-scroll" id="annStartHours"></div></div>
+                                    <div><div class="dt-time-label">分</div><div class="dt-scroll" id="annStartMinutes"></div></div>
+                                </div>
+                                <div class="dt-foot">
+                                    <button type="button" class="btn btn-sm btn-secondary" onclick="dtNow('start')">此刻</button>
+                                    <button type="button" class="btn btn-sm btn-primary" onclick="dtClose('start')">完成</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div style="flex:1 1 240px;min-width:0;">
+                        <div style="font-size:13px;color:#8a8378;margin-bottom:4px;">结束时间</div>
+                        <div class="dt-pick" id="annEndPick">
+                            <button type="button" class="dt-display" id="annEndShow" onclick="dtToggle('end')" aria-haspopup="dialog" aria-expanded="false">
+                                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                                <span id="annEndShowText">选择时间</span>
+                            </button>
+                            <input type="hidden" id="annEnd" name="end_time" value="">
+                            <div class="dt-pop" id="annEndPop" role="dialog" aria-label="选择结束时间">
+                                <div class="dt-head">
+                                    <button type="button" class="dt-nav" onclick="dtMonth('end',-1)" aria-label="上个月">‹</button>
+                                    <span class="dt-month" id="annEndMonth"></span>
+                                    <button type="button" class="dt-nav" onclick="dtMonth('end',1)" aria-label="下个月">›</button>
+                                </div>
+                                <div class="dt-week"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+                                <div class="dt-days" id="annEndDays"></div>
+                                <div class="dt-time">
+                                    <div><div class="dt-time-label">时</div><div class="dt-scroll" id="annEndHours"></div></div>
+                                    <div><div class="dt-time-label">分</div><div class="dt-scroll" id="annEndMinutes"></div></div>
+                                </div>
+                                <div class="dt-foot">
+                                    <button type="button" class="btn btn-sm btn-secondary" onclick="dtNow('end')">此刻</button>
+                                    <button type="button" class="btn btn-sm btn-primary" onclick="dtClose('end')">完成</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
-                <div class="adm-field">
-                    <label class="adm-label" for="annEnd">结束时间 *</label>
-                    <input type="datetime-local" id="annEnd" name="end_time" class="input" required style="width:100%;">
-                </div>
+                <div class="adm-help">点击时间框，用日历按钮和时/分按钮选择；起止时间必须晚于当前或按需设置。</div>
             </div>
 
             <div class="adm-field">
@@ -1540,14 +1631,129 @@ foreach ($classes as $cid => $c) {
     var ANN_SERVER_NOW = <?php echo json_encode(date('Y-m-d\TH:i'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
     var $ = function (id) { return document.getElementById(id); };
     function pad(n) { return String(n).length < 2 ? '0' + n : String(n); }
-    function nowLocal() { return ANN_SERVER_NOW; }
+    function nowLocal() { return String(ANN_SERVER_NOW || '').replace('T', ' '); }
     function plusHour(localStr) {
         var d = new Date(localStr.replace(' ', 'T'));
         if (isNaN(d.getTime())) return localStr;
         d.setHours(d.getHours() + 1);
-        return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+        return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
     }
-    function toLocalInput(s) { return String(s || '').replace(' ', 'T').slice(0, 16); }
+    function toLocalInput(s) { return String(s || '').replace('T', ' ').slice(0, 16); }
+    function dtCap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+    function dtFmt(y, m, d, hh, mm) { return y + '-' + pad(m) + '-' + pad(d) + ' ' + pad(hh) + ':' + pad(mm); }
+    function dtParse(v) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(v || ''));
+        if (!m) return null;
+        return { y: +m[1], m: +m[2], d: +m[3], hh: +m[4], mm: +m[5] };
+    }
+    // 自研日期/时间选择器：日历按钮 + 时/分按钮，不依赖浏览器原生 datetime-local
+    var dtState = { start: null, end: null };
+    function dtSyncHidden(key) {
+        var st = dtState[key];
+        if (!st) return;
+        var v = dtFmt(st.y, st.m, st.d, st.hh, st.mm);
+        $(key === 'start' ? 'annStart' : 'annEnd').value = v;
+        $('ann' + dtCap(key) + 'ShowText').textContent = v;
+    }
+    function dtRender(key) {
+        var st = dtState[key];
+        if (!st) return;
+        $('ann' + dtCap(key) + 'Month').textContent = st.viewY + ' 年 ' + st.viewM + ' 月';
+        var firstDow = (new Date(st.viewY, st.viewM - 1, 1).getDay() + 6) % 7; // 周一为第一列
+        var count = new Date(st.viewY, st.viewM, 0).getDate();
+        var todayStr = nowLocal().slice(0, 10);
+        var html = '';
+        for (var i = 0; i < firstDow; i++) html += '<span class="dt-day is-other" aria-hidden="true"></span>';
+        for (var d = 1; d <= count; d++) {
+            var ds = st.viewY + '-' + pad(st.viewM) + '-' + pad(d);
+            var cls = 'dt-day';
+            if (ds === st.y + '-' + pad(st.m) + '-' + pad(st.d)) cls += ' is-sel';
+            if (ds === todayStr) cls += ' is-today';
+            html += '<button type="button" class="' + cls + '" onclick="dtPickDay(\'' + key + '\',' + d + ')">' + d + '</button>';
+        }
+        $('ann' + dtCap(key) + 'Days').innerHTML = html;
+        var hhHtml = '', mmHtml = '';
+        for (var h = 0; h < 24; h++) hhHtml += '<button type="button" class="dt-num' + (h === st.hh ? ' is-sel' : '') + '" onclick="dtPickTime(\'' + key + '\',\'hh\',' + h + ')">' + pad(h) + '</button>';
+        for (var mi = 0; mi < 60; mi++) mmHtml += '<button type="button" class="dt-num' + (mi === st.mm ? ' is-sel' : '') + '" onclick="dtPickTime(\'' + key + '\',\'mm\',' + mi + ')">' + pad(mi) + '</button>';
+        $('ann' + dtCap(key) + 'Hours').innerHTML = hhHtml;
+        $('ann' + dtCap(key) + 'Minutes').innerHTML = mmHtml;
+        dtSyncHidden(key);
+    }
+    window.dtSet = function (key, val) {
+        var p = dtParse(val);
+        if (!p) {
+            dtState[key] = null;
+            $(key === 'start' ? 'annStart' : 'annEnd').value = '';
+            $('ann' + dtCap(key) + 'ShowText').textContent = '选择时间';
+            return;
+        }
+        dtState[key] = { y: p.y, m: p.m, d: p.d, hh: p.hh, mm: p.mm, viewY: p.y, viewM: p.m };
+        dtSyncHidden(key);
+    };
+    window.dtPickDay = function (key, d) {
+        var st = dtState[key]; if (!st) return;
+        st.y = st.viewY; st.m = st.viewM; st.d = d;
+        dtRender(key);
+    };
+    window.dtMonth = function (key, delta) {
+        var st = dtState[key]; if (!st) return;
+        var dt = new Date(st.viewY, st.viewM - 1 + delta, 1);
+        st.viewY = dt.getFullYear(); st.viewM = dt.getMonth() + 1;
+        dtRender(key);
+    };
+    window.dtPickTime = function (key, unit, val) {
+        var st = dtState[key]; if (!st) return;
+        if (unit === 'hh') st.hh = val; else st.mm = val;
+        dtRender(key);
+    };
+    window.dtNow = function (key) {
+        if (!dtState[key]) dtSet(key, nowLocal()); else dtSet(key, nowLocal());
+        dtRender(key);
+    };
+    function dtCloseAll() {
+        ['start', 'end'].forEach(function (k) {
+            var wrap = $('ann' + dtCap(k) + 'Pick');
+            if (wrap) wrap.classList.remove('is-open');
+            var btn = $('ann' + dtCap(k) + 'Show');
+            if (btn) btn.setAttribute('aria-expanded', 'false');
+        });
+    }
+    window.dtCloseAll = dtCloseAll;
+    window.dtToggle = function (key) {
+        var wrap = $('ann' + dtCap(key) + 'Pick');
+        var wasOpen = wrap.classList.contains('is-open');
+        dtCloseAll();
+        if (wasOpen) return;
+        if (!dtState[key]) dtSet(key, nowLocal());
+        wrap.classList.add('is-open');
+        $('ann' + dtCap(key) + 'Show').setAttribute('aria-expanded', 'true');
+        dtRender(key);
+        // 弹窗本身在滚动容器里：展开后若下方空间不足，自动翻到按钮上方，必要时限制高度内部滚动
+        var pop = $('ann' + dtCap(key) + 'Pop');
+        var btn = $('ann' + dtCap(key) + 'Show');
+        if (pop && btn) {
+            pop.classList.remove('is-up');
+            pop.style.maxHeight = '';
+            var pr = pop.getBoundingClientRect();
+            var br = btn.getBoundingClientRect();
+            var gap = 18;
+            var down = window.innerHeight - br.bottom - gap;
+            var up = br.top - gap;
+            var need = pr.height;
+            var useUp = need > down && up > down;
+            if (useUp) pop.classList.add('is-up');
+            var avail = Math.max(120, useUp ? up : down);
+            if (need > avail) {
+                // avail 是屏幕像素；内联 max-height 用 CSS 像素，需要乘字号缩放系数
+                var invZ = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lw-zoom-inv')) || 1;
+                pop.style.maxHeight = (Math.min(460, Math.max(120, avail)) * invZ) + 'px';
+            }
+        }
+    };
+    window.dtClose = function (key) { dtCloseAll(); };
+    document.addEventListener('click', function (e) {
+        if (!e.target.closest || !e.target.closest('.dt-pick')) dtCloseAll();
+    });
 
     function currentMode() { return $('annMode').value === 'fullscreen' ? 'fullscreen' : 'banner'; }
     function modeLimit() { return currentMode() === 'fullscreen' ? 60 : 200; }
@@ -1617,13 +1823,14 @@ foreach ($classes as $cid => $c) {
         document.querySelectorAll('input[name="target_platforms[]"]').forEach(function (cb) {
             cb.checked = tp.indexOf(cb.value) >= 0;
         });
-        $('annStart').value = editing ? toLocalInput(editing.start_time) : nowLocal();
-        $('annEnd').value = editing ? toLocalInput(editing.end_time) : plusHour(nowLocal());
+        dtCloseAll();
+        dtSet('start', editing ? toLocalInput(editing.start_time) : nowLocal());
+        dtSet('end', editing ? toLocalInput(editing.end_time) : plusHour(nowLocal()));
         syncModeUI();
         $('annModal').classList.add('active');
         setTimeout(function () { $('annContent').focus(); }, 120);
     };
-    window.closeAnnModal = function () { $('annModal').classList.remove('active'); };
+    window.closeAnnModal = function () { dtCloseAll(); $('annModal').classList.remove('active'); };
     $('annModal').addEventListener('click', function (e) { if (e.target === $('annModal')) closeAnnModal(); });
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape' && $('annModal').classList.contains('active')) closeAnnModal();
@@ -1647,9 +1854,9 @@ foreach ($classes as $cid => $c) {
             err.textContent = '请至少选择一个投送平台'; e.preventDefault(); return;
         }
         if (form.dataset.lwOk === '1') return;
-        if (startVal > ANN_SERVER_NOW) {
+        if (startVal > nowLocal()) {
             e.preventDefault();
-            lwConfirm('开始时间（' + startVal.replace('T', ' ') + '）晚于服务器当前时间（' + ANN_SERVER_NOW.replace('T', ' ') + '），公告需到点才显示。', { title: '这个公告不会立刻显示', okText: '照常保存' })
+            lwConfirm('开始时间（' + startVal + '）晚于服务器当前时间（' + nowLocal() + '），公告需到点才显示。', { title: '这个公告不会立刻显示', okText: '照常保存' })
                 .then(function (ok) { if (ok) { form.dataset.lwOk = '1'; form.submit(); } });
         }
     });
@@ -1731,7 +1938,7 @@ foreach ($classes as $cid => $c) {
 <!-- Reset Password Modal -->
 <div class="modal" id="resetPwModal">
     <div class="modal-content">
-        <h3 class="modal-title">🔑 重置班级口令</h3>
+        <h3 class="modal-title"><?php echo lwIcon('key', 18); ?> 重置班级口令</h3>
         <p style="text-align:center;margin-bottom:12px;color:var(--pencil);">班级：<b id="resetPwClassName"></b></p>
         <form method="post">
             <input type="hidden" name="action" value="reset_password">

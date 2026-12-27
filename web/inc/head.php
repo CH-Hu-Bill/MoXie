@@ -14,6 +14,7 @@ $pageTitle ??= 'ListenWrite';
 $requireFonts ??= true;
 require_once __DIR__ . '/net.php';
 require_once __DIR__ . '/version.php';
+require_once __DIR__ . '/icons.php';
 
 // 当前班级：优先 URL 的 id，其次 cookie（由 index.php 写入）
 $__cid = (isset($_GET['id']) && is_string($_GET['id'])) ? $_GET['id'] : '';
@@ -34,11 +35,11 @@ $__enFont = ($__cid !== '' && lw_class_en_font($__cid) === 'andika') ? ' class="
 <script>(function(){try{var v=localStorage.getItem('lw_font_size')||'large';if(['standard','large','xlarge'].indexOf(v)<0)v='large';document.documentElement.setAttribute('data-font-size',v);}catch(e){document.documentElement.setAttribute('data-font-size','large');}})();</script>
 <style>
 /* 2.5.0 三档原生字号：每台设备本地记忆；默认「大」 */
-html[data-font-size="standard"] { zoom: 1; }
-html[data-font-size="large"] { zoom: 1.12; }
-html[data-font-size="xlarge"] { zoom: 1.25; }
+html[data-font-size="standard"] { zoom: 1; --lw-zoom-inv: 1; }
+html[data-font-size="large"] { zoom: 1.12; --lw-zoom-inv: 0.8929; }
+html[data-font-size="xlarge"] { zoom: 1.25; --lw-zoom-inv: 0.8; }
 </style>
 <?php if ($requireFonts): ?>
 <!-- 字体已自托管于 web/fonts/，通过 common.css 的 @font-face 加载（无需外部 CDN） -->
 <?php endif; ?>
-<link rel="stylesheet" href="common.css?v=28">
+<link rel="stylesheet" href="common.css?v=29">

@@ -605,7 +605,7 @@ body.lb-open #galSortBtn { display: none !important; }
     max-width: 100%; max-height: 100%;
 }
 .cmp-viewer-box img {
-    max-width: 100%; max-height: calc(100vh - 110px);
+    max-width: 100%; max-height: calc((100vh - 110px) * var(--lw-zoom-inv, 1));
     object-fit: contain; background: #fff;
     border: 2px solid var(--pencil); border-radius: var(--wobbly-sm);
 }
@@ -625,7 +625,7 @@ body.lb-open #galSortBtn { display: none !important; }
 <div class="content">
     <!-- 上传弹窗（S6）：右下角 + 打开，支持单文件/多文件 -->
     <div id="uploadModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:6200;align-items:center;justify-content:center;padding:20px;">
-        <div class="card" style="width:100%;max-width:680px;max-height:86vh;overflow:hidden;padding:20px;display:flex;flex-direction:column;">
+        <div class="card" style="width:100%;max-width:680px;max-height:calc((100vh - 64px) * var(--lw-zoom-inv, 1));overflow:hidden;padding:20px;display:flex;flex-direction:column;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex:0 0 auto;">
                 <h3 style="font-family:var(--font-heading);font-size:19px;margin:0;">上传到图集</h3>
             </div>
@@ -839,7 +839,7 @@ function renderGallery() {
             + '<div class="meta" style="font-size:14px;color:#888;margin-top:8px;display:flex;justify-content:space-between;align-items:center;"><span class="date"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg> ' + dateText + '</span>'
             + '<span style="display:flex;gap:6px;">'
             + '<button class="btn btn-sm" onclick="event.stopPropagation();editGallery(\'' + item.id + '\')" style="padding:2px 10px;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><path d="M17 3a2.828 2.828 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg></button>'
-            + '<button class="btn btn-danger btn-sm" onclick="event.stopPropagation();deleteGallery(\'' + item.id + '\')">🗑️</button></span>'
+            + '<button class="btn btn-danger btn-sm" onclick="event.stopPropagation();deleteGallery(\'' + item.id + '\')"><?php echo lwIcon('trash', 13); ?></button></span>'
             + '</div></div></div>';
     });
     // 2.4.4：按列分组（i % 列数），保证从左到右、从上到下都按当前排序（时间先后）排列

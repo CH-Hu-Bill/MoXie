@@ -225,30 +225,23 @@ require 'inc/head.php';
 ?>
 <body style="display:flex;align-items:center;justify-content:center;">
     <div style="width:90%;max-width:560px;">
-        <h1 style="text-align:center;font-family:var(--font-heading);font-size:32px;margin-bottom:24px;color:var(--pencil);">进入班级</h1>
-        <div class="card" style="padding:20px;">
+        <h1 style="text-align:center;font-family:var(--font-heading);font-size:32px;margin-bottom:24px;color:var(--pencil);">ListenWrite</h1>
+        <div class="card" style="padding:30px 24px;text-align:center;">
             <?php if ($loginClassName !== ''): ?>
-                <div style="text-align:center;margin-bottom:14px;font-family:var(--font-heading);font-size:21px;color:var(--pencil);">「<?php echo htmlspecialchars($loginClassName, ENT_QUOTES, 'UTF-8'); ?>」</div>
+                <div style="margin-bottom:14px;font-family:var(--font-heading);font-size:21px;color:var(--pencil);">「<?php echo htmlspecialchars($loginClassName, ENT_QUOTES, 'UTF-8'); ?>」</div>
             <?php endif; ?>
-            <div style="font-size:15px;color:#7d776f;line-height:1.7;margin-bottom:12px;">
-                请输入老师提供的<b>班级编号</b>与<b>班级口令</b>。班级编号是一串字母数字（例如 <code class="tag">demo001</code>），不是班级名称；也可直接打开老师发的班级链接（带 <code class="tag">?id=编号</code>）。
+            <div style="font-size:16px;color:#7d776f;line-height:1.8;margin-bottom:22px;">
+                欢迎使用 ListenWrite。请点击「进入班级」，输入老师发的<b>班级编号</b>与<b>班级口令</b>；第一次使用可「新建班级」。
             </div>
-            <div style="margin-bottom:10px;">
-                <label for="loginClassId" style="font-size:14px;color:var(--pencil);display:block;margin-bottom:4px;">班级编号</label>
-                <input type="text" id="loginClassId" class="input" value="<?php echo htmlspecialchars($loginId, ENT_QUOTES, 'UTF-8'); ?>" placeholder="例如 demo001" maxlength="80" autocomplete="username" style="width:100%;">
-            </div>
-            <div style="margin-bottom:10px;">
-                <label for="loginPassword" style="font-size:14px;color:var(--pencil);display:block;margin-bottom:4px;">班级口令</label>
-                <input type="password" id="loginPassword" class="input" placeholder="请输入班级口令" autocomplete="current-password" onkeydown="if(event.key==='Enter')loginByCode()" style="width:100%;">
-            </div>
-            <div id="loginError" style="color:var(--red);font-size:15px;min-height:22px;line-height:1.5;margin-bottom:6px;"></div>
-            <button type="button" class="btn btn-primary" id="loginBtn" onclick="loginByCode()" style="width:100%;margin-bottom:14px;">进入班级</button>
-            <div style="display:flex;gap:10px;">
-                <button class="btn btn-secondary" style="flex:1;" onclick="document.getElementById('modal').classList.add('active')">+ 新建班级</button>
-                <button class="btn btn-secondary" style="flex:1;" onclick="document.getElementById('importModal').classList.add('active')">导入班级</button>
+            <div style="display:flex;flex-direction:column;gap:12px;">
+                <button type="button" class="btn btn-primary" id="openLoginBtn" onclick="openLoginModal()" style="width:100%;">进入班级</button>
+                <div style="display:flex;gap:10px;">
+                    <button type="button" class="btn btn-secondary" style="flex:1;" onclick="document.getElementById('modal').classList.add('active')">＋ 新建班级</button>
+                    <button type="button" class="btn btn-secondary" style="flex:1;" onclick="document.getElementById('importModal').classList.add('active')">导入班级</button>
+                </div>
             </div>
             <?php if (empty($classes)): ?>
-                <div style="margin-top:12px;text-align:center;font-size:14px;color:#8a8378;">还没有班级，可以点击「新建班级」创建第一个班级。</div>
+                <div style="margin-top:14px;text-align:center;font-size:14px;color:#8a8378;">还没有班级，可以点击「新建班级」创建第一个班级。</div>
             <?php endif; ?>
         </div>
     </div>
@@ -293,15 +286,27 @@ require 'inc/head.php';
         </div>
     </div>
 
-    <div class="modal" id="pwModal">
-        <div class="modal-content">
-            <div class="modal-title" id="pwModalTitle">班级口令</div>
-            <p style="text-align:center;color:var(--pencil);margin-bottom:12px;opacity:0.7;" id="pwClassName"></p>
-            <input type="password" id="pwInput" class="input" placeholder="请输入班级口令" autocomplete="current-password" onkeydown="if(event.key==='Enter')submitPassword()" style="margin-bottom:8px;">
-            <div style="color:var(--red);font-size:15px;text-align:center;margin-top:8px;min-height:18px;" id="pwError"></div>
+    <div class="modal" id="loginModal" role="dialog" aria-modal="true" aria-labelledby="loginModalTitle">
+        <div class="modal-content" style="max-width:440px;">
+            <div class="modal-title" id="loginModalTitle">进入班级</div>
+            <?php if ($loginClassName !== ''): ?>
+                <div style="text-align:center;margin-bottom:8px;font-family:var(--font-heading);font-size:19px;color:var(--pencil);">「<?php echo htmlspecialchars($loginClassName, ENT_QUOTES, 'UTF-8'); ?>」</div>
+            <?php endif; ?>
+            <div style="font-size:15px;color:#7d776f;line-height:1.8;margin-bottom:16px;">
+                请输入老师提供的<b>班级编号</b>与<b>班级口令</b>。班级编号是一串字母数字（例如 <code class="tag">demo001</code>），不是班级名称；也可直接打开老师发的班级链接（带 <code class="tag">?id=编号</code>）。
+            </div>
+            <div style="margin-bottom:12px;">
+                <label for="loginClassId" style="font-size:15px;color:var(--pencil);display:block;margin-bottom:4px;">班级编号</label>
+                <input type="text" id="loginClassId" class="input" value="<?php echo htmlspecialchars($loginId, ENT_QUOTES, 'UTF-8'); ?>" placeholder="例如 demo001" maxlength="80" autocomplete="username" style="width:100%;">
+            </div>
+            <div style="margin-bottom:12px;">
+                <label for="loginPassword" style="font-size:15px;color:var(--pencil);display:block;margin-bottom:4px;">班级口令</label>
+                <input type="password" id="loginPassword" class="input" placeholder="请输入班级口令" autocomplete="current-password" onkeydown="if(event.key==='Enter')loginByCode()" style="width:100%;">
+            </div>
+            <div id="loginError" style="color:var(--red);font-size:15px;min-height:22px;line-height:1.5;margin-bottom:6px;"></div>
             <div class="modal-btns">
-                <button type="button" class="cancel" onclick="document.getElementById('pwModal').classList.remove('active');document.getElementById('pwInput').value='';document.getElementById('pwError').textContent='';">取消</button>
-                <button type="button" class="submit" onclick="submitPassword()">确认</button>
+                <button type="button" class="cancel" onclick="document.getElementById('loginModal').classList.remove('active')">取消</button>
+                <button type="button" class="submit" id="loginBtn" onclick="loginByCode()">进入班级</button>
             </div>
         </div>
     </div>
@@ -318,11 +323,27 @@ require 'inc/head.php';
         }
 
         var pendingClassId = null;
+        window.openLoginModal = function () {
+            document.getElementById('loginError').textContent = '';
+            document.getElementById('loginModal').classList.add('active');
+            setTimeout(function () {
+                var idEl = document.getElementById('loginClassId');
+                var pwEl = document.getElementById('loginPassword');
+                if (idEl && idEl.value.trim()) { if (pwEl) pwEl.focus(); }
+                else if (idEl) idEl.focus();
+            }, 120);
+        };
         var pendingAutoId = (typeof needAuthId !== 'undefined' && needAuthId) ? needAuthId : null;
         if (pendingAutoId) {
             showToast('班级口令已更改，请重新输入口令验证', 'warn');
-            setTimeout(function() { var p = document.getElementById('loginPassword'); if (p) p.focus(); }, 600);
+            if (document.getElementById('loginClassId').value === '') document.getElementById('loginClassId').value = pendingAutoId;
+            setTimeout(openLoginModal, 100);
         }
+        <?php if ($loginId !== ''): ?>
+        if (!pendingAutoId) {
+            setTimeout(openLoginModal, 120);
+        }
+        <?php endif; ?>
 
         async function loginByCode() {
             var cid = (document.getElementById('loginClassId').value || '').trim();
@@ -354,46 +375,6 @@ require 'inc/head.php';
             btn.disabled = false; btn.textContent = '进入班级';
         }
 
-        function showPwModal(classId) {
-            pendingClassId = classId;
-            var classes = <?php echo json_encode($publicClasses, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
-            document.getElementById('pwClassName').textContent = '「' + (classes[classId] ? classes[classId].name : classId) + '」';
-            document.getElementById('pwInput').value = '';
-            document.getElementById('pwError').textContent = '';
-            document.getElementById('pwModal').classList.add('active');
-            setTimeout(function() { document.getElementById('pwInput').focus(); }, 200);
-        }
-
-        async function submitPassword() {
-            var pw = document.getElementById('pwInput').value.trim();
-            if (!pw) { document.getElementById('pwError').textContent = '请输入口令'; return; }
-            var btn = document.querySelector('#pwModal .submit');
-            btn.disabled = true; btn.textContent = '验证中...';
-            var fd = new FormData();
-            fd.append('action', 'verify_class_password');
-            fd.append('class_id', pendingClassId);
-            fd.append('password', pw);
-            fd.append('csrf_token', <?php echo json_encode($csrfToken); ?>);
-            try {
-                var resp = await fetch('index.php', { method: 'POST', body: fd });
-                if (!resp.ok) {
-                    document.getElementById('pwError').textContent = '服务器错误 (' + resp.status + ')，请刷新页面重试';
-                    btn.disabled = false; btn.textContent = '确认';
-                    return;
-                }
-                var r = await resp.json();
-                if (r.success) {
-                    document.getElementById('pwModal').classList.remove('active');
-                    location.href = 'main.php?id=' + pendingClassId;
-                } else {
-                    document.getElementById('pwError').textContent = r.error || '口令错误';
-                }
-            } catch(e) {
-                document.getElementById('pwError').textContent = '网络异常: ' + (e.message || '请刷新重试');
-            }
-            btn.disabled = false; btn.textContent = '确认';
-        }
-
         async function importClass() {
             const fi = document.querySelector('#importForm input[name="zip_file"]');
             const name = document.getElementById('importClassName').value.trim();
@@ -419,20 +400,6 @@ require 'inc/head.php';
             btn.disabled = false; btn.textContent = '导入';
         }
 
-        function selectClass(id) {
-            var classes = <?php echo json_encode($publicClasses, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
-            var c = classes[id];
-            if (c && c.has_password) {
-                if (c.authenticated) {
-                    location.href = 'main.php?id=' + id;
-                    return;
-                }
-                showPwModal(id);
-                return;
-            }
-            document.cookie = 'current_class_id=' + id + ';path=/;max-age=' + (86400 * 365) + ';SameSite=Lax';
-            location.href = 'main.php?id=' + id;
-        }
     </script>
 </body>
 </html>

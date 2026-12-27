@@ -5,14 +5,16 @@
 /* ---- 本地字体（自托管，避免境外 CDN 被墙导致页面一直加载）---- */
 @font-face {
   font-family: 'ZCOOL KuaiLe';
-  src: url('fonts/ZCOOLKuaiLe-Regular.ttf') format('truetype');
+  src: url('fonts/ZCOOLKuaiLe-Regular.woff2') format('woff2'),
+       url('fonts/ZCOOLKuaiLe-Regular.ttf') format('truetype');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'Ma Shan Zheng';
-  src: url('fonts/MaShanZheng-Regular.ttf') format('truetype');
+  src: url('fonts/MaShanZheng-Regular.woff2') format('woff2'),
+       url('fonts/MaShanZheng-Regular.ttf') format('truetype');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
@@ -21,21 +23,24 @@
 /* ---- 可选英文字体 Andika（教学字体；无中文字形，中文自动回落手写字体）---- */
 @font-face {
   font-family: 'Andika';
-  src: url('fonts/Andika-Regular.ttf') format('truetype');
+  src: url('fonts/Andika-Regular.woff2') format('woff2'),
+       url('fonts/Andika-Regular.ttf') format('truetype');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'Andika';
-  src: url('fonts/Andika-Bold.ttf') format('truetype');
+  src: url('fonts/Andika-Bold.woff2') format('woff2'),
+       url('fonts/Andika-Bold.ttf') format('truetype');
   font-weight: 700;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'Andika';
-  src: url('fonts/Andika-Italic.ttf') format('truetype');
+  src: url('fonts/Andika-Italic.woff2') format('woff2'),
+       url('fonts/Andika-Italic.ttf') format('truetype');
   font-weight: 400;
   font-style: italic;
   font-display: swap;
@@ -287,6 +292,7 @@ body {
 .modal {
   display: flex; opacity: 0; pointer-events: none;
   position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  padding: 20px;
   background: rgba(45,45,45,0.5); z-index: 1000;
   align-items: center; justify-content: center;
   transition: opacity 0.15s ease;
@@ -297,8 +303,12 @@ body {
   padding: 24px;
   border: 3px solid var(--pencil);
   border-radius: var(--wobbly);
-  width: 90%; max-width: 400px; max-height: 90vh;
+  width: 90%; max-width: 400px;
+  /* 上下各留出 24px 空隙，避免大字号（zoom）下弹窗贴满屏幕顶/底 */
+  max-height: calc((100vh - 64px) * var(--lw-zoom-inv, 1));
+  max-height: calc((100dvh - 64px) * var(--lw-zoom-inv, 1));
   overflow-y: auto;
+  overscroll-behavior: contain;
   box-shadow: var(--shadow-lg);
 }
 .modal-title {
@@ -536,7 +546,7 @@ body {
   border-radius: var(--wobbly);
   position: relative;
   box-shadow: var(--shadow-sm);
-  min-height: 220px;
+  min-height: 240px;
   display: flex; flex-direction: column;
   overflow: hidden;
   transition: transform 0.1s, box-shadow 0.1s;
@@ -548,8 +558,11 @@ body {
 .word-card .card-body {
   flex: 1; display: flex; flex-direction: column;
   justify-content: center; align-items: center;
-  text-align: center; padding: 20px 18px 16px;
+  text-align: center;
+  /* 上留出编号/勾选框，下留出发音与编辑按钮，避免超大字号时文字与角落按钮重叠 */
+  padding: 38px 16px 60px;
   overflow: hidden; width: 100%;
+  min-height: 0;
 }
 .word-card .word {
   overflow: hidden; white-space: nowrap; width: 100%;
@@ -634,6 +647,7 @@ body {
 /* ======== 内容区 ======== */
 .content {
   flex: 1; overflow-y: auto; padding: 16px 12px; width: 100%;
+  overscroll-behavior: contain;
 }
 @media (min-width: 1000px) {
   .content { padding: 20px 16px; }
@@ -760,7 +774,7 @@ body {
   flex: 1 1 auto;
   min-height: 0;
 }
-.sidebar { width: 260px; background: var(--white); border-right: 2px solid var(--pencil); overflow-y: auto; flex-shrink: 0; min-height: 0; }
+.sidebar { width: 260px; background: var(--white); border-right: 2px solid var(--pencil); overflow-y: auto; flex-shrink: 0; min-height: 0; overscroll-behavior: contain; }
 .sidebar-header { padding: 14px 18px; border-bottom: 2px solid var(--pencil); font-size: 15px; color: #888; font-weight: 600; letter-spacing: 0.5px; background: var(--paper); font-family: var(--font-heading); }
 .task-item { padding: 14px 18px; border-bottom: 1px solid var(--old-paper); cursor: pointer; transition: all 0.15s; position: relative; }
 .task-item:hover { background: var(--old-paper); }
@@ -782,7 +796,7 @@ body {
 /* 到期自动取消：与手动取消区分（文案 + 暖色点） */
 .task-item .status.auto-cancelled { color: #b87500; }
 .task-item .status.auto-cancelled::before { background: #e0a020; }
-.main-panel { flex: 1; overflow-y: auto; padding: 18px; min-height: 0; }
+.main-panel { flex: 1; overflow-y: auto; padding: 18px; min-height: 0; overscroll-behavior: contain; }
 .task-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 2px solid var(--pencil); }
 .task-header .date { font-size: 21px; font-weight: bold; color: var(--pencil); }
 .task-header .status { padding: 4px 12px; border-radius: var(--wobbly-sm); font-size: 15px; }
@@ -955,7 +969,7 @@ body.lb-open .gallery-card img[src$=".gif"] {
     grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
-  .word-card { min-height: 180px; }
+  .word-card { min-height: 200px; }
   .word-card .word { font-size: 25px; }
   .word-card .meaning { font-size: 18px; }
   .word-card .pos { font-size: 15px; }
@@ -1410,6 +1424,10 @@ body.music-page {
   width: 100%; max-width: 420px; background: var(--paper);
   border: 2.5px solid var(--pencil); border-radius: var(--wobbly);
   box-shadow: 6px 6px 0 var(--pencil); padding: 20px 20px 16px;
+  box-sizing: border-box;
+  max-height: calc((100vh - 48px) * var(--lw-zoom-inv, 1));
+  max-height: calc((100dvh - 48px) * var(--lw-zoom-inv, 1));
+  overflow-y: auto; overscroll-behavior: contain;
   transform: translateY(8px) scale(0.98); transition: transform 0.16s ease;
 }
 .lw-modal-overlay.show .lw-modal { transform: none; }

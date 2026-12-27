@@ -58,8 +58,20 @@ if ($path !== '/' && is_file(__DIR__ . $path) && preg_match('#^/(fonts|lib)/#', 
     return true;
 }
 
-// 真实存在的文件交给内置服务器处理（PHP 会执行，静态文件正常输出）
+// 内网穿透/弱网加速：PHP 内置服务器默认不压缩，动态页面 HTML/JSON 开启 gzip 可省 60%~75% 流量。
+// 注意：只能对 PHP 动态页面开启；若对静态文件开启，内置服务器会输出无响应头的压缩字节导致样式脚本失效。
 $file = __DIR__ . $path;
+$acceptEnc = strtolower((string)($_SERVER['HTTP_ACCEPT_ENCODING'] ?? ''));
+$noGzipPages = ['/download.php', '/export.php', '/pronunciation.php', '/upload.php', '/video_thumb.php'];
+if (PHP_SAPI === 'cli-server' && extension_loaded('zlib')
+        && strpos($acceptEnc, 'gzip') !== false
+        && !in_array($path, $noGzipPages, true)
+        && preg_match('#\.php$#i', $path)) {
+    @ini_set('zlib.output_compression', '1');
+    @ini_set('zlib.output_compression_level', '5');
+}
+
+// 真实存在的文件交给内置服务器处理（PHP 会执行，静态文件正常输出）
 if ($path !== '/' && is_file($file)) {
     return false;
 }

@@ -213,9 +213,10 @@ $classMusicUrl = music_get_class_url($classId);
         .content.is-split .st-layout { height: 100%; align-items: stretch; }
         .content.is-split .st-sidebar {
             position: static; overflow-y: auto; max-height: 100%;
+            overscroll-behavior: contain;
             border-radius: 0; border-width: 0 2.5px 0 0; box-shadow: none;
         }
-        .content.is-split .st-main { overflow-y: auto; max-height: 100%; padding: 16px 18px 28px; }
+        .content.is-split .st-main { overflow-y: auto; max-height: 100%; padding: 16px 18px 28px; overscroll-behavior: contain; }
         @media (max-width: 880px) {
             /* 窄屏：菜单在上、内容在下，各自滚动会很难用 → 整页滚动 */
             .content.is-split { overflow-y: auto; height: auto; max-height: none; flex: 1; padding: 16px 12px; }
@@ -236,7 +237,6 @@ $classMusicUrl = music_get_class_url($classId);
     <div class="content is-split">
       <div class="st-layout">
         <aside class="st-sidebar" id="stSidebar" aria-label="设置分区">
-          <div class="st-side-cap">设置</div>
           <!-- 2.2.x：全局唯一保存按钮；有未保存改动时高亮提醒 -->
           <button type="button" class="btn btn-primary st-save-btn" id="stSaveBtn" onclick="saveAllSettings()">保存设置</button>
           <nav class="st-nav-list" id="stNavList">
@@ -245,7 +245,6 @@ $classMusicUrl = music_get_class_url($classId);
             <button type="button" class="st-nav" data-group="share">展示与分享</button>
             <button type="button" class="st-nav" data-group="other">其它</button>
           </nav>
-          <div class="st-side-tip">左侧分区常驻，切换不跳页</div>
         </aside>
         <div class="st-main" id="stMain">
         <div class="card mb-3 st-card" data-group="basic" style="border-color:var(--blue);">
@@ -253,14 +252,14 @@ $classMusicUrl = music_get_class_url($classId);
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--pencil)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 010 20 15.3 15.3 0 010-20z"/></svg>内网主网址
             </div>
             <div style="font-size:15px;color:#666;line-height:1.7;margin-bottom:12px;">
-                本服务运行在你自己的电脑上。同一局域网（WiFi）内的手机 / 其它电脑，请用下面的地址访问：
+                本服务运行在你的电脑上。已配置<b>内网穿透（公网网址）</b>时，同学在任何网络下都能用管理员提供的公网网址访问；同一局域网（WiFi）内的手机 / 其它电脑，也可用下面的内网地址：
             </div>
             <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;">
                 <code class="tag" id="lanUrlText" style="flex:1;font-size:15px;word-break:break-all;"><?php echo htmlspecialchars(lw_lan_url(), ENT_QUOTES, 'UTF-8'); ?></code>
                 <button type="button" class="btn btn-sm" onclick="copyLanUrl()" style="white-space:nowrap;">复制</button>
             </div>
             <div style="font-size:14px;color:#888;line-height:1.8;">
-                此地址仅在同一局域网内可用；如需在外网 / 外地访问，需要<b>内网穿透服务</b>，请联系运行本服务的管理员。
+                此地址仅在同一局域网内可用；通过<b>内网穿透</b>发布的公网网址不受此限制，请以管理员提供的公网网址为准，并把本班专属入口发给同学。
             </div>
             <div style="margin-top:10px;padding-top:10px;border-top:1.5px dashed var(--old-paper);">
                 <b>本班专属入口：</b><code class="tag" id="classEntryText" style="word-break:break-all;"><?php echo htmlspecialchars('index.php?id=' . $classId, ENT_QUOTES, 'UTF-8'); ?></code>

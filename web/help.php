@@ -43,7 +43,21 @@ function inlineMd($s) {
     $s = preg_replace_callback('/!\[([^\]]*)\]\(([^)\s]+)\)/', function ($m) {
         $src = $m[2];
         if (strpos($src, 'images/') === 0) $src = 'docs/' . $src;
-        return '<img src="' . $src . '" alt="' . $m[1] . '" loading="lazy">';
+        // 防御性：输出前转义；并读取真实宽高写入属性，避免懒加载图片加载后撑开布局
+        // 造成首次点击目录跳到远处章节时位置偏移。
+        $wAttr = ''; $hAttr = '';
+        $safeSrc = str_replace(['/', '\\'], ['/', DIRECTORY_SEPARATOR], $src);
+        if (strpos($safeSrc, '..') === false) {
+            $abs = __DIR__ . DIRECTORY_SEPARATOR . $safeSrc;
+            if (is_file($abs)) {
+                $info = @getimagesize($abs);
+                if (is_array($info) && $info[0] > 0 && $info[1] > 0) {
+                    $wAttr = ' width="' . (int)$info[0] . '"';
+                    $hAttr = ' height="' . (int)$info[1] . '"';
+                }
+            }
+        }
+        return '<img src="' . htmlspecialchars($src, ENT_QUOTES, 'UTF-8') . '" alt="' . $m[1] . '"' . $wAttr . $hAttr . ' loading="lazy">';
     }, $s);
     // 链接 [text](url)；页内锚点（#开头）在当前页跳转，不新开标签
     $s = preg_replace_callback('/\[([^\]]+)\]\(([^)\s]+)\)/', function ($m) {
@@ -201,6 +215,8 @@ $pageTitle = '使用说明';
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?php echo $pageTitle; ?> · ListenWrite</title>
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="shortcut icon" href="favicon.png" type="image/png">
 <style>
     :root {
         --pencil: #2d2d2d;
@@ -213,7 +229,6 @@ $pageTitle = '使用说明';
         --shadow-sm: 3px 3px 0 var(--pencil);
     }
     * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
     body {
         margin: 0;
         font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
@@ -278,9 +293,53 @@ $pageTitle = '使用说明';
         font-size: 17px;
     }
     .help-back:hover { border-color: var(--blue); color: var(--blue); }
+    /* 目录（「目录」标题后的有序列表）：手绘风卡片式，不再只是蓝色下划线 */
+    .help-card h2#目录 + ol {
+        list-style: none;
+        padding: 0;
+        margin: 12px 0 22px;
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+        gap: 8px 12px;
+        counter-reset: toc;
+    }
+    .help-card h2#目录 + ol li {
+        counter-increment: toc;
+        margin: 0;
+    }
+    .help-card h2#目录 + ol li a {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        padding: 6px 10px;
+        color: var(--pencil);
+        text-decoration: none;
+        font-size: 17px;
+        line-height: 1.5;
+        border: 1.5px dashed transparent;
+        border-radius: 10px;
+        transition: background .12s ease, border-color .12s ease, color .12s ease;
+    }
+    .help-card h2#目录 + ol li a::before {
+        content: counter(toc);
+        flex-shrink: 0;
+        min-width: 1.6em;
+        text-align: center;
+        font-family: var(--font-heading, cursive);
+        font-size: 14px;
+        color: var(--blue);
+        border-bottom: 2px solid var(--old-paper);
+    }
+    .help-card h2#目录 + ol li a:hover {
+        background: var(--post-it, #fff9c4);
+        border-color: var(--pencil);
+        color: var(--blue);
+    }
+    .help-card h2#目录 + ol li a:hover::before { border-bottom-color: var(--blue); }
     @media (max-width: 640px) {
         .help-wrap { margin: 12px auto 28px; padding: 10px; }
         .help-card { padding: 20px 18px 28px; }
+        .help-card h2#目录 + ol { grid-template-columns: 1fr; }
     }
 </style>
 </head>
@@ -293,5 +352,39 @@ $pageTitle = '使用说明';
             </div>
         </div>
     </div>
+<script>
+(function () {
+    function scrollToHash(instant) {
+        var raw = location.hash ? location.hash.slice(1) : '';
+        if (!raw) return false;
+        var id;
+        try { id = decodeURIComponent(raw); } catch (e) { id = raw; }
+        var el = document.getElementById(id);
+        if (!el) return false;
+        // 图片带真实宽高后布局已稳定，直接对齐到标题（配合 scroll-margin-top）
+        el.scrollIntoView({ block: 'start', behavior: instant ? 'auto' : 'smooth' });
+        return true;
+    }
+    document.addEventListener('click', function (e) {
+        var a = e.target && e.target.closest ? e.target.closest('a[href^="#"]') : null;
+        if (!a) return;
+        var raw = a.getAttribute('href').slice(1);
+        if (!raw) return;
+        var el = document.getElementById(decodeURIComponent(raw));
+        if (!el) return;
+        e.preventDefault();
+        try { history.pushState(null, '', '#' + raw); } catch (err) { location.hash = raw; }
+        // 首次跳远处章节：立即定位，并在图片解码/加载完成后校准一次，避免偏移
+        el.scrollIntoView({ block: 'start', behavior: 'auto' });
+        var tries = 0, timer = setInterval(function () {
+            var top = el.getBoundingClientRect().top;
+            if (Math.abs(top - 16) > 2) el.scrollIntoView({ block: 'start', behavior: 'auto' });
+            if (++tries > 10) clearInterval(timer);
+        }, 120);
+    });
+    window.addEventListener('load', function () { setTimeout(function () { scrollToHash(true); }, 30); });
+    if (document.readyState === 'complete') setTimeout(function () { scrollToHash(true); }, 30);
+})();
+</script>
 </body>
 </html>

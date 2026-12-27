@@ -39,7 +39,7 @@ require 'inc/head.php';
 <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px;">
     <div style="width:100%;max-width:560px;">
         <div class="card" style="text-align:center;padding:32px 26px;">
-            <h1 style="font-family:var(--font-heading);font-size:30px;color:var(--pencil);margin-bottom:6px;">📲 ListenWrite APP</h1>
+            <h1 style="font-family:var(--font-heading);font-size:30px;color:var(--pencil);margin-bottom:6px;"><?php echo lwIcon('phone', 26); ?> ListenWrite APP</h1>
             <p style="font-size:16px;color:var(--pencil);opacity:0.65;margin-bottom:22px;">安卓版 · 与网页端共用同一账号数据</p>
 
             <div style="background:var(--post-it);border:2px solid var(--pencil);border-radius:var(--wobbly-sm);padding:16px;margin-bottom:18px;">
@@ -63,11 +63,11 @@ require 'inc/head.php';
             <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-bottom:10px;">
                 <a href="<?php echo htmlspecialchars($downloadBase . '/app-arm64-v8a-release.apk'); ?>" target="_blank" rel="noopener"
                    class="btn btn-primary" style="flex:1;min-width:190px;font-size:18px;padding:13px 18px;text-decoration:none;display:inline-block;box-sizing:border-box;">
-                    ⬇ 下载 arm64 版
+                    <?php echo lwIcon('download', 17); ?> 下载 arm64 版
                 </a>
                 <a href="<?php echo htmlspecialchars($downloadBase . '/app-armeabi-v7a-release.apk'); ?>" target="_blank" rel="noopener"
                    class="btn btn-secondary" style="flex:1;min-width:190px;font-size:18px;padding:13px 18px;text-decoration:none;display:inline-block;box-sizing:border-box;">
-                    ⬇ 下载 armeabi-v7a 版
+                    <?php echo lwIcon('download', 17); ?> 下载 armeabi-v7a 版
                 </a>
             </div>
             <div style="font-size:14px;color:var(--pencil);opacity:0.7;line-height:1.7;margin-bottom:14px;">

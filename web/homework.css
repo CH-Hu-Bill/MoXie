@@ -291,7 +291,7 @@
 .hw-dialog {
   width: 100%;
   max-width: 720px;
-  max-height: calc(100vh - 48px);
+  max-height: calc((100vh - 64px) * var(--lw-zoom-inv, 1));
   background: var(--paper);
   border: 3px solid var(--pencil);
   border-radius: var(--wobbly-lg);
@@ -519,12 +519,14 @@
   overflow-y: auto;
   max-height: 100%;
   align-self: stretch;
+  overscroll-behavior: contain;
 }
 .hw-content.is-split .hw-history-body {
   overflow-y: auto;
   max-height: 100%;
   padding-right: 6px;
   min-width: 0;
+  overscroll-behavior: contain;
 }
 @media (max-width: 860px) {
   /* 窄屏保持上下排布，但仍是各自滚动 */

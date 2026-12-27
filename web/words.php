@@ -508,9 +508,9 @@ PROMPT;
     .word-card .corner-br { position: absolute; bottom: 8px; right: 8px; display: flex; align-items: center; gap: 4px; z-index: 2; }
     .word-card .completed-mark { width: 20px; height: 20px; background: var(--blue); border-radius: 50%; border: 1.5px solid var(--pencil); display: flex; align-items: center; justify-content: center; color: var(--white); font-size: 13px; flex-shrink: 0; }
     .word-card .completed-mark svg { display: block; }
-    .word-card .edit-btn { width: 24px; height: 24px; background: rgba(0,0,0,0.05); border: 1.5px solid var(--pencil); border-radius: var(--wobbly-sm); cursor: pointer; font-size: 13px; display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity 0.15s; }
-    .word-card:hover .edit-btn { opacity: 0.7; }
-    @media (hover: none) { .word-card .edit-btn { opacity: 0.5; } }
+    .word-card .edit-btn { width: 24px; height: 24px; background: rgba(0,0,0,0.05); border: 1.5px solid var(--pencil); border-radius: var(--wobbly-sm); cursor: pointer; font-size: 13px; display: flex; align-items: center; justify-content: center; opacity: 0.6; transition: opacity 0.15s; }
+    .word-card:hover .edit-btn { opacity: 1; }
+    @media (hover: none) { .word-card .edit-btn { opacity: 0.75; } }
     .toolbar { display: flex; gap: 10px; align-items: center; flex-shrink: 0; width: 100%; padding: 8px 16px; border-bottom: 2px solid var(--pencil); }
     .selection-info { margin-left: auto; font-family: var(--font-heading); font-size: 16px; font-weight: 700; color: var(--blue); }
     .fab { position: fixed; bottom: 24px; right: 24px; width: 52px; height: 52px; border: 2px solid var(--pencil); border-radius: var(--wobbly); font-size: 27px; cursor: pointer; z-index: 500; display: flex; align-items: center; justify-content: center; background: var(--pencil); color: var(--white); box-shadow: var(--shadow-md); transition: transform 0.1s, box-shadow 0.1s; }
@@ -733,7 +733,7 @@ PROMPT;
             <div class="modal-title">添加句子</div>
             <div class="form-group"><label>英文句子</label><textarea id="sentenceEn" rows="3" class="textarea" placeholder="输入英文句子"></textarea></div>
             <div class="form-group"><label>中文释义</label><textarea id="sentenceZh" rows="3" class="textarea" placeholder="点击下方 AI 直译，或手动填写"></textarea></div>
-            <div style="margin-bottom:12px;"><button type="button" class="btn btn-sm btn-secondary" onclick="aiTranslate('sentence')" id="sentenceAiBtn">✨ AI 直译</button></div>
+            <div style="margin-bottom:12px;"><button type="button" class="btn btn-sm btn-secondary" onclick="aiTranslate('sentence')" id="sentenceAiBtn"><?php echo lwIcon('sparkle', 15); ?> AI 直译</button></div>
             <div class="modal-btns"><button type="button" class="cancel" onclick="closeModal('addSentenceModal')">取消</button><button type="button" class="submit" onclick="addItem('sentence')">添加</button></div>
         </div>
     </div>
@@ -744,7 +744,7 @@ PROMPT;
             <div class="form-group"><label>标题（可选）</label><input type="text" id="essayTitle" class="input" maxlength="200" placeholder="作文标题"></div>
             <div class="form-group"><label>英文作文</label><textarea id="essayEn" rows="6" class="textarea" placeholder="输入英文作文"></textarea></div>
             <div class="form-group"><label>中文释义</label><textarea id="essayZh" rows="5" class="textarea" placeholder="点击下方 AI 直译，或手动填写"></textarea></div>
-            <div style="margin-bottom:12px;"><button type="button" class="btn btn-sm btn-secondary" onclick="aiTranslate('essay')" id="essayAiBtn">✨ AI 直译</button></div>
+            <div style="margin-bottom:12px;"><button type="button" class="btn btn-sm btn-secondary" onclick="aiTranslate('essay')" id="essayAiBtn"><?php echo lwIcon('sparkle', 15); ?> AI 直译</button></div>
             <?php if ($aiConfigured): ?>
             <div class="form-group">
                 <label class="hd-check" for="essayGenMindmap">
@@ -759,7 +759,7 @@ PROMPT;
     </div>
 
     <div class="modal" id="essayDetailModal">
-        <div class="modal-content" style="max-width:680px;max-height:85vh;overflow-y:auto;">
+        <div class="modal-content" style="max-width:680px;max-height:calc((100vh - 64px) * var(--lw-zoom-inv, 1));overflow-y:auto;">
             <div class="modal-title" id="essayDetailTitle">作文</div>
             <div class="kb-detail-en" id="essayDetailEn"></div>
             <div class="kb-detail-zh" id="essayDetailZh"></div>
@@ -824,13 +824,13 @@ PROMPT;
 
     <!-- Batch Preview Modal -->
     <div class="modal" id="previewModal" style="z-index:1100;">
-        <div class="modal-content" style="max-width:600px;max-height:85vh;">
+        <div class="modal-content" style="max-width:600px;max-height:calc((100vh - 64px) * var(--lw-zoom-inv, 1));">
             <div class="modal-title">预览与确认 (<span id="previewCount">0</span> 个单词)</div>
             <div id="previewList" style="max-height:50vh;overflow-y:auto;margin-bottom:12px;"></div>
             <div style="color:#999;font-size:14px;margin-bottom:8px;">
                 <span style="color:var(--red);">■</span> 不确定的单词 &nbsp;
                 <span style="color:#bbb;text-decoration:line-through;">灰色删除线</span> 已存在 &nbsp;
-                <span>✨</span> 修改英文后点击可AI补全
+                <?php echo lwIcon('sparkle', 14); ?> 修改英文后点击可AI补全
             </div>
             <div class="modal-btns">
                 <button type="button" class="cancel" onclick="closeModal('previewModal')">取消</button>
@@ -909,6 +909,7 @@ PROMPT;
     <script>var speakRepeat = <?php echo $settings['repeat_' . $classId] ?? $settings['default_repeat'] ?? 1; ?>;</script>
     <script>
         const classId = '<?php echo $classId; ?>';
+        const SPARKLE_SVG = <?php echo json_encode(lwIcon('sparkle', 14), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 
 
         // wordsArray is kept in sync with server state for edit/delete lookups
@@ -1188,7 +1189,7 @@ PROMPT;
                 html += '<div class="prev-col prev-word">';
                 if (!isDuplicate) {
                     html += '<input type="text" id="prevWord' + idx + '" value="' + escHtml(item.word) + '" onchange="previewData[' + idx + '].word=this.value" style="width:100%;padding:4px 6px;border:1.5px solid var(--pencil);border-radius:var(--wobbly-sm);font-size:15px;' + (isUncertain ? 'border-color:var(--red);' : '') + '">';
-                    html += '<button class="mini-btn ai-fill" id="aiBtn' + idx + '" onclick="aiFillWord(' + idx + ')" title="AI 补全释义和词性">✨</button>';
+                    html += '<button class="mini-btn ai-fill" id="aiBtn' + idx + '" onclick="aiFillWord(' + idx + ')" title="AI 补全释义和词性"><?php echo lwIcon('sparkle', 14); ?></button>';
                 } else {
                     html += '<span style="color:#999;">' + escHtml(item.word) + '</span>';
                 }
@@ -1228,7 +1229,7 @@ PROMPT;
             // Update previewData word first
             previewData[idx].word = newWord;
             btn.disabled = true;
-            btn.textContent = '⏳';
+            btn.textContent = '…';
             const fd = new FormData();
             fd.append('action', 'ai_single_word');
             fd.append('word', newWord);
@@ -1257,7 +1258,7 @@ PROMPT;
                 } else { showToast(d.error || 'AI 请求失败', 'error'); }
             } catch (e) { showToast('网络错误', 'error'); }
             btn.disabled = false;
-            btn.textContent = '✨';
+            btn.innerHTML = SPARKLE_SVG;
         }
 
         async function confirmBatchImport() {

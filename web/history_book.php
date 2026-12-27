@@ -57,7 +57,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_entry') {
   align-items:stretch; padding:16px 20px 20px; box-sizing:border-box;
   height:calc(100vh - 52px); max-height:calc(100vh - 52px); overflow:hidden;
 }
-.timeline { width:360px; flex-shrink:0; position:static; height:100%; max-height:100%; overflow-y:auto; padding-right:4px; }
+.timeline { width:360px; flex-shrink:0; position:static; height:100%; max-height:100%; overflow-y:auto; overscroll-behavior:contain; padding-right:4px; }
 .timeline::-webkit-scrollbar { width:4px; }
 .timeline::-webkit-scrollbar-thumb { background:var(--old-paper); border-radius:4px; }
 .timeline-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; }
@@ -96,7 +96,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_entry') {
 .user-card .sub{font-size:14px;color:#888;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .user-card .meta{font-size:14px;margin-top:4px;display:flex;gap:6px;align-items:center;color:#888}
 .user-list-empty{font-size:14px;color:#888;padding:8px 0}
-.editor-panel{flex:1;min-width:0;min-height:0;height:100%;overflow-y:auto;display:flex;flex-direction:column;padding-right:4px}
+.editor-panel{flex:1;min-width:0;min-height:0;height:100%;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;padding-right:4px}
 .meta-bar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--old-paper);margin-bottom:14px}
 .meta-item{display:flex;align-items:center;gap:6px;font-size:16px;color:var(--pencil)}
 .meta-item .icon{font-size:18px}
@@ -171,7 +171,7 @@ require 'inc/header.php';
 <div class="app">
     <div class="card timeline" id="timeline">
         <div class="timeline-header">
-            <h2>📔 班级史记</h2>
+            <h2><?php echo lwIcon('book', 20); ?> 班级史记</h2>
         </div>
         <div class="timeline-tabs" id="viewTabs">
             <button type="button" class="timeline-tab active" data-view="class" onclick="switchView('class', true)">班级史记</button>
@@ -219,7 +219,7 @@ require 'inc/header.php';
                 </select>
             </div>
             <div class="meta-item" id="locationItem" style="display:none">
-                <span class="icon">📍</span>
+                <span class="icon"><?php echo lwIcon('pin', 16); ?></span>
                 <input type="text" id="entryLocation" placeholder="地点" style="width:100px;" maxlength="40">
             </div>
             <span class="badge badge-readonly" id="readonlyBadge" style="display:none">只读</span>
@@ -246,7 +246,7 @@ require 'inc/header.php';
 
         <div class="bottom-bar" id="bottomBar">
             <span class="unsaved-dot" id="unsavedDot">● 未保存</span>
-            <button type="button" class="btn btn-primary" id="saveBtn" onclick="saveEntry()">💾 保存</button>
+            <button type="button" class="btn btn-primary" id="saveBtn" onclick="saveEntry()"><?php echo lwIcon('save', 15); ?> 保存</button>
         </div>
     </div>
 </div>
@@ -308,6 +308,10 @@ function escapeHtml(s) {
     d.textContent = s == null ? '' : String(s);
     return d.innerHTML;
 }
+
+var ICON_USER = <?php echo json_encode(lwIcon('user', 13), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+var ICON_PIN = <?php echo json_encode(lwIcon('pin', 13), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+var SAVE_BTN_HTML = <?php echo json_encode(lwIcon('save', 15) . ' 保存', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 
 function emptyEntry() {
     return {
@@ -572,10 +576,10 @@ function selectDate(dateStr) {
                 + unique.map(function(pe) {
                     var sub = (pe.title || '无标题');
                     return '<div class="user-card' + (selectedPersonalAuthor === pe.author_uid ? ' active' : '') + '" onclick="showPersonalEntry(\'' + pe.author_uid + '\')">'
-                        + '<div class="name">👤 ' + escapeHtml(pe.author_name) + '</div>'
+                        + '<div class="name">' + ICON_USER + ' ' + escapeHtml(pe.author_name) + '</div>'
                         + '<div class="sub">' + escapeHtml(sub) + '</div>'
                         + '<div class="meta"><span>' + escapeHtml(pe.mood || '😊') + '</span><span>' + escapeHtml(pe.weather || '☀️') + '</span>'
-                        + (pe.location ? '<span>📍' + escapeHtml(pe.location) + '</span>' : '') + '</div>'
+                        + (pe.location ? '<span>' + ICON_PIN + escapeHtml(pe.location) + '</span>' : '') + '</div>'
                         + '</div>';
                 }).join('');
             listEl.classList.add('show');
@@ -583,7 +587,7 @@ function selectDate(dateStr) {
             ph.style.display = '';
             ew.hidden = true;
             ew.style.display = 'none';
-            ph.innerHTML = '👈 请在下方用户列表中选择一位查看其 Vlog';
+            ph.innerHTML = '请在下方用户列表中选择一位查看其 Vlog';
             if (quill) {
                 setQuillHtml('');
                 quill.enable(false);
@@ -664,10 +668,10 @@ function showPersonalEntry(authorUid) {
         + unique.map(function(p) {
             var sub = (p.title || '无标题');
             return '<div class="user-card' + (p.author_uid === authorUid ? ' active' : '') + '" onclick="showPersonalEntry(\'' + p.author_uid + '\')">'
-                + '<div class="name">👤 ' + escapeHtml(p.author_name) + '</div>'
+                + '<div class="name">' + ICON_USER + ' ' + escapeHtml(p.author_name) + '</div>'
                 + '<div class="sub">' + escapeHtml(sub) + '</div>'
                 + '<div class="meta"><span>' + escapeHtml(p.mood || '😊') + '</span><span>' + escapeHtml(p.weather || '☀️') + '</span>'
-                + (p.location ? '<span>📍' + escapeHtml(p.location) + '</span>' : '') + '</div>'
+                + (p.location ? '<span>' + ICON_PIN + escapeHtml(p.location) + '</span>' : '') + '</div>'
                 + '</div>';
         }).join('');
     listEl.classList.add('show');
@@ -895,7 +899,7 @@ async function saveEntry(silent) {
         else updateUnsavedDot();
         if (!silent) {
             btn.disabled = false;
-            btn.textContent = '💾 保存';
+            btn.innerHTML = SAVE_BTN_HTML;
         }
     }
 }
