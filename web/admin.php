@@ -153,6 +153,11 @@ if ($isAuthed) {
         $in = $adminAiInput();
         if (!empty($in['error'])) { echo json_encode(['success' => false, 'error' => $in['error']], JSON_UNESCAPED_UNICODE); exit; }
         if ($in['model'] === '') { echo json_encode(['success' => false, 'error' => '请填写模型名'], JSON_UNESCAPED_UNICODE); exit; }
+        // 2.5.3：视觉能力由管理员显式选择（yes/no），班级作业手写板据此提醒或禁用
+        $vision = trim((string)reqPost('ai_vision'));
+        if (!in_array($vision, ['yes', 'no'], true)) {
+            echo json_encode(['success' => false, 'error' => '请选择该模型是否支持图片识别（视觉能力）'], JSON_UNESCAPED_UNICODE); exit;
+        }
         $cid = $in['class_id'];
         $settings = Database::getSettings();
         if (!is_array($settings)) $settings = [];
@@ -161,10 +166,9 @@ if ($isAuthed) {
             'endpoint' => $in['endpoint'],
             'api_key'  => $in['api_key'],
             'model'    => $in['model'],
-            // 配置变化后视觉能力需重新确认
-            'vision' => 'unknown',
+            'vision' => $vision,
             'vision_source' => 'manual',
-            'vision_supported' => null,
+            'vision_supported' => $vision === 'yes',
             'updated_at' => date('Y-m-d H:i:s'),
         ];
         unset($settings['ai_vision_' . $cid]);
@@ -1001,12 +1005,26 @@ $aiSettings = Database::getSettings();
 $aiRows = [];
 foreach ($classes as $cid => $c) {
     $cfg = $aiSettings['ai_' . $cid] ?? null;
+    $aiModel = is_array($cfg) ? (string)($cfg['model'] ?? '') : '';
+    // 视觉能力三态：优先保存值，其次旧布尔字段；页面仅用于展示与预选
+    $visionState = 'unknown';
+    if (is_array($cfg)) {
+        $vv = (string)($cfg['vision'] ?? '');
+        if (in_array($vv, ['yes', 'no', 'unknown'], true)) {
+            $visionState = $vv;
+        } else {
+            $legacyVision = $cfg['vision_supported'] ?? null;
+            $visionState = $legacyVision === true ? 'yes' : ($legacyVision === false ? 'no' : 'unknown');
+        }
+    }
     $aiRows[$cid] = [
         'name' => (string)($c['name'] ?? $cid),
         'configured' => is_array($cfg) && !empty($cfg['endpoint']) && !empty($cfg['api_key']) && !empty($cfg['model']),
         'provider' => is_array($cfg) && in_array(($cfg['provider'] ?? ''), ['openai', 'anthropic'], true) ? $cfg['provider'] : 'openai',
         'endpoint' => is_array($cfg) ? (string)($cfg['endpoint'] ?? '') : '',
-        'model' => is_array($cfg) ? (string)($cfg['model'] ?? '') : '',
+        'model' => $aiModel,
+        'vision' => $visionState,
+        'vision_guess' => $aiModel !== '' ? AIClient::visionCapabilityFor($aiModel) : 'unknown',
         'has_key' => is_array($cfg) && trim((string)($cfg['api_key'] ?? '')) !== '',
         'updated_at' => is_array($cfg) ? (string)($cfg['updated_at'] ?? '') : '',
     ];
@@ -1018,13 +1036,14 @@ foreach ($classes as $cid => $c) {
             <h2><?php echo lwIcon('bot', 20); ?> AI 配置（按班级）</h2>
             <div class="adm-sub">
                 2.5.0 起 AI 接口地址、密钥与模型<b>仅管理员可配置</b>，班级设置页不再显示，也不会随班级导出泄露。<br>
+                视觉能力（图片识别）由管理员在配置弹窗中选择：选「不支持」后，对应班级作业手写板会禁用「AI 转文本」并提示联系管理员更换模型。<br>
                 所有请求强制 <b>HTTPS + 公网 IP</b> 校验（禁止内网/环回/云元数据地址与重定向），密钥仅保存在服务器本地配置中。
             </div>
         </div>
     </div>
     <div style="overflow-x:auto;border:2px solid var(--old-paper);border-radius:var(--wobbly-sm);">
         <table class="adm-ai-table">
-            <thead><tr><th>班级</th><th>AI 状态</th><th>协议</th><th>接口地址</th><th>模型</th><th>密钥</th><th>最近更新</th><th>操作</th></tr></thead>
+            <thead><tr><th>班级</th><th>AI 状态</th><th>协议</th><th>接口地址</th><th>模型</th><th>视觉</th><th>密钥</th><th>最近更新</th><th>操作</th></tr></thead>
             <tbody>
             <?php foreach ($aiRows as $cid => $row): ?>
                 <tr>
@@ -1033,6 +1052,17 @@ foreach ($classes as $cid => $c) {
                     <td><?php echo $row['configured'] ? htmlspecialchars($row['provider'] === 'anthropic' ? 'Anthropic' : 'OpenAI 兼容') : '—'; ?></td>
                     <td style="max-width:240px;word-break:break-all;font-size:13px;"><?php echo $row['configured'] ? htmlspecialchars($row['endpoint']) : '—'; ?></td>
                     <td style="max-width:180px;word-break:break-all;font-size:13px;"><?php echo $row['configured'] ? htmlspecialchars($row['model']) : '—'; ?></td>
+                    <td><?php
+                        if (!$row['configured']) {
+                            echo '—';
+                        } elseif ($row['vision'] === 'yes') {
+                            echo '<span class="adm-badge is-on">支持视觉</span>';
+                        } elseif ($row['vision'] === 'no') {
+                            echo '<span class="adm-badge">不支持</span>';
+                        } else {
+                            echo '<span class="adm-badge is-future">未确认</span>';
+                        }
+                    ?></td>
                     <td><?php echo $row['has_key'] ? '已保存（隐藏）' : '—'; ?></td>
                     <td style="white-space:nowrap;font-size:13px;color:#888;"><?php echo htmlspecialchars($row['updated_at'] !== '' ? $row['updated_at'] : '—'); ?></td>
                     <td><button type="button" class="btn btn-primary btn-sm" data-ai-class="<?php echo htmlspecialchars((string)$cid, ENT_QUOTES, 'UTF-8'); ?>" onclick="openAiModal(this.getAttribute('data-ai-class'))" style="white-space:nowrap;"><?php echo $row['configured'] ? '修改配置' : '配置 AI'; ?></button></td>
@@ -1089,6 +1119,15 @@ foreach ($classes as $cid => $c) {
                 <div id="aiModelList" style="display:none;margin-top:8px;max-height:210px;overflow-y:auto;border:2px solid var(--pencil);border-radius:var(--wobbly-sm);background:var(--white);padding:4px;"></div>
                 <div class="adm-help" id="aiModelsHint">可先获取模型列表点选，也可以直接手动填写模型名。</div>
             </div>
+            <div class="adm-field">
+                <label class="adm-label">视觉能力（图片识别）*</label>
+                <div class="adm-seg2" id="aiVisionSeg">
+                    <button type="button" data-vision="yes">支持图片识别</button>
+                    <button type="button" data-vision="no">不支持（纯文本）</button>
+                </div>
+                <input type="hidden" id="aiVision" value="">
+                <div class="adm-help" id="aiVisionHelp">选择该模型是否支持图片识别。选「不支持」后，对应班级作业手写板会禁用「AI 转文本」并提示联系管理员更换模型；点「测试连接」可实际探测并自动回填。</div>
+            </div>
             <div class="adm-err" id="aiFormStatus" role="alert"></div>
             <div class="adm-foot">
                 <button type="button" class="btn btn-secondary" onclick="aiTestConnection()" id="aiTestBtn">测试连接</button>
@@ -1105,6 +1144,25 @@ foreach ($classes as $cid => $c) {
     var ADMIN_CSRF = <?php echo json_encode($csrfToken, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
     var $ = function (id) { return document.getElementById(id); };
     function provider() { return $('aiProvider').value === 'anthropic' ? 'anthropic' : 'openai'; }
+    function visionValue() { var v = $('aiVision').value; return (v === 'yes' || v === 'no') ? v : ''; }
+    function syncVisionUI() {
+        var v = visionValue();
+        document.querySelectorAll('#aiVisionSeg button').forEach(function (b) {
+            b.classList.toggle('is-active', b.getAttribute('data-vision') === v);
+        });
+        $('aiVisionHelp').textContent = v === 'yes'
+            ? '已选择「支持图片识别」：对应班级作业手写板的「AI 转文本」可用。'
+            : (v === 'no'
+                ? '已选择「不支持（纯文本）」：对应班级作业手写板会禁用「AI 转文本」，并提示联系管理员更换支持视觉的模型。'
+                : '请选择该模型是否支持图片识别；选「不支持」后，对应班级使用 AI 转文本时会有提醒。');
+    }
+    function setVision(v) {
+        $('aiVision').value = (v === 'yes' || v === 'no') ? v : '';
+        syncVisionUI();
+    }
+    document.querySelectorAll('#aiVisionSeg button').forEach(function (b) {
+        b.addEventListener('click', function () { setVision(b.getAttribute('data-vision')); });
+    });
     function syncProviderUI() {
         document.querySelectorAll('#aiProviderSeg button').forEach(function (b) {
             b.classList.toggle('is-active', b.getAttribute('data-provider') === provider());
@@ -1145,6 +1203,11 @@ foreach ($classes as $cid => $c) {
         $('aiModelList').style.display = 'none';
         $('aiModelList').innerHTML = '';
         $('aiModelsHint').textContent = '可先获取模型列表点选，也可以直接手动填写模型名。';
+        // 已保存的视觉能力优先；历史未确认数据用模型名静态库预选；仍未知时默认保守选「不支持」
+        var vInit = (cfg.vision === 'yes' || cfg.vision === 'no')
+            ? cfg.vision
+            : ((cfg.vision_guess === 'yes' || cfg.vision_guess === 'no') ? cfg.vision_guess : 'no');
+        setVision(vInit);
         status('', true);
         $('aiModalTitle').textContent = 'AI 配置 · ' + (cfg.name || cid);
     };
@@ -1167,6 +1230,7 @@ foreach ($classes as $cid => $c) {
         fd.append('ai_endpoint', $('aiEndpoint').value.trim());
         fd.append('ai_api_key', $('aiApiKey').value.trim());
         fd.append('ai_model', $('aiModel').value.trim());
+        fd.append('ai_vision', visionValue());
         if (extra) Object.keys(extra).forEach(function (k) { fd.append(k, extra[k]); });
         return fd;
     }
@@ -1189,6 +1253,8 @@ foreach ($classes as $cid => $c) {
             if (!list.length) { status('接口返回了空模型列表，可以手动填写模型名', false); return; }
             var box = $('aiModelList');
             var cur = $('aiModel').value.trim();
+            var modelMap = {};
+            list.forEach(function (m) { if (m && m.id) modelMap[String(m.id)] = m; });
             box.innerHTML = list.map(function (m) {
                 var v = m.vision || 'unknown';
                 var vt = v === 'yes' ? '支持视觉' : (v === 'no' ? '纯文本' : '未确认');
@@ -1197,9 +1263,16 @@ foreach ($classes as $cid => $c) {
             box.style.display = 'block';
             box.querySelectorAll('button').forEach(function (b) {
                 b.addEventListener('click', function () {
-                    $('aiModel').value = b.getAttribute('data-model');
+                    var mid = b.getAttribute('data-model');
+                    $('aiModel').value = mid;
                     box.style.display = 'none';
-                    status('已选择模型：' + b.getAttribute('data-model'), true);
+                    var picked = modelMap[mid] || {};
+                    if (picked.vision === 'yes' || picked.vision === 'no') {
+                        setVision(picked.vision);
+                        status('已选择模型：' + mid + '（已按模型列表自动带出视觉能力，可手动修改）', true);
+                    } else {
+                        status('已选择模型：' + mid + '（模型列表未标注视觉能力，请手动选择）', true);
+                    }
                 });
             });
             $('aiModelsHint').textContent = '共 ' + list.length + ' 个模型，点击即可选中；仍可手动修改。';
@@ -1219,6 +1292,10 @@ foreach ($classes as $cid => $c) {
             if (!d.success) { status(d.error || '连接失败', false); return; }
             var msg = d.message || '连接成功';
             if (d.vision && d.vision.message) msg += '；' + d.vision.message;
+            if (d.vision && d.vision.checked) {
+                setVision(d.vision.supported ? 'yes' : 'no');
+                msg += '（已自动回填视觉能力：' + (d.vision.supported ? '支持图片识别' : '不支持图片识别') + '）';
+            }
             status(msg, true);
         } catch (e) {
             status('网络异常，测试连接失败', false);
@@ -1233,6 +1310,7 @@ foreach ($classes as $cid => $c) {
         if (!endpoint) { status('请填写接口地址', false); return; }
         if (!model) { status('请填写模型名', false); return; }
         if (!$('aiApiKey').value.trim() && !hasKey) { status('请填写 API 密钥', false); return; }
+        if (!visionValue()) { status('请选择该模型是否支持图片识别（视觉能力）', false); return; }
         var btn = $('aiSaveBtn');
         btn.disabled = true; btn.textContent = '保存中…';
         try {

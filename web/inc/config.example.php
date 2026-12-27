@@ -6,7 +6,7 @@
  *   1. 复制此文件为 config.php：cp config.example.php config.php
  *   2. config.php 已被 .gitignore 忽略，不会提交到仓库
  *
- * 说明：AI 接口不再使用全局配置，改为在每个班级的「设置 → AI 设置」中配置。
+ * 说明：AI 接口配置已由管理员在后台「AI 配置」按班级统一管理，不保存在此文件。
  */
 return [
     'app_secret' => getenv('APP_SECRET') ?: 'replace-with-at-least-32-random-characters',

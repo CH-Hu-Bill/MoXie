@@ -158,20 +158,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         if (!preg_match('#^data:image/(png|jpe?g|webp);base64,#i', $dataUrl)) {
             echo json_encode(['success' => false, 'error' => '图片格式不支持']); exit;
         }
-        // 未配置 AI / 不支持视觉：给出明确可执行的提示
+        // 未配置 AI / 不支持视觉：给出明确可执行的提示（AI 配置已收归管理员后台）
         if (!AIClient::isConfigured($classId)) {
-            echo json_encode(['success' => false, 'error' => '本班还没有配置 AI，请先到「设置 → AI 设置」填写接口地址、密钥和模型']); exit;
+            echo json_encode(['success' => false, 'error' => '本班还没有配置 AI，请联系管理员在后台「AI 配置」中填写接口地址、密钥和模型'], JSON_UNESCAPED_UNICODE); exit;
         }
         $cap = AIClient::visionCapability($classId);
         if ($cap === false) {
-            echo json_encode(['success' => false, 'error' => '当前配置的模型不支持图片识别，请换用支持视觉的模型（如 GPT-4o / Claude 系列 / Qwen-VL）']); exit;
+            echo json_encode(['success' => false, 'error' => '当前班级配置的 AI 模型不支持图片识别（视觉能力），请联系管理员在后台「AI 配置」中更换支持视觉的模型'], JSON_UNESCAPED_UNICODE); exit;
         }
         $subject = trim((string)reqPost('subject'));
         $subjects = homeworkSubjects();
         $subjectName = $subjects[$subject] ?? '';
         $r = AIClient::recognizeHandwriting($classId, $dataUrl, $subjectName);
         if (empty($r['success'])) {
-            echo json_encode(['success' => false, 'error' => (string)($r['error'] ?? '识别失败')], JSON_UNESCAPED_UNICODE);
+            $errMsg = (string)($r['error'] ?? '识别失败');
+            // 管理员可能误选了「支持视觉」：服务商明确拒绝图片输入时，直接提示联系管理员核对
+            if (preg_match('/image|vision|visual|multimodal|多模态|图片|unsupported|invalid.{0,12}(content|type)/i', $errMsg)) {
+                $errMsg .= '（当前模型可能不支持图片识别，请联系管理员在后台「AI 配置」中核对视觉能力或更换支持视觉的模型）';
+            }
+            echo json_encode(['success' => false, 'error' => $errMsg], JSON_UNESCAPED_UNICODE);
             exit;
         }
         echo json_encode(['success' => true, 'text' => (string)$r['text']], JSON_UNESCAPED_UNICODE);
@@ -210,10 +215,12 @@ foreach ($byDate as $d => $map) $dateCounts[$d] = count($map);
 // “Undefined variable $hwVision”，警告文本被塞进 JS 字符串 → 整段脚本语法错误
 // → 页面上除返回键外所有按钮都点不动。这类顺序问题一律以「先算后用」为准。
 $hwVision = 'unknown';
+$hwAiModel = '';
 try {
     $hwSettings = Database::getSettings();
     $hwAi = is_array($hwSettings) ? ($hwSettings['ai_' . $classId] ?? null) : null;
     if (is_array($hwAi)) {
+        $hwAiModel = trim((string)($hwAi['model'] ?? ''));
         $v = (string)($hwAi['vision'] ?? '');
         if (in_array($v, ['yes', 'no', 'unknown'], true)) {
             $hwVision = $v;
@@ -225,6 +232,7 @@ try {
     }
 } catch (Throwable $e) {
     $hwVision = 'unknown';
+    $hwAiModel = '';
 }
 
 $pageTitle = '作业';
@@ -345,10 +353,16 @@ require 'inc/header.php';
           </button>
         </div>
         <div class="hw-pad-tip">单指书写 · 双指缩放/拖动</div>
-        <button type="button" class="hw-ai-btn" id="hwAiBtn" onclick="aiRecognize()"<?php echo $hwVision === 'no' ? ' disabled title="当前 AI 模型不支持图片识别，请到「设置 → AI 与智能」更换模型"' : ''; ?>>
+        <button type="button" class="hw-ai-btn" id="hwAiBtn" onclick="aiRecognize()"<?php echo $hwVision === 'no' ? ' aria-disabled="true" title="当前班级 AI 模型不支持图片识别，请联系管理员在后台「AI 配置」中更换支持视觉的模型"' : ''; ?>>
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>AI 转文本
         </button>
       </div>
+      <?php if ($hwVision === 'no'): ?>
+      <div class="hw-vision-warn" id="hwVisionWarn" role="status">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0;"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        <span>当前班级配置的 AI 模型<?php echo $hwAiModel !== '' ? '（' . htmlspecialchars($hwAiModel, ENT_QUOTES, 'UTF-8') . '）' : ''; ?>不支持图片识别，手写「AI 转文本」暂不可用。请联系管理员在后台「AI 配置」中更换支持视觉的模型，或先用下方文字框填写。</span>
+      </div>
+      <?php endif; ?>
       <div class="hw-pad-canvas-wrap">
         <canvas id="hwPad" class="hw-pad-canvas"></canvas>
         <div class="hw-pad-empty" id="hwPadEmpty">在这里手写作业内容（也可以只填下面的文字）</div>

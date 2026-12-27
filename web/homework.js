@@ -422,7 +422,7 @@
   // ---------- AI 转文本 ----------
   function aiRecognize() {
     if (typeof HW_VISION !== 'undefined' && HW_VISION === 'no') {
-      toast('当前 AI 模型不支持图片识别，请到「设置 → AI 与智能」更换模型', 'error');
+      toast('当前班级的 AI 模型不支持图片识别，请联系管理员在后台「AI 配置」中更换支持视觉的模型', 'error');
       return;
     }
     if (!pad) { toast('手写板还没准备好'); return; }

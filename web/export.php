@@ -171,7 +171,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'export_zip') {
                     'tasks'    => '默写任务',
                     'wrong'    => '错题记录（聚合计数）',
                     'history'  => '班级史记',
-                    'settings' => '班级设置（含 AI 接口配置）',
+                    'settings' => '班级设置（不含 AI 配置与密钥）',
                     'pron'     => '全球发音录音',
                 ];
                 foreach ($opts as $key => $label): ?>
