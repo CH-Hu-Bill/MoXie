@@ -59,11 +59,13 @@ if ($path !== '/' && is_file(__DIR__ . $path) && preg_match('#^/(fonts|lib)/#', 
 }
 
 // 内网穿透/弱网加速：PHP 内置服务器默认不压缩，动态页面 HTML/JSON 开启 gzip 可省 60%~75% 流量。
-// 注意：只能对 PHP 动态页面开启；若对静态文件开启，内置服务器会输出无响应头的压缩字节导致样式脚本失效。
+// 注意1：只能对 PHP 动态页面开启；若对静态文件开启，内置服务器会输出无响应的压缩字节导致样式脚本失效。
+// 注意2：仅 GET 页面压缩。POST 多为 AI 接口，需要逐秒 flush 心跳保活，压缩缓冲会把心跳攒住导致穿透超时。
 $file = __DIR__ . $path;
 $acceptEnc = strtolower((string)($_SERVER['HTTP_ACCEPT_ENCODING'] ?? ''));
 $noGzipPages = ['/download.php', '/export.php', '/pronunciation.php', '/upload.php', '/video_thumb.php'];
 if (PHP_SAPI === 'cli-server' && extension_loaded('zlib')
+        && strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'GET'
         && strpos($acceptEnc, 'gzip') !== false
         && !in_array($path, $noGzipPages, true)
         && preg_match('#\.php$#i', $path)) {

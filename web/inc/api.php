@@ -97,6 +97,45 @@ class AIClient
         return ['ok' => true, 'host' => $host, 'port' => $port, 'ip' => $candidates[0]];
     }
 
+    /**
+     * 内网穿透/弱网保活：AI 请求可能耗时几十秒，HTTP 隧道常在“长时间无数据”时
+     * 直接返回 500/502。这里在等待上游响应期间每 1~2 秒输出一个空格并 flush，
+     * 既保持连接活跃，又因为空格属于合法 JSON 前导空白，所有 fetch().json()/JSON.parse 无需改动。
+     * APP API（app_api.php）要求严格 HTTP 状态码，不启用此机制。
+     */
+    private static function streamKeepAliveEnabled(): bool
+    {
+        if (PHP_SAPI === 'cli' || PHP_SAPI === 'phpdbg') return false;
+        if (headers_sent()) return false;
+        $script = basename((string)($_SERVER['SCRIPT_NAME'] ?? ''));
+        if (in_array($script, ['app_api.php', 'cron_gallery_thumbs.php'], true)) return false;
+        return true;
+    }
+
+    private static function streamBegin(): bool
+    {
+        static $started = false;
+        if ($started) return true;
+        if (!self::streamKeepAliveEnabled()) return false;
+        $started = true;
+        @set_time_limit(0);
+        @ini_set('zlib.output_compression', '0');
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        header('X-Accel-Buffering: no');
+        echo ' ';
+        if (ob_get_level() > 0) { @ob_flush(); }
+        @flush();
+        return true;
+    }
+
+    private static function streamBeat(): void
+    {
+        echo ' ';
+        if (ob_get_level() > 0) { @ob_flush(); }
+        @flush();
+    }
+
     /** 生成带 SSRF 固定解析与协议限制的 cURL 选项（所有 AI 请求共用） */
     private static function curlSafetyOptions(string $url): array
     {
@@ -189,7 +228,7 @@ class AIClient
         $r = self::callConfig($cfg, [
             ['role' => 'system', 'content' => 'You are a connection tester.'],
             ['role' => 'user', 'content' => 'Reply with exactly: OK'],
-        ], 16, 20);
+        ], 16, 15);
         if (!$r['success']) return $r;
         return ['success' => true, 'message' => '连接成功'];
     }
@@ -265,8 +304,9 @@ class AIClient
      *
      * @return array{success:bool,supported:bool,error?:string,raw?:string}
      */
-    public static function detectVisionConfig($cfg)
+    public static function detectVisionConfig($cfg, int $timeout = 30)
     {
+        $timeout = max(8, min(90, $timeout));
         $img = self::visionProbeImage();
         if ($img === null) {
             return ['success' => false, 'supported' => false, 'error' => '服务器 GD 不可用，无法生成测试图'];
@@ -279,7 +319,7 @@ class AIClient
             $img,
             '图中有 6 个字符（字母与数字）。只输出这 6 个字符，不要任何解释、标点或换行。',
             2048,
-            90
+            $timeout
         );
         if (empty($r['success'])) {
             return ['success' => false, 'supported' => false, 'error' => (string)($r['error'] ?? '视觉请求失败')];
@@ -347,14 +387,29 @@ class AIClient
         } catch (Throwable $e) {
             return ['success' => false, 'error' => '接口地址不合规：' . $e->getMessage()];
         }
+        @set_time_limit(0);
         $ch = curl_init($url);
-        $opts = array_merge([
+        $streaming = self::streamBegin();
+        $lastBeat = microtime(true);
+        // 注意：必须用 + / array_replace，不能用 array_merge：后者会把 CURLOPT_* 整数键从 0 重排，
+        // PHP 8 下 curl_setopt_array 直接抛 ValueError → HTTP 500（全站 AI 不可用的根因）。
+        $opts = $safety + [
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 25,
-            CURLOPT_CONNECTTIMEOUT => 12,
+            CURLOPT_TIMEOUT => 20,
+            CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_HTTPHEADER => $headers,
             CURLOPT_USERAGENT => 'ListenWrite/' . (defined('LW_WEB_VERSION') ? LW_WEB_VERSION : '2'),
-        ], $safety);
+        ];
+        if ($streaming) {
+            $opts[CURLOPT_NOPROGRESS] = false;
+            $opts[CURLOPT_XFERINFOFUNCTION] = function ($ch, $dlTotal, $dlNow, $ulTotal, $ulNow) use (&$lastBeat) {
+                if (microtime(true) - $lastBeat >= 1.5) {
+                    self::streamBeat();
+                    $lastBeat = microtime(true);
+                }
+                return 0;
+            };
+        }
         curl_setopt_array($ch, $opts);
         $body = curl_exec($ch);
         $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -752,8 +807,12 @@ PROMPT;
         } catch (Throwable $e) {
             return ['success' => false, 'error' => 'AI 接口地址不合规：' . $e->getMessage()];
         }
+        @set_time_limit(0);
         $ch = curl_init($endpoint);
-        curl_setopt_array($ch, array_merge([
+        $streaming = self::streamBegin();
+        $lastBeat = microtime(true);
+        // 不能用 array_merge：会把 CURLOPT_* 整数键重排为 0/1/2...，PHP 8 下直接抛 ValueError → HTTP 500
+        $opts = $safety + [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_POST           => true,
             CURLOPT_HTTPHEADER     => $headers,
@@ -761,7 +820,18 @@ PROMPT;
             CURLOPT_TIMEOUT        => $timeout,
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_USERAGENT      => 'ListenWrite/' . (defined('LW_WEB_VERSION') ? LW_WEB_VERSION : '2'),
-        ], $safety));
+        ];
+        if ($streaming) {
+            $opts[CURLOPT_NOPROGRESS] = false;
+            $opts[CURLOPT_XFERINFOFUNCTION] = function ($ch, $dlTotal, $dlNow, $ulTotal, $ulNow) use (&$lastBeat) {
+                if (microtime(true) - $lastBeat >= 1.5) {
+                    self::streamBeat();
+                    $lastBeat = microtime(true);
+                }
+                return 0;
+            };
+        }
+        curl_setopt_array($ch, $opts);
         $response  = curl_exec($ch);
         $httpCode  = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlError = curl_error($ch);
@@ -791,8 +861,12 @@ PROMPT;
                 } elseif (isset($err['message'])) {
                     $msg .= '：' . $err['message'];
                 }
+            } elseif (is_string($response) && trim($response) !== '') {
+                $snippet = trim(preg_replace('/\s+/', ' ', strip_tags($response)));
+                if ($snippet !== '') $msg .= '（返回：' . mb_substr($snippet, 0, 140) . '）';
             }
-            return ['success' => false, 'error' => mb_substr($msg, 0, 300)];
+            if ($httpCode >= 500) $msg .= '（这是 AI 服务商返回的 5xx，不是本机或内网穿透故障，可稍后重试）';
+            return ['success' => false, 'error' => mb_substr($msg, 0, 360)];
         }
 
         $data = json_decode($response, true);

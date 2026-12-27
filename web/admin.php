@@ -39,6 +39,29 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
 }
 
+/**
+ * 管理端 AI 接口的致命错误兜底：PHP 超时/内存耗尽等致命错误发生时，
+ * 原本 display_errors=Off 会返回空响应 → 前端只能显示“HTTP 500”。
+ * 这里把致命错误转成 JSON 提示（并写 PHP 错误日志），便于管理员直接看到原因。
+ */
+function lwAdminAiJsonGuard(): void
+{
+    static $registered = false;
+    if ($registered) return;
+    $registered = true;
+    register_shutdown_function(function () {
+        $err = error_get_last();
+        if (!$err || !in_array((int)($err['type'] ?? 0), [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true)) return;
+        $msg = trim((string)($err['message'] ?? '未知错误'));
+        @error_log('[ListenWrite][admin-ai] ' . $msg . ' in ' . (string)($err['file'] ?? '') . ':' . (int)($err['line'] ?? 0));
+        if (!headers_sent()) {
+            http_response_code(200);
+            header('Content-Type: application/json; charset=UTF-8');
+        }
+        echo "\n" . json_encode(['success' => false, 'error' => '服务器处理 AI 请求时发生错误：' . $msg . '（已写入 PHP 错误日志）'], JSON_UNESCAPED_UNICODE);
+    });
+}
+
 $isAuthed = false;
 if (!empty($_SESSION['admin_authed']) && !empty($_SESSION['admin_time'])) {
     if (time() - $_SESSION['admin_time'] < $sessionTtl) $isAuthed = true;
@@ -150,6 +173,8 @@ if ($isAuthed) {
 
     if (isset($_POST['action']) && $_POST['action'] === 'admin_save_ai') {
         header('Content-Type: application/json; charset=UTF-8');
+        @set_time_limit(0);
+        lwAdminAiJsonGuard();
         $in = $adminAiInput();
         if (!empty($in['error'])) { echo json_encode(['success' => false, 'error' => $in['error']], JSON_UNESCAPED_UNICODE); exit; }
         if ($in['model'] === '') { echo json_encode(['success' => false, 'error' => '请填写模型名'], JSON_UNESCAPED_UNICODE); exit; }
@@ -180,6 +205,8 @@ if ($isAuthed) {
 
     if (isset($_POST['action']) && $_POST['action'] === 'admin_ai_models') {
         header('Content-Type: application/json; charset=UTF-8');
+        @set_time_limit(0);
+        lwAdminAiJsonGuard();
         $in = $adminAiInput();
         if (!empty($in['error'])) { echo json_encode(['success' => false, 'error' => $in['error']], JSON_UNESCAPED_UNICODE); exit; }
         $res = AIClient::listModels(['provider' => $in['provider'], 'endpoint' => $in['endpoint'], 'api_key' => $in['api_key']]);
@@ -188,33 +215,52 @@ if ($isAuthed) {
 
     if (isset($_POST['action']) && $_POST['action'] === 'admin_ai_test') {
         header('Content-Type: application/json; charset=UTF-8');
+        @set_time_limit(0);
+        lwAdminAiJsonGuard();
         $in = $adminAiInput();
         if (!empty($in['error'])) { echo json_encode(['success' => false, 'error' => $in['error']], JSON_UNESCAPED_UNICODE); exit; }
         $model = trim((string)reqPost('ai_model'));
         if ($model === '') { echo json_encode(['success' => false, 'error' => '请先填写模型名'], JSON_UNESCAPED_UNICODE); exit; }
         $cfg = ['provider' => $in['provider'], 'endpoint' => $in['endpoint'], 'api_key' => $in['api_key'], 'model' => $model];
         $res = AIClient::testConfig($cfg);
-        if (empty($res['success'])) { echo json_encode($res, JSON_UNESCAPED_UNICODE); exit; }
-        $det = AIClient::detectVisionConfig($cfg);
+        echo json_encode($res, JSON_UNESCAPED_UNICODE); exit;
+    }
+
+    // 2.5.4：视觉检测拆成独立短请求（30s 内返回）。内网穿透（尤其 HTTP 隧道）常把
+    // “文本测试 + 视觉探测”串联的长请求在 60s 处直接截断成 500，拆分后每步都能及时返回。
+    if (isset($_POST['action']) && $_POST['action'] === 'admin_ai_probe_vision') {
+        header('Content-Type: application/json; charset=UTF-8');
+        @set_time_limit(0);
+        lwAdminAiJsonGuard();
+        $in = $adminAiInput();
+        if (!empty($in['error'])) { echo json_encode(['success' => false, 'error' => $in['error']], JSON_UNESCAPED_UNICODE); exit; }
+        $model = trim((string)reqPost('ai_model'));
+        if ($model === '') { echo json_encode(['success' => false, 'error' => '请先填写模型名'], JSON_UNESCAPED_UNICODE); exit; }
+        $cfg = ['provider' => $in['provider'], 'endpoint' => $in['endpoint'], 'api_key' => $in['api_key'], 'model' => $model];
+        $det = AIClient::detectVisionConfig($cfg, 30);
+        $checked = !empty($det['success']);
+        $supported = $checked && !empty($det['supported']);
         // 实测结果回写视觉三态（source=probe），供 APP/Web 手写识别判断
-        if (!empty($det['success'])) {
+        if ($checked) {
             $settings = Database::getSettings();
             if (!is_array($settings)) $settings = [];
             if (is_array($settings['ai_' . $in['class_id']] ?? null)) {
-                $settings['ai_' . $in['class_id']]['vision'] = !empty($det['supported']) ? 'yes' : 'no';
+                $settings['ai_' . $in['class_id']]['vision'] = $supported ? 'yes' : 'no';
                 $settings['ai_' . $in['class_id']]['vision_source'] = 'probe';
-                $settings['ai_' . $in['class_id']]['vision_supported'] = !empty($det['supported']);
+                $settings['ai_' . $in['class_id']]['vision_supported'] = $supported;
                 Database::saveSettings($settings);
             }
         }
-        $res['vision'] = [
-            'checked' => !empty($det['success']),
-            'supported' => !empty($det['supported']),
-            'message' => !empty($det['success'])
-                ? (!empty($det['supported']) ? '模型支持图片识别，作业手写板「AI 转文本」可用' : '模型不支持图片识别，作业手写板「AI 转文本」不可用')
-                : ('视觉检测未完成：' . (string)($det['error'] ?? '未知原因')),
-        ];
-        echo json_encode($res, JSON_UNESCAPED_UNICODE); exit;
+        echo json_encode([
+            'success' => true,
+            'vision' => [
+                'checked' => $checked,
+                'supported' => $supported,
+                'message' => $checked
+                    ? ($supported ? '模型支持图片识别，作业手写板「AI 转文本」可用' : '模型不支持图片识别，作业手写板「AI 转文本」不可用')
+                    : ('视觉检测未完成：' . (string)($det['error'] ?? '未知原因')),
+            ],
+        ], JSON_UNESCAPED_UNICODE); exit;
     }
 
     if (isset($_POST['action']) && $_POST['action'] === 'delete_class') {
@@ -1126,7 +1172,7 @@ foreach ($classes as $cid => $c) {
                     <button type="button" data-vision="no">不支持（纯文本）</button>
                 </div>
                 <input type="hidden" id="aiVision" value="">
-                <div class="adm-help" id="aiVisionHelp">选择该模型是否支持图片识别。选「不支持」后，对应班级作业手写板会禁用「AI 转文本」并提示联系管理员更换模型；点「测试连接」可实际探测并自动回填。</div>
+                <div class="adm-help" id="aiVisionHelp">选择该模型是否支持图片识别。选「不支持」后，对应班级作业手写板会禁用「AI 转文本」并提示联系管理员更换模型；点「测试连接」会先测文字对话，再单独检测视觉并自动回填（视觉检测未完成不影响文字连接成功，可手动选择）。</div>
             </div>
             <div class="adm-err" id="aiFormStatus" role="alert"></div>
             <div class="adm-foot">
@@ -1238,7 +1284,10 @@ foreach ($classes as $cid => $c) {
         var fd = payload(extra);
         var resp = await fetch('admin.php', { method: 'POST', body: fd });
         var text = await resp.text();
-        try { return JSON.parse(text); } catch (e) { return { success: false, error: '服务器返回异常（HTTP ' + resp.status + '）' }; }
+        try { return JSON.parse(text); } catch (e) {
+            var plain = String(text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+            return { success: false, error: '服务器返回异常（HTTP ' + resp.status + '）' + (plain ? '：' + plain : '：可能是内网穿透超时或 PHP 执行中断，请重试或查看服务器错误日志') };
+        }
     }
     function esc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
     window.aiListModels = async function () {
@@ -1285,16 +1334,29 @@ foreach ($classes as $cid => $c) {
     };
     window.aiTestConnection = async function () {
         if (!$('aiEndpoint').value.trim() || !$('aiModel').value.trim()) { status('请先填写接口地址与模型名', false); return; }
+        if (!$('aiApiKey').value.trim() && !(AI_CLASSES[$('aiClassSel').value] || {}).has_key) { status('请先填写 API 密钥', false); return; }
         var btn = $('aiTestBtn');
-        btn.disabled = true; btn.textContent = '测试中…'; status('正在测试连接（可能需要几秒）…', true);
+        btn.disabled = true; btn.textContent = '测试中…'; status('正在测试文字对话（1/2）…', true);
         try {
             var d = await postAdmin({ action: 'admin_ai_test' });
             if (!d.success) { status(d.error || '连接失败', false); return; }
             var msg = d.message || '连接成功';
-            if (d.vision && d.vision.message) msg += '；' + d.vision.message;
-            if (d.vision && d.vision.checked) {
-                setVision(d.vision.supported ? 'yes' : 'no');
-                msg += '（已自动回填视觉能力：' + (d.vision.supported ? '支持图片识别' : '不支持图片识别') + '）';
+            status(msg + '，正在单独检测视觉能力（2/2，最多约 30 秒）…', true);
+            btn.textContent = '检测视觉…';
+            try {
+                var p = await postAdmin({ action: 'admin_ai_probe_vision' });
+                if (p && p.success && p.vision) {
+                    if (p.vision.checked) {
+                        setVision(p.vision.supported ? 'yes' : 'no');
+                        msg += '；' + p.vision.message + '（已自动回填视觉能力，可手动修改）';
+                    } else {
+                        msg += '；' + p.vision.message + '（请手动选择视觉能力）';
+                    }
+                } else {
+                    msg += '；视觉检测未完成：' + ((p && p.error) || '服务器未返回结果') + '（文字连接已成功，可手动选择视觉能力）';
+                }
+            } catch (pe) {
+                msg += '；视觉检测未完成：网络异常（文字连接已成功，可手动选择视觉能力）';
             }
             status(msg, true);
         } catch (e) {
