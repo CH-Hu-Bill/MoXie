@@ -27,6 +27,7 @@
 require_once 'inc/db.php';
 require_once 'inc/security.php';
 require_once 'inc/ratelimit.php';
+require_once 'inc/menu.php';
 
 function displayBannerAnnouncement($classId) {
     try {
@@ -171,6 +172,13 @@ function displayHomeworkOfDate($classId, $date) {
     }
 }
 
+/** 当前大屏要展示的最近未来菜单（含星期） */
+function displayMenuPayload($classId) {
+    $m = menuNearestUpcoming(menuList($classId));
+    if (is_array($m)) $m['weekday'] = menuWeekdayCn((string)$m['date']);
+    return $m;
+}
+
 $classes = Database::getClasses();
 $settings = Database::getSettings();
 $bottomMargin = max(0, (int)($settings['display_bottom_margin'] ?? 48));
@@ -243,6 +251,9 @@ if (reqGet('json') === '1') {
                 'date' => date('Y-m-d'),
                 'items' => displayHomeworkOfDate($classId, date('Y-m-d')),
             ],
+            'menu' => displayMenuPayload($classId),
+            'menu_pct' => (float)($settings['display_menu_pct_' . $classId] ?? 24),
+            'menu_collapsed' => (($settings['display_menu_collapsed_' . $classId] ?? '0') === '1'),
             'bottom_margin' => $bottomMargin,
         ], JSON_UNESCAPED_UNICODE);
     } catch (Throwable $e) {
@@ -276,6 +287,14 @@ $wordsData = $view === 'content' ? displayRecentTaskWords($classId) : ['task' =>
 $homeworkData = $view === 'content'
     ? ['date' => date('Y-m-d'), 'items' => displayHomeworkOfDate($classId, date('Y-m-d'))]
     : ['date' => date('Y-m-d'), 'items' => []];
+$menuData = $view === 'content' && $classId !== '' ? displayMenuPayload($classId) : null;
+$menuPct = 24.0;
+$menuCollapsed = false;
+if ($classId !== '') {
+    $savedMenuPct = $settings['display_menu_pct_' . $classId] ?? null;
+    if (is_numeric($savedMenuPct)) $menuPct = max(14, min(45, (float)$savedMenuPct));
+    $menuCollapsed = (($settings['display_menu_collapsed_' . $classId] ?? '0') === '1');
+}
 
 // 可拖拽分割线位置：按班级存服务端 settings（原来只存浏览器 localStorage，
 // 换端口/换访问地址/壁纸重启都会丢，重启后位置就跑了）。
@@ -298,18 +317,25 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
         echo json_encode(['success' => false, 'error' => '无权限或请求已过期']);
         exit;
     }
-    $pct = (float)($_POST['left_pct'] ?? 0);
-    if ($pct < 20 || $pct > 70) {
+    $pct = isset($_POST['left_pct']) ? (float)$_POST['left_pct'] : null;
+    $menuPctIn = isset($_POST['menu_pct']) ? (float)$_POST['menu_pct'] : null;
+    $menuCollapsedIn = isset($_POST['menu_collapsed']) ? ((string)$_POST['menu_collapsed'] === '1') : null;
+    if ($pct !== null && ($pct < 20 || $pct > 70)) {
         echo json_encode(['success' => false, 'error' => '位置超出范围']);
         exit;
     }
-    $pct = round($pct, 1);
-    Database::update('settings.json', function ($latest) use ($classId, $pct) {
+    if ($menuPctIn !== null && ($menuPctIn < 14 || $menuPctIn > 45)) {
+        echo json_encode(['success' => false, 'error' => '菜单宽度超出范围']);
+        exit;
+    }
+    Database::update('settings.json', function ($latest) use ($classId, $pct, $menuPctIn, $menuCollapsedIn) {
         if (!is_array($latest)) $latest = [];
-        $latest['display_left_pct_' . $classId] = $pct;
+        if ($pct !== null) $latest['display_left_pct_' . $classId] = round($pct, 1);
+        if ($menuPctIn !== null) $latest['display_menu_pct_' . $classId] = round($menuPctIn, 1);
+        if ($menuCollapsedIn !== null) $latest['display_menu_collapsed_' . $classId] = $menuCollapsedIn ? '1' : '0';
         return $latest;
     });
-    echo json_encode(['success' => true, 'left_pct' => $pct]);
+    echo json_encode(['success' => true], JSON_UNESCAPED_UNICODE);
     exit;
 }
 
@@ -327,7 +353,7 @@ $csrfToken = csrfToken();
 $pageTitle = '展示大屏';
 require 'inc/head.php';
 ?>
-<link rel="stylesheet" href="display.css?v=15">
+<link rel="stylesheet" href="display.css?v=16">
 </head>
 <body>
 <script>
@@ -338,10 +364,11 @@ var DISPLAY_CLASSES=<?php echo json_encode($publicClasses, JSON_UNESCAPED_UNICOD
 var DISPLAY_ANNOUNCEMENT=<?php echo json_encode($banner, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 var DISPLAY_WORDS=<?php echo json_encode($wordsData, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 var DISPLAY_HOMEWORK=<?php echo json_encode($homeworkData, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+var DISPLAY_MENU=<?php echo json_encode($menuData, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 </script>
 
-<div class="display-root" id="displayRoot" data-view="<?php echo $view; ?>" data-gallery-mode="motto"
-     style="--bottom-margin:<?php echo (int)$bottomMargin; ?>px;--content-left:<?php echo $leftPct; ?>%">
+<div class="display-root<?php echo $menuCollapsed ? ' menu-collapsed' : ''; ?>" id="displayRoot" data-view="<?php echo $view; ?>" data-gallery-mode="motto"
+     style="--bottom-margin:<?php echo (int)$bottomMargin; ?>px;--content-left:<?php echo $leftPct; ?>%;--menu-width:<?php echo $menuPct; ?>%">
 
   <!-- ===== 视图: 班级选择 ===== -->
   <div class="d-view d-select" data-view-name="selection">
@@ -366,7 +393,8 @@ var DISPLAY_HOMEWORK=<?php echo json_encode($homeworkData, JSON_UNESCAPED_UNICOD
 
   <!-- ===== 视图: 壁纸内容 ===== -->
   <div class="d-view" data-view-name="content">
-    <div class="d-divider" id="divider" title="拖动调整可用区域" aria-hidden="true"></div>
+    <div class="d-divider" id="divider" title="拖动调整左侧空白" aria-hidden="true"></div>
+    <div class="d-divider d-divider-menu" id="menuDivider" title="拖动调整菜单宽度" aria-hidden="true"></div>
     <div class="d-content" id="contentWrap">
       <div class="d-topbar<?php echo $banner ? ' has-ann' : ''; ?>" id="dTopbar">
         <span class="d-classname" id="dClassName"><?php echo htmlspecialchars($className); ?></span>
@@ -456,6 +484,23 @@ var DISPLAY_HOMEWORK=<?php echo json_encode($homeworkData, JSON_UNESCAPED_UNICOD
         </div>
       </div>
     </div>
+    <aside class="d-menu-pane" id="dMenuPane" aria-label="最近菜单">
+      <div class="d-menu-head">
+        <div class="d-menu-title">🍚 饿了么</div>
+        <button type="button" class="d-menu-toggle" id="menuToggle" onclick="toggleMenuPane()" title="收起菜单">收起 ›</button>
+      </div>
+      <div class="d-menu-body" id="dMenuBody">
+        <?php if (!$menuData): ?>
+          <div class="d-placeholder">暂无菜单安排</div>
+        <?php else: ?>
+          <div class="d-menu-meta"><span class="d-menu-date"><?php echo htmlspecialchars((string)$menuData['date']); ?> 周<?php echo htmlspecialchars((string)$menuData['weekday']); ?></span><span class="d-menu-time"><?php echo htmlspecialchars((string)$menuData['time']); ?><?php if ($menuData['meal'] !== ''): ?> · <?php echo htmlspecialchars((string)$menuData['meal']); ?><?php endif; ?></span></div>
+          <div class="d-menu-dishes" id="dMenuDishes">
+            <?php foreach ($menuData['dishes'] as $dish): ?><div class="d-menu-dish"><?php echo htmlspecialchars((string)$dish); ?></div><?php endforeach; ?>
+          </div>
+        <?php endif; ?>
+      </div>
+    </aside>
+    <button type="button" class="d-menu-tab" id="menuTab" onclick="toggleMenuPane()" title="展开菜单">菜单</button>
   </div>
 </div>
 
@@ -487,6 +532,6 @@ var DISPLAY_HOMEWORK=<?php echo json_encode($homeworkData, JSON_UNESCAPED_UNICOD
 })();
 </script>
 <script src="common.js?v=15"></script>
-<script src="display.js?v=25"></script>
+<script src="display.js?v=26"></script>
 </body>
 </html>

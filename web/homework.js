@@ -202,18 +202,21 @@
       var dd = String(d).padStart(2, '0');
       var ds = calYear + '-' + mm + '-' + dd;
       var has = hasHomeworkOn(ds);
-      var past = ds < today; // 今天未结束：历史不含今天
+      var isToday = ds === today;
+      var past = ds < today;
       var clickable = past && has;
       var cls = 'hw-day';
-      if (ds === today) cls += ' is-today';
+      if (isToday) cls += ' is-today';
       if (has) cls += ' has-hw';
       if (ds === calSelected && clickable) cls += ' is-selected';
       if (ds > today) cls += ' is-future';
-      if (!clickable) cls += ' is-disabled';
-      if (has && !past) cls += ' is-empty';
+      if (!clickable && !isToday) cls += ' is-disabled';
+      var aria = isToday ? '今天还没有结束' : (clickable ? ds + ' 有作业' : '');
+      var onclick = isToday ? ' onclick="selectToday()"' : (clickable ? ' onclick="selectDate(\'' + ds + '\')"' : '');
       html += '<span class="' + cls + '" data-date="' + ds + '"'
-        + (clickable ? ' aria-label="' + ds + ' 有作业" onclick="selectDate(\'' + ds + '\')"' : ' aria-disabled="true"')
-        + '>' + d + '</span>';
+        + (aria ? ' aria-label="' + aria + '"' : '')
+        + (clickable || isToday ? '' : ' aria-disabled="true"')
+        + onclick + '>' + d + '</span>';
     }
     grid.innerHTML = html;
   }
@@ -223,6 +226,10 @@
     if (calMonth < 0) { calMonth = 11; calYear--; }
     if (calMonth > 11) { calMonth = 0; calYear++; }
     renderCalendar();
+  }
+
+  function selectToday() {
+    toast('今天还没有结束', '');
   }
 
   function selectDate(ds) {
@@ -473,6 +480,7 @@
   window.aiRecognize = aiRecognize;
   window.calShift = calShift;
   window.selectDate = selectDate;
+  window.selectToday = selectToday;
 
   // 顶部返回键统一由本页接管：子视图回作业首页，首页回主界面
   var backBtn = document.querySelector('.status-bar .back-btn');

@@ -44,6 +44,22 @@ class AuthProvider extends ChangeNotifier {
   String? get error => _error;
   bool get hasClass => _currentClassId != null && _currentClassId!.isNotEmpty;
   bool get isNewlyBound => _isNewlyBound;
+  List<String> get historianClasses => _user?.historianClasses ?? const [];
+  bool get isHistorian => historianClasses.isNotEmpty;
+
+  Future<void> refreshProfile() async {
+    try {
+      final res = await _api.getProfile();
+      final data = res['data'] as Map<String, dynamic>;
+      if (data.containsKey('historian_classes')) {
+        _user = _user?.copyWith(
+          historianClasses: List<String>.from(data['historian_classes'] ?? []),
+          classIds: List<String>.from(data['class_ids'] ?? _user?.classIds ?? []),
+        );
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
 
   void _setError(String? e) {
     _error = e;
@@ -212,13 +228,22 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> checkClassAuth(String classId) async {
+  /// 返回值语义：true=有效，false=明确失效（需要重新输入口令/班级被删），
+  /// null=网络异常或服务器暂时不可用（不能据此弹「口令失效」）。
+  Future<bool?> checkClassAuth(String classId) async {
     try {
       final res = await _api.checkClass(classId);
       final data = res['data'] as Map<String, dynamic>;
-      return data['ok'] == true;
+      return data['ok'] == true ? true : false;
+    } on ApiException catch (e) {
+      if (e.code == 'CLASS_DELETED' ||
+          e.code == 'CLASS_NOT_BOUND' ||
+          e.code == 'CLASS_AUTH_EXPIRED') {
+        return false;
+      }
+      return null;
     } catch (_) {
-      return false;
+      return null;
     }
   }
 

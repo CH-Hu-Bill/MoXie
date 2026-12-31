@@ -7,6 +7,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/hand_drawn.dart';
 import '../class_selection_screen.dart';
 import '../endpoint_setup_screen.dart';
+import '../historian_screen.dart';
 import '../../services/media_cache.dart';
 import '../../services/storage_service.dart';
 
@@ -26,6 +27,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.initState();
     _checkVersion();
     _refreshCacheStats();
+    // 2.5.0：进入「我的」时刷新一次职务（管理员可能刚指定史官）
+    Future.microtask(() {
+      if (mounted) context.read<AuthProvider>().refreshProfile();
+    });
   }
 
   String _cacheText = '点击查看占用';
@@ -280,6 +285,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               c['class_id']!, c['class_name']!),
                     );
                   }),
+            ]),
+            const SizedBox(height: 16),
+            _buildSection('职务', [
+              _buildItem(
+                icon: Icons.badge_outlined,
+                title: '职务',
+                subtitle: auth.isHistorian
+                    ? '史官 · 可编辑 ${auth.historianClasses.length} 个班级今日史记'
+                    : '尚未被指定为史官',
+                titleColor: auth.isHistorian
+                    ? AppColors.pencil
+                    : AppColors.pencil.withValues(alpha: 0.35),
+                onTap: auth.isHistorian
+                    ? () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => const HistorianScreen()),
+                        ).then((_) {
+                          if (mounted) {
+                            context.read<AuthProvider>().refreshProfile();
+                          }
+                        });
+                      }
+                    : null,
+              ),
             ]),
             const SizedBox(height: 16),
             _buildSection('Vlog 授权', [

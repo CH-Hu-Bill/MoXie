@@ -1779,6 +1779,9 @@ class _VideoViewerState extends State<_VideoViewer> {
   VideoPlayerController? _controller;
   bool _soundOn = false;
   bool _started = false; // 视频已出首帧：用于淡出封面
+  bool _buffering = false;
+  String? _error;
+  bool _retrying = false;
 
   @override
   void initState() {
@@ -1789,13 +1792,24 @@ class _VideoViewerState extends State<_VideoViewer> {
   }
 
   void _onControllerUpdate() {
-    if (_started || !mounted) return;
+    if (!mounted) return;
     final c = _controller;
     if (c == null) return;
     final v = c.value;
-    if (v.isInitialized && (v.isPlaying || v.position > Duration.zero)) {
-      setState(() => _started = true);
+    var changed = false;
+    if (!_started && v.isInitialized && (v.isPlaying || v.position > Duration.zero)) {
+      _started = true;
+      changed = true;
     }
+    if (_buffering != v.isBuffering) {
+      _buffering = v.isBuffering;
+      changed = true;
+    }
+    if (v.hasError && _error == null) {
+      _error = '视频解码失败，可能是编码不受支持或网络中断';
+      changed = true;
+    }
+    if (changed) setState(() {});
   }
 
   void _togglePlay() {
@@ -1810,6 +1824,37 @@ class _VideoViewerState extends State<_VideoViewer> {
   }
 
   Future<void> _init() async {
+    if (!mounted) return;
+    if (_retrying) return;
+    try {
+      await _initInner();
+    } catch (e) {
+      if (mounted) setState(() => _error = '视频加载失败，请检查网络后重试');
+    }
+  }
+
+  Future<void> _retry() async {
+    if (_retrying) return;
+    setState(() {
+      _retrying = true;
+      _error = null;
+      _started = false;
+      _buffering = true;
+    });
+    try {
+      try {
+        await _controller?.dispose();
+      } catch (_) {}
+      _controller = null;
+      await _initInner();
+    } catch (e) {
+      if (mounted) setState(() => _error = '视频加载失败，请检查网络后重试');
+    } finally {
+      if (mounted) setState(() => _retrying = false);
+    }
+  }
+
+  Future<void> _initInner() async {
     if (!mounted) return;
     // 1) 缓存命中：直接播放本地缓存文件（秒开、省流量、离线可用）
     try {
@@ -1848,7 +1893,7 @@ class _VideoViewerState extends State<_VideoViewer> {
       await c.setLooping(true);
       await c.setVolume(0);
       await c.play();
-      setState(() {});
+      if (mounted) setState(() => _buffering = c!.value.isBuffering);
       // 2.2.x：同上，灯箱也不自动整文件缓存
       return;
     } catch (_) {
@@ -1857,7 +1902,7 @@ class _VideoViewerState extends State<_VideoViewer> {
     }
 
     if (!mounted) return;
-    setState(() {});
+    setState(() => _error = '视频加载失败，可能是网络异常或格式不受支持');
   }
 
   @override
@@ -1910,6 +1955,35 @@ class _VideoViewerState extends State<_VideoViewer> {
                           fit: BoxFit.contain,
                           placeholder: (_, __) => const SizedBox.shrink(),
                           errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                        ),
+                      ),
+                    ),
+                  // 2.6.0：弱网缓冲提示（放一半停住时也能知道正在加载）
+                  if (_buffering)
+                    Positioned(
+                      top: 12,
+                      right: 12,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.black54,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                  color: Colors.white, strokeWidth: 2),
+                            ),
+                            SizedBox(width: 6),
+                            Text('缓冲中…',
+                                style: TextStyle(
+                                    color: Colors.white, fontSize: 12)),
+                          ],
                         ),
                       ),
                     ),
@@ -1971,20 +2045,40 @@ class _VideoViewerState extends State<_VideoViewer> {
                       ),
                     ),
                   ),
-                const AspectRatio(
+                AspectRatio(
                   aspectRatio: 16 / 9,
                   child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        CircularProgressIndicator(color: Colors.white),
-                        SizedBox(height: 10),
-                        Text(
-                          '视频加载中…',
-                          style: TextStyle(color: Colors.white70, fontSize: 14),
-                        ),
-                      ],
-                    ),
+                    child: _error != null
+                        ? Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.error_outline,
+                                  color: Colors.white70, size: 36),
+                              const SizedBox(height: 8),
+                              Text(_error!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                      color: Colors.white70, fontSize: 14)),
+                              const SizedBox(height: 8),
+                              TextButton(
+                                onPressed: _retrying ? null : _retry,
+                                child: const Text('重试',
+                                    style: TextStyle(color: Colors.white)),
+                              ),
+                            ],
+                          )
+                        : const Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              CircularProgressIndicator(color: Colors.white),
+                              SizedBox(height: 10),
+                              Text(
+                                '视频加载中…',
+                                style: TextStyle(
+                                    color: Colors.white70, fontSize: 14),
+                              ),
+                            ],
+                          ),
                   ),
                 ),
               ],
@@ -2250,7 +2344,20 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
         } catch (_) {}
         return null;
       }
-      return f;
+      // 2.6.0：压缩产物位于 video_compress 插件缓存目录，上传大文件期间可能被系统/插件清理；
+      // 复制到应用临时目录后再交给分片上传，避免传到一半文件失效报网络错误。
+      try {
+        final dir = await getTemporaryDirectory();
+        final copy = File(
+            '${dir.path}/lw_upload_${DateTime.now().microsecondsSinceEpoch}.mp4');
+        await f.copy(copy.path);
+        try {
+          await f.delete();
+        } catch (_) {}
+        return copy;
+      } catch (_) {
+        return f;
+      }
     } catch (_) {
       return null;
     } finally {

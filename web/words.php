@@ -759,7 +759,7 @@ PROMPT;
     </div>
 
     <div class="modal" id="essayDetailModal">
-        <div class="modal-content" style="max-width:680px;max-height:calc((100vh - 64px) * var(--lw-zoom-inv, 1));overflow-y:auto;">
+        <div class="modal-content" style="max-width:680px;overflow-y:auto;">
             <div class="modal-title" id="essayDetailTitle">作文</div>
             <div class="kb-detail-en" id="essayDetailEn"></div>
             <div class="kb-detail-zh" id="essayDetailZh"></div>
@@ -824,7 +824,7 @@ PROMPT;
 
     <!-- Batch Preview Modal -->
     <div class="modal" id="previewModal" style="z-index:1100;">
-        <div class="modal-content" style="max-width:600px;max-height:calc((100vh - 64px) * var(--lw-zoom-inv, 1));">
+        <div class="modal-content" style="max-width:600px;">
             <div class="modal-title">预览与确认 (<span id="previewCount">0</span> 个单词)</div>
             <div id="previewList" style="max-height:50vh;overflow-y:auto;margin-bottom:12px;"></div>
             <div style="color:#999;font-size:14px;margin-bottom:8px;">

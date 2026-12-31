@@ -129,55 +129,10 @@ $classMusicUrl = music_get_class_url($classId);
         .ai-seg-btn:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--pencil); }
         .ai-seg-btn.active { background: var(--blue); color: #fff; border-color: var(--blue); box-shadow: 2px 2px 0 var(--pencil); }
 
-        /* ===== 2.2：多级侧边常驻菜单 ===== */
-        .st-layout {
-            display: grid;
-            grid-template-columns: 200px minmax(0, 1fr);
-            gap: 22px;
-            align-items: start;
-        }
-        .st-sidebar {
-            position: sticky;
-            top: 14px;
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-            padding: 14px 12px;
-            background: var(--white);
-            border: 2.5px solid var(--pencil);
-            border-radius: var(--wobbly);
-            box-shadow: var(--shadow-sm);
-        }
-        .st-side-cap {
-            font-family: var(--font-heading);
-            font-size: 20px;
-            color: var(--pencil);
-            padding: 0 6px 8px;
-            border-bottom: 2px dashed var(--old-paper);
-        }
+        /* ===== 2.6.0：共享悬浮侧边栏（手绘风）+ 多级折叠菜单 ===== */
+        .st-sidebar { flex-basis: 238px; width: 238px; }
+        .st-sidebar .lw-side-title { justify-content: center; }
         .st-nav-list { display: flex; flex-direction: column; gap: 6px; }
-        .st-nav {
-            appearance: none;
-            text-align: left;
-            padding: 10px 12px;
-            background: transparent;
-            border: 2px solid transparent;
-            border-radius: var(--wobbly-sm);
-            font-family: var(--font-body);
-            font-size: 17px;
-            color: var(--pencil);
-            cursor: pointer;
-            transition: background .12s ease, border-color .12s ease, transform .1s ease;
-        }
-        .st-nav:hover { background: var(--old-paper); }
-        .st-nav.is-active {
-            background: var(--post-it);
-            border-color: var(--pencil);
-            box-shadow: 2px 2px 0 var(--pencil);
-            font-weight: 700;
-        }
-        .st-nav.is-active::before { content: '▸ '; color: var(--red); }
-        .st-side-tip { font-size: 12px; color: #a8a19a; line-height: 1.5; padding: 2px 6px; }
         .st-main { min-width: 0; }
         /* 全局保存按钮：有未保存改动时高亮提醒 */
         .st-save-btn { width: 100%; font-size: 15px; padding: 8px 10px; }
@@ -204,49 +159,28 @@ $classMusicUrl = music_get_class_url($classId);
         .ai-vtag.no { background: #fbe6e4; color: #c0392b; }
         .ai-vtag.unknown { background: #eee9e0; color: #8f887e; }
 
-        /* 2.2.x：左菜单与右内容各自独立滚动（原来 sidebar 用 sticky，滚的是整个文档） */
-        .content.is-split {
-            overflow: hidden; flex: none;
-            height: calc(100vh - 52px); max-height: calc(100vh - 52px); min-height: 0;
-            padding: 0;
-        }
-        .content.is-split .st-layout { height: 100%; align-items: stretch; }
-        .content.is-split .st-sidebar {
-            position: static; overflow-y: auto; max-height: 100%;
-            overscroll-behavior: contain;
-            border-radius: 0; border-width: 0 2.5px 0 0; box-shadow: none;
-        }
-        .content.is-split .st-main { overflow-y: auto; max-height: 100%; padding: 16px 18px 28px; overscroll-behavior: contain; }
-        @media (max-width: 880px) {
-            /* 窄屏：菜单在上、内容在下，各自滚动会很难用 → 整页滚动 */
-            .content.is-split { overflow-y: auto; height: auto; max-height: none; flex: 1; padding: 16px 12px; }
-            .content.is-split .st-layout { height: auto; }
-            .content.is-split .st-sidebar, .content.is-split .st-main { overflow: visible; max-height: none; padding: 0; }
-            .content.is-split .st-sidebar { border-width: 2.5px; border-radius: var(--wobbly); box-shadow: var(--shadow-sm); }
-        }
         /* 分组切换：非当前分组隐藏（保留 DOM，保存逻辑不受影响） */
         .st-card.is-hidden { display: none; }
-
-        @media (max-width: 760px) {
-            .st-layout { grid-template-columns: 1fr; }
-            .st-sidebar { position: static; flex-direction: row; flex-wrap: wrap; align-items: center; }
-            .st-nav-list { flex-direction: row; flex-wrap: wrap; }
-            .st-side-cap, .st-side-tip { display: none; }
+        @media (max-width: 900px) {
+            .st-sidebar { flex-basis: auto; width: 100%; }
         }
     </style>
-    <div class="content is-split">
-      <div class="st-layout">
-        <aside class="st-sidebar" id="stSidebar" aria-label="设置分区">
-          <!-- 2.2.x：全局唯一保存按钮；有未保存改动时高亮提醒 -->
+    <div class="lw-split st-layout">
+        <aside class="lw-side-panel st-sidebar" id="stSidebar" aria-label="设置分区">
+          <div class="lw-side-title">设置</div>
+          <!-- 2.6.0：全局唯一保存按钮；有未保存改动时高亮提醒 -->
           <button type="button" class="btn btn-primary st-save-btn" id="stSaveBtn" onclick="saveAllSettings()">保存设置</button>
-          <nav class="st-nav-list" id="stNavList">
-            <button type="button" class="st-nav is-active" data-group="basic">基础</button>
-            <button type="button" class="st-nav" data-group="dictation">默写与朗读</button>
-            <button type="button" class="st-nav" data-group="share">展示与分享</button>
-            <button type="button" class="st-nav" data-group="other">其它</button>
-          </nav>
+          <details class="lw-side-group" open style="margin-top:10px;">
+            <summary>功能分区</summary>
+            <nav class="lw-side-children st-nav-list" id="stNavList">
+              <button type="button" class="lw-side-btn st-nav is-active" data-group="basic">基础</button>
+              <button type="button" class="lw-side-btn st-nav" data-group="dictation">默写与朗读</button>
+              <button type="button" class="lw-side-btn st-nav" data-group="share">展示与分享</button>
+              <button type="button" class="lw-side-btn st-nav" data-group="other">其它</button>
+            </nav>
+          </details>
         </aside>
-        <div class="st-main" id="stMain">
+        <div class="lw-main-panel st-main" id="stMain">
         <div class="card mb-3 st-card" data-group="basic" style="border-color:var(--blue);">
             <div style="font-size:18px;font-weight:bold;color:var(--pencil);margin-bottom:16px;padding-bottom:8px;border-bottom:2px solid var(--old-paper);">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--pencil)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 010 20 15.3 15.3 0 010-20z"/></svg>内网主网址
@@ -437,7 +371,6 @@ $classMusicUrl = music_get_class_url($classId);
         </div>
         <!-- 2.2.x：原底部保存按钮已移至左侧栏顶部（全局唯一） -->
         </div><!-- /st-main -->
-      </div><!-- /st-layout -->
     </div>
     <div class="toast" id="toast"></div>
 

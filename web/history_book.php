@@ -51,17 +51,15 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_entry') {
 <script src="lib/quill/quill.min.js"></script>
 <style>
 /* ======== 班级史记布局 (Hand-Drawn) ======== */
-/* 2.2.x：左侧日历/时间线与右侧内容各自独立滚动（原来 timeline 用 sticky，滚的是整个文档） */
-.app {
-  flex:none; width:100%; max-width:1200px; margin:0 auto; display:flex; gap:24px;
-  align-items:stretch; padding:16px 20px 20px; box-sizing:border-box;
-  height:calc(100vh - 52px); max-height:calc(100vh - 52px); overflow:hidden;
-}
-.timeline { width:360px; flex-shrink:0; position:static; height:100%; max-height:100%; overflow-y:auto; overscroll-behavior:contain; padding-right:4px; }
+/* 2.6.0：共享悬浮侧边栏（手绘风），左侧与编辑区各自独立滚动 */
+.history-book-layout { max-width:1560px; }
+.history-book-layout > .timeline { flex:0 0 340px; width:340px; padding:14px 12px; }
 .timeline::-webkit-scrollbar { width:4px; }
 .timeline::-webkit-scrollbar-thumb { background:var(--old-paper); border-radius:4px; }
-.timeline-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; }
-.timeline-header h2 { font-size:20px; font-weight:700; }
+.timeline-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; }
+.timeline-header h2 { font-size:20px; font-weight:700; display:flex; align-items:center; gap:6px; }
+.timeline .lw-side-group { margin-bottom:8px; }
+.timeline .lw-side-children { padding-left:2px; }
 .timeline-tabs { display:flex; gap:4px; margin-bottom:16px; background:var(--old-paper); border-radius:var(--wobbly-sm); padding:3px; }
 .timeline-tab { flex:1; text-align:center; padding:7px 0; border-radius:var(--wobbly-sm); font-size:15px; cursor:pointer; transition:all .15s; color:#888; font-weight:500; border:none; background:none; font-family:var(--font-body); }
 .timeline-tab.active { background:var(--white); color:var(--blue); font-weight:600; box-shadow:var(--shadow-sm); }
@@ -96,7 +94,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_entry') {
 .user-card .sub{font-size:14px;color:#888;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .user-card .meta{font-size:14px;margin-top:4px;display:flex;gap:6px;align-items:center;color:#888}
 .user-list-empty{font-size:14px;color:#888;padding:8px 0}
-.editor-panel{flex:1;min-width:0;min-height:0;height:100%;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;padding-right:4px}
+.editor-panel{display:flex;flex-direction:column}
 .meta-bar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--old-paper);margin-bottom:14px}
 .meta-item{display:flex;align-items:center;gap:6px;font-size:16px;color:var(--pencil)}
 .meta-item .icon{font-size:18px}
@@ -141,10 +139,16 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_entry') {
 .unsaved-dot{display:none;width:auto;color:var(--red);font-size:14px;font-weight:600}
 .hw-modal{display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.6);z-index:5000;align-items:center;justify-content:center}
 .hw-modal.active{display:flex}
-.hw-box{background:var(--white);border-radius:var(--wobbly);padding:14px 16px 12px;width:96vw;max-width:1120px;height:90vh;max-height:900px;box-shadow:var(--shadow-lg);border:2px solid var(--pencil);display:flex;flex-direction:column}
+.hw-modal{overflow-y:auto;padding:clamp(14px,4vh,42px) 12px}
+.hw-box{background:var(--white);border-radius:var(--wobbly);padding:14px 16px 12px;width:min(96vw,1120px);height:min(84dvh,860px);box-shadow:var(--shadow-lg);border:2.5px solid var(--pencil);display:flex;flex-direction:column}
 .hw-box h4{text-align:center;margin:0 0 8px;color:var(--pencil);font-family:var(--font-heading);font-size:18px;flex-shrink:0}
-.hw-frame-wrap{flex:1;min-height:0;border:2px solid var(--pencil);border-radius:var(--wobbly);overflow:hidden;background:#f5f5f5}
-.hw-frame-wrap iframe{display:block;width:100%;height:100%;border:0;background:#f5f5f5}
+.hw-pad-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;flex-shrink:0}
+.hw-pad-tools button{padding:6px 12px;border:1.5px solid var(--pencil);border-radius:var(--wobbly-sm);background:var(--white);font-family:var(--font-body);font-size:15px;cursor:pointer;box-shadow:2px 2px 0 var(--pencil);color:var(--pencil)}
+.hw-pad-tools button.is-active{background:var(--post-it);font-weight:700}
+.hw-pad-tools .hw-page-sep{width:1px;height:24px;background:var(--old-paper);margin:0 2px}
+.hw-pad-tools .hw-page-label{font-size:15px;color:var(--pencil);min-width:42px;text-align:center}
+.hw-canvas-wrap{flex:1;min-height:0;border:2px solid var(--pencil);border-radius:var(--wobbly);overflow:hidden;background:#fff}
+.hw-canvas{display:block;width:100%;height:100%;background:#fff;touch-action:none;cursor:crosshair}
 .hw-credit{font-size:13px;color:#999;text-align:left;margin-top:6px;flex-shrink:0}
 .hw-btns{display:flex;gap:8px;margin-top:8px;justify-content:flex-end;align-items:center;flex-shrink:0}
 .hw-btns button{padding:8px 20px;border:1.5px solid var(--pencil);border-radius:var(--wobbly-sm);font-size:16px;cursor:pointer;font-weight:600;font-family:var(--font-heading);box-shadow:var(--shadow-sm)}
@@ -153,8 +157,8 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_entry') {
 .hw-btns .hw-insert:hover{background:var(--pencil)}
 .hw-btns .hw-cancel{background:var(--white);color:var(--pencil)}
 .hw-btns .hw-cancel:hover{background:var(--old-paper)}
-@media(max-width:700px){.hw-box{width:100vw;height:100dvh;max-height:none;border-radius:0;border:0;padding:8px}.hw-credit{font-size:12px}}
-@media(max-width:800px){.app{flex-direction:column}.timeline{width:100%;position:static;max-height:none}}
+@media(max-width:700px){.hw-box{width:100%;height:88dvh;padding:8px}.hw-credit{font-size:12px}}
+@media(max-width:900px){.history-book-layout > .timeline{flex-basis:auto;width:100%}}
 </style>
 </head>
 <body>
@@ -168,27 +172,35 @@ $rightContent = '';
 require 'inc/header.php';
 ?>
 
-<div class="app">
-    <div class="card timeline" id="timeline">
-        <div class="timeline-header">
-            <h2><?php echo lwIcon('book', 20); ?> 班级史记</h2>
-        </div>
-        <div class="timeline-tabs" id="viewTabs">
-            <button type="button" class="timeline-tab active" data-view="class" onclick="switchView('class', true)">班级史记</button>
-            <button type="button" class="timeline-tab" data-view="personal" onclick="switchView('personal', true)">个人列传</button>
-        </div>
-        <div class="month-selector">
-            <button type="button" onclick="changeMonth(-1)">◀</button>
-            <span class="month-label" id="monthLabel"></span>
-            <button type="button" onclick="changeMonth(1)">▶</button>
-        </div>
-        <div class="calendar-grid" id="calendarGrid">
-            <div class="day-header">日</div><div class="day-header">一</div><div class="day-header">二</div><div class="day-header">三</div><div class="day-header">四</div><div class="day-header">五</div><div class="day-header">六</div>
-        </div>
+<div class="lw-split history-book-layout">
+    <aside class="lw-side-panel timeline" id="timeline" aria-label="班级史记导航">
+        <div class="lw-side-title"><?php echo lwIcon('book', 18); ?> 班级史记</div>
+        <details class="lw-side-group" open>
+            <summary>视图</summary>
+            <div class="lw-side-children">
+                <div class="timeline-tabs" id="viewTabs">
+                    <button type="button" class="timeline-tab active" data-view="class" onclick="switchView('class', true)">班级史记</button>
+                    <button type="button" class="timeline-tab" data-view="personal" onclick="switchView('personal', true)">个人列传</button>
+                </div>
+            </div>
+        </details>
+        <details class="lw-side-group" open>
+            <summary>日历</summary>
+            <div class="lw-side-children">
+                <div class="month-selector">
+                    <button type="button" onclick="changeMonth(-1)">◀</button>
+                    <span class="month-label" id="monthLabel"></span>
+                    <button type="button" onclick="changeMonth(1)">▶</button>
+                </div>
+                <div class="calendar-grid" id="calendarGrid">
+                    <div class="day-header">日</div><div class="day-header">一</div><div class="day-header">二</div><div class="day-header">三</div><div class="day-header">四</div><div class="day-header">五</div><div class="day-header">六</div>
+                </div>
+            </div>
+        </details>
         <div class="user-list-wrap" id="personalUserList"></div>
-    </div>
+    </aside>
 
-    <div class="card editor-panel">
+    <div class="lw-main-panel editor-panel">
         <div class="meta-bar" id="metaBar">
             <div class="meta-item">
                 <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span>
@@ -254,8 +266,23 @@ require 'inc/header.php';
 <div class="hw-modal" id="hwModal">
 <div class="hw-box">
 <h4><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;"><path d="M17 3a2.828 2.828 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg> 手写板</h4>
-<div class="hw-frame-wrap"><iframe id="hwFrame" src="about:blank" title="手写板"></iframe></div>
-<div class="hw-credit">笔迹交互参考：快捷白板 8.2.5 / ParkerStudio</div>
+<div class="hw-pad-tools">
+<button type="button" data-hwtool="pen" class="is-active" onclick="hwSetTool('pen', this)">画笔</button>
+<button type="button" data-hwtool="eraser" onclick="hwSetTool('eraser', this)">橡皮</button>
+<button type="button" data-hwtool="line" onclick="hwSetTool('line', this)">直线</button>
+<button type="button" data-hwtool="rect" onclick="hwSetTool('rect', this)">矩形</button>
+<button type="button" data-hwtool="ellipse" onclick="hwSetTool('ellipse', this)">椭圆</button>
+<button type="button" onclick="hwUndo()">撤回</button>
+<button type="button" onclick="hwClear()">清空本页</button>
+<span class="hw-page-sep"></span>
+<button type="button" onclick="hwPrevPage()">◀</button>
+<span class="hw-page-label" id="hwPageLabel">1/1</span>
+<button type="button" onclick="hwNextPage()">▶</button>
+<button type="button" onclick="hwAddPage()">＋新页</button>
+<button type="button" onclick="hwDeletePage()">删当前页</button>
+</div>
+<div class="hw-canvas-wrap"><canvas id="hwPad" class="hw-canvas" aria-label="手写板"></canvas></div>
+<div class="hw-credit">单指书写 · 双指缩放/拖动 · 共用一个手写板组件（与作业页一致）</div>
 <div class="hw-btns">
 <button type="button" class="hw-cancel" onclick="closeHandwrite()">取消</button>
 <button type="button" class="hw-insert" id="hwInsertBtn" onclick="insertHandwrite()">插入所有页面</button>
@@ -264,6 +291,7 @@ require 'inc/header.php';
 </div>
 
 <script src="common.js?v=15"></script>
+<script src="lib/write_pad.js?v=1"></script>
 <script>
 var classId = <?php echo json_encode($classId, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 var today = (function() { var n = new Date(); return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0'); })();
@@ -1071,23 +1099,49 @@ function compressHistoryImage(file) {
     });
 }
 
-var hwFrame = null;
+var hwPad = null;
+function updateHwPageLabel() {
+    if (!hwPad) return;
+    var el = document.getElementById('hwPageLabel');
+    if (el) el.textContent = (hwPad.currentPage() + 1) + '/' + hwPad.pageCount();
+}
 function openHandwrite() {
     if (!canEditClass()) { showToast('只能编辑今天的记录'); return; }
-    hwFrame = document.getElementById('hwFrame');
-    hwFrame.src = 'handwrite.php?id=' + encodeURIComponent(classId) + '&embed=1&t=' + Date.now();
     document.getElementById('hwModal').classList.add('active');
     document.body.style.overflow = 'hidden';
+    var canvas = document.getElementById('hwPad');
+    setTimeout(function() {
+        hwPad = new WritePad(canvas, {
+            pages: true, shapes: true,
+            onChange: updateHwPageLabel
+        });
+        hwPad.resize();
+        updateHwPageLabel();
+        var active = document.querySelector('.hw-pad-tools button.is-active');
+        if (active) hwPad.setTool(active.getAttribute('data-hwtool') || 'pen');
+    }, 30);
     var btn = document.getElementById('hwInsertBtn');
     if (btn) { btn.disabled = false; btn.textContent = '插入所有页面'; }
 }
 function closeHandwrite() {
     document.getElementById('hwModal').classList.remove('active');
     document.body.style.overflow = '';
-    if (hwFrame) hwFrame.src = 'about:blank';
+    hwPad = null;
     var btn = document.getElementById('hwInsertBtn');
     if (btn) { btn.disabled = false; btn.textContent = '插入所有页面'; }
 }
+function hwSetTool(tool, btn) {
+    if (!hwPad) return;
+    hwPad.setTool(tool);
+    document.querySelectorAll('.hw-pad-tools button[data-hwtool]').forEach(function(b) { b.classList.remove('is-active'); });
+    if (btn) btn.classList.add('is-active');
+}
+function hwUndo() { if (hwPad && !hwPad.undo()) showToast('没有可撤回的笔迹', ''); }
+function hwClear() { if (hwPad) hwPad.clear(); }
+function hwPrevPage() { if (hwPad) { hwPad.prevPage(); updateHwPageLabel(); } }
+function hwNextPage() { if (hwPad) { hwPad.nextPage(); updateHwPageLabel(); } }
+function hwAddPage() { if (hwPad) { hwPad.addPage(); updateHwPageLabel(); } }
+function hwDeletePage() { if (hwPad) { hwPad.deletePage(); updateHwPageLabel(); } }
 function dataUrlToBlob(dataUrl) {
     try {
         var parts = String(dataUrl).split(',');
@@ -1102,14 +1156,9 @@ function dataUrlToBlob(dataUrl) {
     }
 }
 async function insertHandwrite() {
-    var win = hwFrame && hwFrame.contentWindow;
-    var api = win && win.LWHandwrite;
-    if (!api || !api.ready()) {
-        showToast('手写板还在加载，请稍等一下');
-        return;
-    }
+    if (!hwPad) { showToast('手写板还在加载，请稍等一下'); return; }
     var images;
-    try { images = api.exportPages() || []; }
+    try { images = hwPad.exportDataUrls(1600) || []; }
     catch (e) { showToast('手写内容导出失败'); return; }
     if (!images.length) { showToast('还没有手写内容'); return; }
 

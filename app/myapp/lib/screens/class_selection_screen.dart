@@ -54,9 +54,13 @@ class _ClassSelectionScreenState extends State<ClassSelectionScreen> {
 
     if (isBound) {
       final ok = await auth.checkClassAuth(cls.id);
-      if (ok) {
+      if (ok == true) {
         await auth.setCurrentClass(cls.id, cls.name);
         _navigateHome();
+        return;
+      }
+      if (ok == null) {
+        _showError('网络异常或服务器暂时不可用，请稍后重试');
         return;
       }
     }

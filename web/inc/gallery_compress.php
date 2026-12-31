@@ -239,8 +239,10 @@ function galleryCompressVideo(string $classId, array $item, int $quality, int $t
     }
     @chmod($outPath, 0640);
     // 无收益（压完反而更大）：丢弃压缩件，继续用原视频，避免白占空间
+    // 例外：自动兼容转码（HEVC 等浏览器不支持的编码）即使体积略增也必须替换为 H.264
     $srcSize = (int)@filesize($source);
-    if ($srcSize > 0 && filesize($outPath) >= $srcSize * 0.98) {
+    $isAutoCompat = ((string)($item['compression_auto'] ?? '') === '1');
+    if (!$isAutoCompat && $srcSize > 0 && filesize($outPath) >= $srcSize * 0.98) {
         @unlink($outPath);
         return [
             'compression_started_at' => '',
@@ -258,6 +260,7 @@ function galleryCompressVideo(string $classId, array $item, int $quality, int $t
         'compression_started_at' => '', // 结束即清空，供僵尸回收判断
         'image' => $outName,
         'compressed_image' => '',
+        'video_codec' => 'h264',
         'original_size' => $srcSize,
         'compression_status' => 'done',
         'compression_quality' => galleryCompressQuality($quality),
@@ -335,6 +338,59 @@ function galleryCompressKick(string $classId): bool
     if (!is_resource($proc)) return false;
     @proc_close($proc);
     return true;
+}
+
+/**
+ * 探测视频编码（h264/hevc/...）；无 ffprobe 或失败返回 ''。
+ * 2.6.0：用于识别 HEVC/H.265 等浏览器不兼容视频并自动转 H.264。
+ */
+function galleryCompressProbeCodec(string $path): string
+{
+    if ($path === '' || !is_file($path)) return '';
+    $isWin = DIRECTORY_SEPARATOR === '\\';
+    $probeName = $isWin ? 'ffprobe.exe' : 'ffprobe';
+    $candidates = [];
+    $ffmpeg = Database::ffmpegBinary();
+    if ($ffmpeg !== null && $ffmpeg !== '') {
+        $candidates[] = dirname($ffmpeg) . DIRECTORY_SEPARATOR . $probeName;
+    }
+    $candidates[] = __DIR__ . '/../bin/' . $probeName;
+    $candidates[] = ($isWin ? 'ffprobe' : '/usr/bin/ffprobe');
+    $candidates[] = '/usr/local/bin/ffprobe';
+    foreach ($candidates as $probe) {
+        if ($probe === '' || (!is_file($probe) && str_contains($probe, DIRECTORY_SEPARATOR))) continue;
+        if (is_file($probe) && !$isWin && !@is_executable($probe)) @chmod($probe, 0755);
+        $cmd = escapeshellarg($probe) . ' -v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 ' . escapeshellarg($path) . ' 2>&1';
+        [$ok, $out] = galleryRunCommand($cmd, 15);
+        if (!$ok) continue;
+        foreach (preg_split('/\R/', trim((string)$out)) ?: [] as $line) {
+            $line = strtolower(trim($line));
+            if ($line !== '' && preg_match('/\A[a-z0-9_.-]+\z/', $line)) return $line;
+        }
+    }
+    return '';
+}
+
+/**
+ * 上传后自动兼容检测：非 H.264 视频（如手机 HEVC/H.265）自动排队转 H.264。
+ * 返回要合并进 gallery item 的字段；无需转码返回 []。
+ */
+function galleryCompatAfterUpload(string $classId, string $fileName, string $alreadyQueued = ''): array
+{
+    if ($alreadyQueued === 'pending') return [];
+    $path = Database::getUploadedImagePath($classId, $fileName);
+    if ($path === null) return [];
+    $codec = galleryCompressProbeCodec($path);
+    if ($codec === '') return [];
+    if ($codec === 'h264') return ['video_codec' => 'h264'];
+    // 自动兼容优先保留画质（quality 88 -> 最高档 profile），成功后替换原片
+    galleryCompressKick($classId);
+    return [
+        'video_codec' => $codec,
+        'compression_status' => 'pending',
+        'compression_quality' => 88,
+        'compression_auto' => '1',
+    ];
 }
 
 /**

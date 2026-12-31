@@ -6,14 +6,19 @@
 
 班级默写 + 班级史记应用。本仓库为 **monorepo**，包含 Web 端（PHP 后端 + 浏览器前端）与 APP 端（Flutter Android 客户端）。
 
-- **APP 名称**：ListenWrite　**Android 包名**：`billspace.listenwrite.flutter`　**当前版本**：`2.4.6`　**Web 版本**：`2.5.0`
+- **APP 名称**：ListenWrite　**Android 包名**：`billspace.listenwrite.flutter`　**当前版本**：`2.5.0`　**Web 版本**：`2.6.0`
 - 历史版本与更新说明见 GitHub Releases 与 Web 端 `data/app_versions.json`
 - **开源协议**：[GPL-3.0](LICENSE)
 - **本应用为本地运行设计**：原线上服务器已下线，请在本地电脑启动服务，内网设备通过局域网访问。
 
-## 功能亮点（2.5.0）
+## 功能亮点（2.6.0 / APP 2.5.0 · 元旦大版本）
 
-- **安全与访问隔离（2.5.0 重点）**：严格班级闭环——班级页面/APP 接口/图集/图片/视频/缩略图/录音均需班级登录态、APP 令牌或 HMAC 签名；首页不再匿名列出班级，改用班级专属入口；AI 端点 SSRF 防护（仅 HTTPS 公网 IP、禁重定向/内网/元数据）；弱/占位 app_secret 自动替换为 CSPRNG 随机密钥；导出剔除 AI 密钥/API 密钥/大屏 token；生产默认关闭错误回显。
+- **饿了么菜单日程**：班级菜单按日期/时间/餐次/菜品管理，支持日程表直接编辑、CSV 模板导入与 AI 识图；展示大屏升级为「空白 | 作业/任务 | 菜单」三栏，菜单显示最近的未来一餐、过长自动竖滚、可收起，两条分隔线均可拖拽并持久化。
+- **史官专属入口（双端）**：管理后台「用户管理」可删除 APP 用户、指定多班史官；APP「我的 → 职务」中被授权的史官可编辑对应班级今天的班级史记（富文本+图片），未授权置灰不可点击。
+- **性能与架构**：共享悬浮手绘侧边栏（设置/后台/默写记录/班级史记）、统一手写板、请求内 JSON 读缓存、移除抢进程的自动预取、AI 重请求并发上限 2 + 排队提醒（超时提示繁忙）、图集 3 路并发分片上传。
+- **BUG 修复**：史记图片签名 URL 保存/显示、HEVC 视频自动兼容转码（新上传+存量扫描）、任务跟读自动跳过句子/作文并提示、默写记录恢复今日显示、作业历史今日点击提示、APP 压缩视频上传卡住、APP 口令失效误弹窗、弹窗平板留白、主界面移除冲突的切换班级键、希沃触摸屏滚动修复。
+- **安全与访问隔离（2.5.0 起保留）**：严格班级闭环、AI 端点 SSRF 防护、媒体 HMAC 签名、生产默认关闭错误回显。
+
 - **知识库**：单词 / 句子 / 作文同库，AI 补全 / 直译、CSV 导入导出、跟读发音（跟读现已覆盖单词+句子+作文）
 - **默写任务**：展示 / 默写 / 听写；历史记录与日历不含今天，无内容日期标灰不可点
 - **班级史记**：富文本编辑器 + 手写板 + 拖拽/粘贴插图 + PDF/长图导出；个人列传
@@ -126,9 +131,9 @@ moxie restart
 
 APP 端通过 GitHub Actions 自动构建 APK，无需本地 Flutter 环境。**默认不内置服务器地址**：用户首次启动在「连接服务器」页填写，之后可在「我的 → 连接 → 请求网址」修改。
 
-1. 推送 `app-v2.4.6` 这类 tag 触发 **Build APK** workflow，正式发布到 Releases 并同步 `apk-latest`；Workflow 会先跑 Flutter 分析与单元/组件测试、`APP Tests`。
+1. 推送 `app-v2.5.0` 这类 tag 触发 **Build APK** workflow，正式发布到 Releases 并同步 `apk-latest`；Workflow 会先跑 Flutter 分析与单元/组件测试、`APP Tests`。
 2. 在 GitHub Actions artifact 或仓库 **Releases** 页下载 arm64 / armeabi-v7a 两个 APK；大多数手机选 `arm64-v8a`。
-3. APP 2.4.6 媒体/视频请求自动附带登录令牌（Authorization: Bearer），同时服务端兼容旧版 APP 的签名媒体 URL；升级前请先在后台「APP 版本发布」把最新版填为 2.4.6。
+3. APP 2.5.0 媒体/视频请求自动附带登录令牌（Authorization: Bearer），同时服务端兼容旧版 APP 的签名媒体 URL；升级前请先在后台「APP 版本发布」把最新版填为 2.5.0。
 4. 可手动触发 **APP Emulator Smoke** 在 Android 云端模拟器真实安装启动验收。
 
 详见 [app/myapp/README.md](app/myapp/README.md)。
@@ -140,10 +145,10 @@ APP 端通过 GitHub Actions 自动构建 APK，无需本地 Flutter 环境。**
 | Web 后端 | **PHP 8.0+**（代码使用 `str_contains` 等 PHP 8.0 特性） | **PHP 8.2 / 8.3** |
 | Web 扩展 | GD、cURL、mbstring、fileinfo、zip、**dom**（史记富文本消毒） | 视频首帧/压缩另需 ffmpeg（可选） |
 | APP | **Android 7.0（API 24）+** | Android 8.0+；CI 使用 Flutter 3.50.1 构建 |
-| Web 要求 APP | **2.0.0+** | 当前 APP 正式版 2.4.6 |
-| APP 要求 Web | **2.0.0+** | 当前 Web 正式版 2.5.0 |
+| Web 要求 APP | **2.0.0+** | 当前 APP 正式版 2.5.0 |
+| APP 要求 Web | **2.0.0+** | 当前 Web 正式版 2.6.0 |
 
-> 当前正式版本：**Web 2.5.0 / APP 2.4.6**。最低兼容版本由 `web/inc/version.php` 与 `web/data/app_versions.json` 控制。
+> 当前正式版本：**Web 2.6.0 / APP 2.5.0**。最低兼容版本由 `web/inc/version.php` 与 `web/data/app_versions.json` 控制。
 >
 
 

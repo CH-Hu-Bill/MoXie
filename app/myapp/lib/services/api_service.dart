@@ -90,7 +90,8 @@ class ApiService {
   Future<Map<String, dynamic>> _post(String action,
       {Map<String, String>? fields,
       Map<String, dynamic>? body,
-      LwCancelToken? cancelToken}) async {
+      LwCancelToken? cancelToken,
+      Duration timeout = const Duration(seconds: 30)}) async {
     final uri = Uri.parse(ApiConfig.apiEndpoint);
     final request = http.MultipartRequest('POST', uri);
 
@@ -115,7 +116,7 @@ class ApiService {
 
     final response = await _sendRequest(
       request,
-      const Duration(seconds: 30),
+      timeout,
       '请求超时，请检查网络连接',
       cancelToken: cancelToken,
     );
@@ -568,6 +569,26 @@ class ApiService {
     });
   }
 
+  Future<Map<String, dynamic>> getHistorianClasses() {
+    return _post('get_historian_classes');
+  }
+
+  Future<Map<String, dynamic>> saveClassHistory(
+      String classId, Map<String, dynamic> entry) {
+    final fields = <String, String>{
+      'class_id': classId,
+      'date': entry['date'] as String,
+      'content': entry['content'] as String,
+      'delta': entry['delta'] as String? ?? '',
+      'title': entry['title'] as String? ?? '',
+      'mood': entry['mood'] as String? ?? '😊',
+      'weather': entry['weather'] as String? ?? '☀️',
+      'location': entry['location'] as String? ?? '',
+      'tags': jsonEncode(entry['tags'] ?? []),
+    };
+    return _post('save_class_history', fields: fields);
+  }
+
   Future<Map<String, dynamic>> getAuthorizedVlogs(String classId,
       {String? month}) {
     return _post('get_authorized_vlogs', fields: {
@@ -637,8 +658,8 @@ class ApiService {
     );
   }
 
-  /// 分片上传图集文件（8MB/片，支持到 1GB）。
-  /// 图片/视频都走同一套接口，服务端按魔数识别类型。
+  /// 分片上传图集文件（8MB/片，3 路并发，支持到 1GB）。
+  /// 2.6.0：串行分片在弱网/内网穿透下跑不满带宽；改为 3 路并发 + 单片失败重试。
   Future<Map<String, dynamic>> saveGalleryChunked(
     String classId,
     File file,
@@ -650,38 +671,88 @@ class ApiService {
     LwCancelToken? cancelToken,
   }) async {
     const chunkSize = 8 * 1024 * 1024;
+    const maxWorkers = 3;
     final length = await file.length();
     if (length <= 0) throw ApiException('文件为空');
     final total = (length + chunkSize - 1) ~/ chunkSize;
     final rnd = Random.secure();
     final uid =
         List.generate(32, (_) => rnd.nextInt(16).toRadixString(16)).join();
-    final raf = await file.open();
-    try {
+    final done = List<double>.filled(total, 0);
+    var nextIndex = 0;
+    var failed = false;
+    void report() {
+      if (onProgress == null) return;
+      var sum = 0.0;
+      for (final v in done) sum += v;
+      onProgress((sum / total).clamp(0.0, 1.0));
+    }
+
+    Future<void> worker() async {
+      RandomAccessFile? raf;
       try {
-        for (var i = 0; i < total; i++) {
+        while (true) {
           cancelToken?.throwIfCancelled();
-          await raf.setPosition(i * chunkSize);
-          final bytes = await raf.read(min(chunkSize, length - i * chunkSize));
-          if (bytes.isEmpty) throw ApiException('读取文件失败');
-          await _postMultipartBytes(
-            'upload_gallery_chunk',
-            {
-              'class_id': classId,
-              'upload_id': uid,
-              'index': i.toString(),
-              'total': total.toString(),
-            },
-            'chunk',
-            bytes,
-            'part',
-            cancelToken: cancelToken,
-          );
-          onProgress?.call((i + 1) / total);
+          if (failed) break;
+          final i = nextIndex++;
+          if (i >= total) break;
+          final offset = i * chunkSize;
+          final len = min(chunkSize, length - offset);
+          List<int>? bytes;
+          Object? lastError;
+          for (var attempt = 0; attempt < 3; attempt++) {
+            cancelToken?.throwIfCancelled();
+            try {
+              raf ??= await file.open();
+              if (bytes == null) {
+                await raf.setPosition(offset);
+                bytes = await raf.read(len);
+              }
+              if (bytes.isEmpty) throw ApiException('读取文件失败');
+              await _postMultipartBytes(
+                'upload_gallery_chunk',
+                {
+                  'class_id': classId,
+                  'upload_id': uid,
+                  'index': i.toString(),
+                  'total': total.toString(),
+                },
+                'chunk',
+                bytes,
+                'part',
+                cancelToken: cancelToken,
+              );
+              done[i] = 1;
+              report();
+              lastError = null;
+              break;
+            } catch (e) {
+              lastError = e;
+              if (cancelToken?.cancelled == true) rethrow;
+              try {
+                await raf?.close();
+              } catch (_) {}
+              raf = null;
+              if (attempt >= 2) rethrow;
+              await Future.delayed(Duration(milliseconds: 400 * (attempt + 1)));
+            }
+          }
+          if (lastError != null) throw lastError;
         }
+      } catch (e) {
+        failed = true;
+        rethrow;
       } finally {
-        await raf.close();
+        try {
+          await raf?.close();
+        } catch (_) {}
       }
+    }
+
+    try {
+      final workerCount = min(maxWorkers, total);
+      final futures = List.generate(workerCount, (_) => worker());
+      await Future.wait(futures);
       cancelToken?.throwIfCancelled();
       return await _post(
         'upload_gallery_finish',
@@ -695,6 +766,7 @@ class ApiService {
           if (compress) 'compress_quality': compressQuality.toString(),
         },
         cancelToken: cancelToken,
+        timeout: const Duration(seconds: 180),
       );
     } catch (e) {
       // 取消或失败都撤回服务端已上传的分片（大视频取消时要求撤回已上传部分）

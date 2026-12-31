@@ -74,6 +74,9 @@ class Database {
     /** @var string 数据文件存放目录 (含末尾分隔符) */
     private static $dataPath = __DIR__ . '/../data/';
 
+    /** 2.6.0：请求内读缓存（同一请求重复读取同一 JSON 不再反复解析；写入时同步失效/更新） */
+    private static $readCache = [];
+
     /** @var string 班级数据子目录名 (data/classes/) */
     private static $classesDir = 'classes';
 
@@ -148,9 +151,10 @@ class Database {
      * @return array 解析后的数据
      */
     public static function read($filename) {
+        if (array_key_exists($filename, self::$readCache)) return self::$readCache[$filename];
         $file = self::getFilePath($filename);
         if (!file_exists($file)) {
-            return [];
+            return self::$readCache[$filename] = [];
         }
         $content = file_get_contents($file);
         if ($content === false) {
@@ -160,7 +164,7 @@ class Database {
         if (json_last_error() !== JSON_ERROR_NONE || !is_array($data)) {
             throw new RuntimeException('Invalid JSON file: ' . $filename);
         }
-        return $data;
+        return self::$readCache[$filename] = $data;
     }
 
     /**
@@ -183,6 +187,7 @@ class Database {
         $tmp = $file . '.' . uniqid('', true) . '.tmp';
         if (file_put_contents($tmp, $json, LOCK_EX) === false) return false;
         if (!rename($tmp, $file)) { @unlink($tmp); return false; }
+        self::$readCache[$filename] = $data;
         return true;
     }
 
@@ -202,6 +207,8 @@ class Database {
             return false;
         }
         try {
+            // 锁内必须重新读盘，避免使用请求内缓存覆盖其它并发写入
+            unset(self::$readCache[$filename]);
             $data = self::read($filename);
             $updated = $callback($data);
             if ($updated === null) return $data;
@@ -220,6 +227,7 @@ class Database {
 
     /** 删除数据文件；不存在时同样视为成功。 */
     public static function delete($filename) {
+        unset(self::$readCache[$filename]);
         $file = self::getFilePath($filename);
         return !file_exists($file) || unlink($file);
     }

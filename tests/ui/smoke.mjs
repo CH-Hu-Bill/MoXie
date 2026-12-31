@@ -135,15 +135,18 @@ try {
   await page.waitForSelector('#hwHome', { state: 'visible' });
   await dismissFsIfAny(page);
 
-  // 历史：2.5.0 不含今天；无作业日期标灰不可点；今天标灰不可点
+  // 历史（2.6.0）：今天保留特殊样式与红点，点击提示「今天还没有结束」；无作业/未来日期标灰不可点
   await page.click('.hw-tile-history');
   await page.waitForSelector('#hwHistory', { state: 'visible' });
   check(await page.locator('html.fs-active #fsOverlay').count() === 1, '点击历史没有触发超级霸屏');
   await dismissFsIfAny(page);
-  check(await page.locator('#hwCalGrid .hw-day.is-today.is-disabled').count() > 0, '作业历史日历中的今天应标灰不可点');
+  check(await page.locator('#hwCalGrid .hw-day.is-today').count() > 0, '作业历史日历中应显示今天');
+  check(await page.locator('#hwCalGrid .hw-day.is-today.is-disabled').count() === 0, '今天不应被标灰禁用（点击应提示今天还没有结束）');
+  await page.locator('#hwCalGrid .hw-day.is-today').click();
+  await page.waitForFunction(() => (document.body.innerText || '').includes('今天还没有结束'), null, { timeout: 4000 });
   const disabledClickable = await page.evaluate(() => Array.from(document.querySelectorAll('#hwCalGrid .hw-day.is-disabled')).some((e) => e.hasAttribute('onclick')));
-  check(disabledClickable === false, '无作业/今天/未来日期不应绑定点击事件');
-  let selectableDay = page.locator('#hwCalGrid .hw-day.has-hw:not(.is-disabled)');
+  check(disabledClickable === false, '无作业/未来日期不应绑定点击事件');
+  let selectableDay = page.locator('#hwCalGrid .hw-day.has-hw:not(.is-disabled):not(.is-today)');
   if (await selectableDay.count() === 0) {
     await page.click('.hw-cal-nav >> nth=0');
     selectableDay = page.locator('#hwCalGrid .hw-day.has-hw:not(.is-disabled)');
@@ -176,12 +179,20 @@ try {
   const sidebarText0 = (await page.locator('.hist-side').innerText()) || '';
   check(!sidebarText0.includes('全部记录'), '默认视图仍列出全部任务（应只用日期选择）');
   check(!sidebarText0.includes('历史记录（'), '默认视图仍显示“历史记录（N 条）”全量列表');
-  // 2.5.0：历史不含今天；今天与无任务日期标灰不可点
-  check(await page.locator('.hist-day.is-today.is-disabled').count() > 0, '历史记录日历中的今天应标灰不可点');
+  // 2.6.0：默写记录恢复显示今天（今日已完成任务可点开查看）
+  check(await page.locator('.hist-day.is-today').count() > 0, '默写记录日历中应显示今天');
+  check(await page.locator('.hist-day.is-today.is-disabled').count() === 0, '默写记录中今天有已完成任务时应可点击');
+  const todayLink = page.locator('a.hist-day.is-today');
+  if (await todayLink.count() > 0) {
+    await todayLink.click();
+    await page.waitForSelector('.hist-side .task-item');
+  }
   const histDisabledHref = await page.evaluate(() => Array.from(document.querySelectorAll('.hist-day.is-disabled')).some((e) => e.tagName === 'A' || e.hasAttribute('href')));
-  check(histDisabledHref === false, '历史记录中无内容/今天的日期应为不可点击的灰色格');
+  check(histDisabledHref === false, '历史记录中无内容/未来日期应为不可点击的灰色格');
+  await page.goto(`${BASE}/history.php?id=${CID}`, { waitUntil: 'load' });
+  await page.waitForSelector('.hist-cal-grid', { state: 'visible' });
   // 选昨天（有任务）：任务卡显示最后操作时间与旧数据兼容结果
-  const taskDay = page.locator('.hist-day.has-task:not(.is-disabled)').last();
+  const taskDay = page.locator('.hist-day.has-task:not(.is-disabled):not(.is-today)').last();
   check(await taskDay.count() > 0, '应有可点击的过去有任务日期（种子数据昨天有已完成/旧任务）');
   if (await taskDay.count()) {
     await taskDay.click();

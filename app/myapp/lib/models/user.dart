@@ -2,6 +2,7 @@ class User {
   final String id;
   final String name;
   final List<String> classIds;
+  final List<String> historianClasses;
   final String? token;
   final int? expiresAt;
   final bool isNew;
@@ -12,6 +13,7 @@ class User {
     required this.id,
     required this.name,
     this.classIds = const [],
+    this.historianClasses = const [],
     this.token,
     this.expiresAt,
     this.isNew = false,
@@ -24,6 +26,7 @@ class User {
       id: json['user_id'] ?? json['id'] ?? '',
       name: json['name'] ?? '',
       classIds: List<String>.from(json['class_ids'] ?? []),
+      historianClasses: List<String>.from(json['historian_classes'] ?? []),
       token: json['token'],
       expiresAt: json['expires_at'] is int
           ? json['expires_at'] as int
@@ -40,6 +43,7 @@ class User {
     String? id,
     String? name,
     List<String>? classIds,
+    List<String>? historianClasses,
     String? token,
     int? expiresAt,
     bool? isNew,
@@ -50,6 +54,7 @@ class User {
       id: id ?? this.id,
       name: name ?? this.name,
       classIds: classIds ?? this.classIds,
+      historianClasses: historianClasses ?? this.historianClasses,
       token: token ?? this.token,
       expiresAt: expiresAt ?? this.expiresAt,
       isNew: isNew ?? this.isNew,

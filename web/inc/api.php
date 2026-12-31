@@ -203,13 +203,57 @@ class AIClient
         return self::callConfig($cfg, $messages, $maxTokens, $timeout);
     }
 
-    /** 用给定配置调用（供测试未保存的配置） */
+    /** 用给定配置调用（供测试未保存的配置）；附带 AI 并发排队保护（上限 2，排队最长 30 秒） */
     public static function callConfig($cfg, $messages, $maxTokens = 4096, $timeout = 60)
     {
-        if ($cfg['provider'] === 'anthropic') {
-            return self::callAnthropic($cfg, $messages, $maxTokens, $timeout);
+        $slots = self::aiSlotHandles();
+        if (empty($slots)) {
+            if (!self::tryAcquireAiSlot($slots, 2, 30)) {
+                return ['success' => false, 'error' => '服务器繁忙，请稍后再试（AI 请求排队超时）'];
+            }
         }
-        return self::callOpenAI($cfg, $messages, $maxTokens, $timeout);
+        try {
+            if ($cfg['provider'] === 'anthropic') {
+                return self::callAnthropic($cfg, $messages, $maxTokens, $timeout);
+            }
+            return self::callOpenAI($cfg, $messages, $maxTokens, $timeout);
+        } finally {
+            self::releaseAiSlots($slots);
+        }
+    }
+
+    private static function &aiSlotHandles(): array
+    {
+        static $handles = [];
+        return $handles;
+    }
+
+    private static function tryAcquireAiSlot(array &$handles, int $maxSlots = 2, int $waitSec = 30): bool
+    {
+        $dir = dirname(Database::getFilePath('settings.json')) . '/.ai-slots';
+        if (!is_dir($dir)) @mkdir($dir, 0750, true);
+        $deadline = microtime(true) + $waitSec;
+        while (true) {
+            for ($i = 0; $i < $maxSlots; $i++) {
+                $fh = @fopen($dir . '/slot' . $i . '.lock', 'c');
+                if ($fh === false) continue;
+                if (@flock($fh, LOCK_EX | LOCK_NB)) {
+                    $handles[$i] = $fh;
+                    return true;
+                }
+                @fclose($fh);
+            }
+            if (microtime(true) >= $deadline) return false;
+            usleep(200000);
+        }
+    }
+
+    private static function releaseAiSlots(array &$handles): void
+    {
+        foreach ($handles as $fh) {
+            if (is_resource($fh)) { @flock($fh, LOCK_UN); @fclose($fh); }
+        }
+        $handles = [];
     }
 
     /** 测试连接：发送一个极小请求 */
@@ -634,6 +678,62 @@ class AIClient
         $text = self::extractRecognizedText($raw);
         if ($text === '') return ['success' => false, 'error' => 'AI 没有识别出内容，请重试或改用文字输入'];
         return ['success' => true, 'text' => $text];
+    }
+
+    /**
+     * 2.6.0 饿了么菜单：识别菜单图片为结构化条目数组。
+     * 缺失日期/时间/菜名时允许留空，由用户在日程表里补充；不臆造内容。
+     *
+     * @return array{success:bool,items?:array,error?:string}
+     */
+    public static function recognizeMenu($classId, $dataUrl)
+    {
+        $cfg = self::getConfig($classId);
+        if ($cfg === null) return self::unavailableError();
+        $today = date('Y-m-d');
+        $weekday = ['日', '一', '二', '三', '四', '五', '六'][(int)date('w')];
+        $prompt = "请识别图片中的菜单/食谱安排，提取成结构化日程。今天是 {$today}（周{$weekday}），可据此推断「明天」「周五」等相对日期。\n"
+            . "要求：\n"
+            . "1. 只输出 JSON 数组（不要代码块、不要解释）。每个元素格式："
+            . "{\"date\":\"YYYY-MM-DD 或空字符串\",\"time\":\"HH:mm 或空字符串\",\"meal\":\"午餐/晚餐/早餐等或空字符串\",\"dishes\":[\"菜名1\",\"菜名2\"]}。\n"
+            . "2. 图片里没有的日期、时间、餐次不要编造，留空字符串；菜名必须来自图片，看不清的用「□」占位。\n"
+            . "3. 如果某天有多餐，拆成多条；如果只有菜名没有日期时间，也输出一条并把日期时间留空。\n"
+            . "4. JSON 字符串内的引号需转义。";
+        $r = self::callVisionConfig($cfg, $dataUrl, $prompt, 4096, 90);
+        if (empty($r['success'])) return $r;
+        $raw = trim((string)($r['content'] ?? ''));
+        $raw = preg_replace('/^```[a-zA-Z0-9_-]*\s*/', '', $raw);
+        $raw = preg_replace('/\s*```$/', '', (string)$raw);
+        $raw = trim((string)$raw);
+        $data = json_decode($raw, true);
+        if (!is_array($data)) {
+            $lb = strpos($raw, '[');
+            $rb = strrpos($raw, ']');
+            if ($lb !== false && $rb !== false && $rb > $lb) {
+                $data = json_decode(substr($raw, $lb, $rb - $lb + 1), true);
+            }
+        }
+        if (is_array($data) && isset($data['items']) && is_array($data['items'])) $data = $data['items'];
+        if (!is_array($data)) return ['success' => false, 'error' => 'AI 返回格式无法解析，请重试或改用 CSV 导入'];
+        $items = [];
+        foreach ($data as $row) {
+            if (!is_array($row)) continue;
+            $dishes = $row['dishes'] ?? ($row['菜品'] ?? []);
+            if (is_string($dishes)) {
+                $dishes = preg_split('/[|\r\n]+/u', $dishes) ?: [];
+            }
+            if (!is_array($dishes)) $dishes = [];
+            $dishes = array_values(array_filter(array_map(function ($d) {
+                return trim(preg_replace('/\s+/u', ' ', (string)$d));
+            }, $dishes), 'strlen'));
+            $date = trim((string)($row['date'] ?? ($row['日期'] ?? '')));
+            $time = trim((string)($row['time'] ?? ($row['时间'] ?? '')));
+            $meal = trim((string)($row['meal'] ?? ($row['餐次'] ?? '')));
+            if ($date === '' && $time === '' && $meal === '' && !$dishes) continue;
+            $items[] = ['date' => $date, 'time' => $time, 'meal' => $meal, 'dishes' => $dishes];
+        }
+        if (!$items) return ['success' => false, 'error' => 'AI 没有识别出菜单内容，请重试或手动添加'];
+        return ['success' => true, 'items' => $items];
     }
 
     /**

@@ -152,7 +152,7 @@ function historySanitizeHtml($html) {
                     }
                 } elseif (preg_match('/\Ahttps?:\/\//i', $value)) {
                     $keep = true;
-                } elseif (preg_match('/\Aupload\.php\?class_id=[A-Za-z0-9][A-Za-z0-9_-]*&(?:amp;)?file=[a-f0-9]{32}\.(?:jpg|png|webp)\z/Di', $value)) {
+                } elseif (preg_match('/\Aupload\.php\?class_id=[A-Za-z0-9][A-Za-z0-9_-]*&(?:amp;)?file=[a-f0-9]{32}\.(?:jpg|png|webp)(?:&(?:amp;)?sig=[A-Za-z0-9_-]+)?\z/Di', $value)) {
                     $keep = true;
                 }
             } elseif ($tag === 'img' && in_array($lower, ['alt', 'width', 'height'], true)) {

@@ -22,6 +22,13 @@ var lastWords = (typeof DISPLAY_WORDS !== 'undefined' && DISPLAY_WORDS) ? DISPLA
 var lastHomework = (typeof DISPLAY_HOMEWORK !== 'undefined' && DISPLAY_HOMEWORK) ? DISPLAY_HOMEWORK : { date: '', items: [] };
 /* 公告数据：轮询时只有内容/颜色/ID 变化才重建跑马灯，避免每分钟把正在滚的公告打回开头 */
 var lastAnnouncement = (typeof DISPLAY_ANNOUNCEMENT !== 'undefined') ? DISPLAY_ANNOUNCEMENT : null;
+/* 2.6.0 饿了么菜单：最近未来一餐 */
+var lastMenu = (typeof DISPLAY_MENU !== 'undefined') ? DISPLAY_MENU : null;
+function menuFingerprint(m) {
+    if (!m) return 'none';
+    return (m.id || '') + '|' + (m.date || '') + '|' + (m.time || '') + '|' + (m.meal || '') + '|' + (m.dishes || []).join(',');
+}
+var lastMenuFp = menuFingerprint(lastMenu);
 function announcementFingerprint(a) {
     if (!a) return 'none';
     return (a.id || '') + '|' + (a.content || '') + '|' + (a.color || '');
@@ -587,6 +594,15 @@ function refresh() {
                     if (homeworkFingerprint(newHw) !== homeworkFingerprint(lastHomework)) {
                         lastHomework = newHw;
                         renderHomework(newHw);
+                    }
+                }
+                // 2.6.0 菜单：有变化才重绘
+                if (Object.prototype.hasOwnProperty.call(data, 'menu')) {
+                    var newMenu = data.menu || null;
+                    if (menuFingerprint(newMenu) !== lastMenuFp) {
+                        lastMenu = newMenu;
+                        lastMenuFp = menuFingerprint(newMenu);
+                        renderMenu(newMenu);
                     }
                 }
                 var newGallery = data.gallery || [];                if (galleryDiffFingerprint(newGallery) !== galleryDiffFingerprint(gallery)) {
@@ -1238,13 +1254,113 @@ function fitHomework() {
 let _marqueeResizeTimer = null;
 window.addEventListener('resize', () => {
     clearTimeout(_marqueeResizeTimer);
-    _marqueeResizeTimer = setTimeout(function() { fitWords(); fitWordMarquees(); fitSentences(); }, 150);
+    _marqueeResizeTimer = setTimeout(function() { fitWords(); fitWordMarquees(); fitSentences(); startMenuScroll(); }, 150);
 });
 
 function escHtml(s) {
     return String(s == null ? '' : s)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+/* =========================================================
+   2.6.0 饿了么菜单渲染 / 竖向自动滚动 / 折叠 / 拖拽
+   ========================================================= */
+var _menuScrollHandle = null;
+function stopMenuScroll() {
+    if (_menuScrollHandle) { cancelAnimationFrame(_menuScrollHandle.raf); _menuScrollHandle = null; }
+}
+function startMenuScroll() {
+    stopMenuScroll();
+    var box = document.getElementById('dMenuDishes');
+    if (!box) return;
+    box.scrollTop = 0;
+    var max = box.scrollHeight - box.clientHeight;
+    box.classList.toggle('is-overflow', max > 4);
+    if (max <= 4) return;
+    var speed = 18, pos = 0, dir = 1, last = performance.now(), pauseUntil = 0;
+    var st = {};
+    var tick = function(now) {
+        if (_menuScrollHandle !== st) return;
+        if (document.hidden) { _menuScrollHandle.raf = requestAnimationFrame(tick); return; }
+        var dt = Math.min(0.1, (now - last) / 1000); last = now;
+        if (now < pauseUntil) { _menuScrollHandle.raf = requestAnimationFrame(tick); return; }
+        pos += dir * speed * dt;
+        if (pos >= max) { pos = max; dir = -1; pauseUntil = now + 1400; }
+        else if (pos <= 0) { pos = 0; dir = 1; pauseUntil = now + 1400; }
+        box.scrollTop = pos;
+        _menuScrollHandle.raf = requestAnimationFrame(tick);
+    };
+    _menuScrollHandle = st;
+    _menuScrollHandle.raf = requestAnimationFrame(tick);
+}
+function renderMenu(m) {
+    var body = document.getElementById('dMenuBody');
+    if (!body) return;
+    if (!m) {
+        body.innerHTML = '<div class="d-placeholder">暂无菜单安排</div>';
+        stopMenuScroll();
+        return;
+    }
+    var html = '<div class="d-menu-meta"><span class="d-menu-date">' + escHtml((m.date || '') + ' 周' + (m.weekday || '')) + '</span>'
+        + '<span class="d-menu-time">' + escHtml((m.time || '') + (m.meal ? ' · ' + m.meal : '')) + '</span></div>'
+        + '<div class="d-menu-dishes" id="dMenuDishes">';
+    (m.dishes || []).forEach(function(d) { html += '<div class="d-menu-dish">' + escHtml(d) + '</div>'; });
+    html += '</div>';
+    body.innerHTML = html;
+    setTimeout(startMenuScroll, 60);
+}
+function postLayout(fields) {
+    try {
+        var fd = new FormData();
+        fd.append('action', 'save_layout');
+        Object.keys(fields).forEach(function(k) { fd.append(k, String(fields[k])); });
+        fd.append('csrf_token', (typeof CSRF_TOKEN !== 'undefined' ? CSRF_TOKEN : ''));
+        var token = new URLSearchParams(location.search).get('token');
+        var url = 'display.php' + (DISPLAY_CID ? '?id=' + encodeURIComponent(DISPLAY_CID) : '');
+        if (token) url += (url.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent(token);
+        fetch(url, { method: 'POST', body: fd, cache: 'no-store' }).catch(function() {});
+    } catch (e) {}
+}
+function toggleMenuPane() {
+    var collapsed = !root.classList.contains('menu-collapsed');
+    root.classList.toggle('menu-collapsed', collapsed);
+    postLayout({ menu_collapsed: collapsed ? '1' : '0' });
+    if (!collapsed) setTimeout(startMenuScroll, 60);
+    setTimeout(function() { fitWords(); fitWordMarquees(); fitSentences(); fitHomework(); }, 60);
+}
+window.toggleMenuPane = toggleMenuPane;
+function initMenuDivider() {
+    var divider = document.getElementById('menuDivider');
+    if (!divider) return;
+    var startX = null, startPct = null;
+    function clamp(v) { return Math.max(14, Math.min(45, v)); }
+    function apply(pct) { root.style.setProperty('--menu-width', pct + '%'); }
+    divider.addEventListener('pointerdown', function(ev) {
+        ev.preventDefault();
+        startX = ev.clientX;
+        startPct = parseFloat(getComputedStyle(root).getPropertyValue('--menu-width')) || 24;
+        divider.classList.add('dragging');
+        divider.setPointerCapture(ev.pointerId);
+    });
+    divider.addEventListener('pointermove', function(ev) {
+        if (startX === null) return;
+        var pct = clamp(startPct + ((startX - ev.clientX) / window.innerWidth) * 100);
+        apply(pct);
+        setTimeout(startMenuScroll, 0);
+    });
+    divider.addEventListener('pointerup', function(ev) {
+        if (startX === null) return;
+        divider.classList.remove('dragging');
+        var pct = clamp(startPct + ((startX - ev.clientX) / window.innerWidth) * 100);
+        apply(pct);
+        postLayout({ menu_pct: Math.round(pct * 10) / 10 });
+        startX = null;
+        setTimeout(function() { startMenuScroll(); fitWords(); fitWordMarquees(); fitSentences(); fitHomework(); }, 50);
+    });
+    divider.addEventListener('pointercancel', function() {
+        divider.classList.remove('dragging'); startX = null;
+    });
 }
 
 /* =========================================================
@@ -1400,6 +1516,7 @@ function submitPassword() {
    ========================================================= */
 function init() {
     initDivider();
+    initMenuDivider();
 
     if (!isContentView) {
         // 选择页/口令页：无需轮询
@@ -1407,6 +1524,8 @@ function init() {
     }
 
     setupMarquee();
+    renderMenu(lastMenu);
+    setTimeout(startMenuScroll, 120);
     if (!document.hidden) startPolling();
     // 从上次轮播位置继续（图集一致时才生效）
     loadGalleryState();

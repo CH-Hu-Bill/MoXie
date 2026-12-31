@@ -441,14 +441,59 @@ function prefetchPage(event) {
     hint.as = 'document';
     document.head.appendChild(hint);
 }
-document.addEventListener('pointerover', prefetchPage, { passive: true });
-document.addEventListener('focusin', prefetchPage);
-document.addEventListener('touchstart', prefetchPage, { passive: true });
+// 2.6.0：移除自动预取。单进程 php -S 下悬停/触摸预取会和真正导航抢唯一进程，
+// 造成“点返回/点卡片要卡一两秒”的体感；弱网下也浪费流量。
+// prefetchPage 函数保留，若后续升级多进程可显式按需启用。
 
 // ---------- 关闭模态框（点击背景），在脚本加载时立即执行 ----------
 document.querySelectorAll('.modal').forEach(m => {
     m.addEventListener('click', e => { if (e.target === m) m.classList.remove('active'); });
 });
+
+// ---------- 2.6.0：AI 重请求排队等待提醒 ----------
+// AI 请求若超过 1.2 秒仍未返回，提示用户正在排队等待（服务端并发上限 2，最长等 30 秒）。
+(function() {
+    if (window.__lwAiFetchWrapped || typeof window.fetch !== 'function') return;
+    window.__lwAiFetchWrapped = true;
+    var origFetch = window.fetch.bind(window);
+    function isAiRequest(input, init) {
+        try {
+            var body = init && init.body;
+            var action = '';
+            if (body && typeof FormData !== 'undefined' && body instanceof FormData) {
+                action = String(body.get('action') || '');
+            } else if (body && typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
+                action = String(body.get('action') || '');
+            } else if (typeof body === 'string') {
+                var m = body.match(/action=([^&]+)/);
+                if (m) action = decodeURIComponent(m[1]);
+            }
+            return /(^|_)ai($|_)|recognize|translate_quote|batch_ai_preview/i.test(action);
+        } catch (e) { return false; }
+    }
+    window.fetch = function(input, init) {
+        if (!isAiRequest(input, init)) return origFetch(input, init);
+        var settled = false;
+        var notified = false;
+        var timer = setTimeout(function() {
+            if (settled || notified) return;
+            notified = true;
+            if (typeof showToast === 'function') showToast('服务器繁忙，正在排队等待…', 'warn');
+        }, 1200);
+        var p = origFetch(input, init);
+        // fetch 在收到响应头时即 resolve：AI 正常开始处理时服务端会立即发送保活响应头，
+        // 只有请求还在排队/被服务器阻塞时才会超过 1.2 秒仍未收到响应头。
+        p.then(function() {
+            settled = true;
+            clearTimeout(timer);
+            if (notified && typeof showToast === 'function') showToast('已轮到处理', '');
+        }, function() {
+            settled = true;
+            clearTimeout(timer);
+        });
+        return p;
+    };
+})();
 
 // ---------- 数组乱序 (Fisher-Yates，原地打乱) ----------
 function shuffleArray(arr) {

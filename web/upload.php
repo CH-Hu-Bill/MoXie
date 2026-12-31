@@ -184,6 +184,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') uploadJsonError('请求方法不支�
 // POST 请求（上传图片）需要班级鉴权
 if (!isClassAuthenticated($classId, $classes[$classId])) uploadJsonError('班级鉴权已失效，请重新进入班级', 403);
 requireCsrf();
+if (session_status() === PHP_SESSION_ACTIVE) session_write_close(); // 释放会话锁，图片上传不阻塞同会话其它请求
 if (!isset($_FILES['image']) || !is_array($_FILES['image'])) uploadJsonError('请选择图片');
 $file = $_FILES['image'];
 if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {

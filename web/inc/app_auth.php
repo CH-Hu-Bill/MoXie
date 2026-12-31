@@ -84,6 +84,13 @@ function appClassVersion($class) {
     return 'p:' . hash('sha256', (string)($class['password_hash'] ?? ''));
 }
 
+/** 用户是否为该班史官（管理员在后台指定，可多班） */
+function appIsHistorian($userId, $classId): bool {
+    $user = Database::getUser((string)$userId);
+    if (!is_array($user)) return false;
+    return in_array((string)$classId, array_map('strval', (array)($user['historian_classes'] ?? [])), true);
+}
+
 function appRequireClass($userId, $classId) {
     $classes = Database::getClasses();
     if (!isset($classes[$classId])) appError('班级不存在');

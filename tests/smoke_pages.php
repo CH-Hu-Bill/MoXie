@@ -32,6 +32,7 @@ $pages = [
     'history_book.php' => 200,
     'settings.php' => 200,
     'homework.php' => 200,
+    'menu.php' => 200,
     'display.php' => 200,
     'games.php' => 200,
     'help.php' => 200,

@@ -90,6 +90,7 @@ if (reqGet('json') === '1') {
 if (isset($_POST['action']) && $_POST['action'] === 'save_gallery') {
     header('Content-Type: application/json; charset=UTF-8');
     requireCsrf();
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close(); // 释放会话锁，允许并发分片上传
     $image = $_FILES['image'] ?? null;
     if (!$image || ($image['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
         echo json_encode(['success' => false, 'error' => '请选择图片']); exit;
@@ -145,8 +146,10 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_gallery') {
     $compressRequested = reqPost('compress') === '1';
     $compressQuality = (int)reqPost('compress_quality', '80');
     $compressFields = [];
-    if ($isMp4 && !$liveFile && $compressRequested) {
-        $compressFields = galleryCompressAfterUpload($classId, $filename, (int)($image['size'] ?? 0), $compressQuality);
+    if ($isMp4 && !$liveFile) {
+        $compressFields = $compressRequested
+            ? galleryCompressAfterUpload($classId, $filename, (int)($image['size'] ?? 0), $compressQuality)
+            : galleryCompatAfterUpload($classId, $filename);
     }
 
     $id = bin2hex(random_bytes(16));
@@ -196,6 +199,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'compress_tick') {
     header('Content-Type: application/json; charset=UTF-8');
     header('Cache-Control: no-store');
     requireCsrf();
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close(); // 释放会话锁，允许并发分片上传
 
     $countPending = function () use ($classId) {
         $list = Database::getClassData($classId, 'gallery');
@@ -235,6 +239,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'compress_tick') {
                 'id' => (string)($it['id'] ?? ''),
                 'image' => (string)($it['image'] ?? ''),
                 'quality' => (int)($it['compression_quality'] ?? 80),
+                'compression_auto' => (string)($it['compression_auto'] ?? ''),
             ];
             return $latest;
         }
@@ -249,7 +254,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'compress_tick') {
     $status = 'done';
     $error = '';
     try {
-        $fields = galleryCompressVideo($classId, $claimed, $claimed['quality'], 15);
+        $fields = galleryCompressVideo($classId, ['id' => $claimed['id'], 'image' => $claimed['image'], 'compression_auto' => $claimed['compression_auto'] ?? ''], $claimed['quality'], 15);
         // 压缩件替换正式文件并删除原视频（只保留压缩版）
         if (!galleryCompressApply($classId, $claimed['id'], $fields)) {
             throw new RuntimeException('压缩结果写入失败', 2);
@@ -318,6 +323,7 @@ function galleryChunkCleanup(string $classId, ?string $only = null): void {
 if (isset($_POST['action']) && $_POST['action'] === 'upload_chunk') {
     header('Content-Type: application/json; charset=UTF-8');
     requireCsrf();
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close(); // 释放会话锁，允许并发分片上传
     $uid = (string)reqPost('upload_id');
     if (!preg_match('/\A[a-f0-9]{32}\z/D', $uid)) { echo json_encode(['success' => false, 'error' => '分片参数无效']); exit; }
     $index = (int)reqPost('index');
@@ -337,6 +343,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'upload_chunk') {
 if (isset($_POST['action']) && $_POST['action'] === 'upload_cancel') {
     header('Content-Type: application/json; charset=UTF-8');
     requireCsrf();
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close(); // 释放会话锁，允许并发分片上传
     $uid = (string)reqPost('upload_id');
     if (!preg_match('/\A[a-f0-9]{32}\z/D', $uid)) { echo json_encode(['success' => false, 'error' => '分片参数无效']); exit; }
     galleryChunkCleanup($classId, $uid);
@@ -346,6 +353,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'upload_cancel') {
 if (isset($_POST['action']) && $_POST['action'] === 'upload_finish') {
     header('Content-Type: application/json; charset=UTF-8');
     requireCsrf();
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close(); // 释放会话锁，允许并发分片上传
     $uid = (string)reqPost('upload_id');
     if (!preg_match('/\A[a-f0-9]{32}\z/D', $uid)) { echo json_encode(['success' => false, 'error' => '分片参数无效']); exit; }
     $total = (int)reqPost('total');
@@ -388,10 +396,12 @@ if (isset($_POST['action']) && $_POST['action'] === 'upload_finish') {
     }
     galleryChunkCleanup($classId, $uid);
 
-    // 2.2：分片上传（大视频）同样支持压缩入队
+    // 2.6.0：分片上传支持手动压缩入队；未选压缩时自动检测非 H.264 并兼容转码
     $compressFields = [];
     if (reqPost('compress') === '1') {
         $compressFields = galleryCompressAfterUpload($classId, $filename, (int)$size, (int)reqPost('compress_quality', '80'));
+    } else {
+        $compressFields = galleryCompatAfterUpload($classId, $filename);
     }
 
     $id = bin2hex(random_bytes(16));
@@ -428,6 +438,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
 if (isset($_POST['action']) && $_POST['action'] === 'update_gallery') {
     header('Content-Type: application/json; charset=UTF-8');
     requireCsrf();
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close(); // 释放会话锁，允许并发分片上传
     $id = reqPost('id');
     if (!preg_match('/\A[a-f0-9]{32}\z/D', $id)) { echo json_encode(['success' => false, 'error' => '无效ID']); exit; }
     $desc = sanitizePlainText(reqPost('description'));
@@ -452,6 +463,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'update_gallery') {
 if (isset($_POST['action']) && $_POST['action'] === 'delete_gallery') {
     header('Content-Type: application/json; charset=UTF-8');
     requireCsrf();
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close(); // 释放会话锁，允许并发分片上传
     $id = reqPost('id');
     if (!preg_match('/\A[a-f0-9]{32}\z/D', $id)) { echo json_encode(['success' => false, 'error' => '无效ID']); exit; }
     $removed = null;
@@ -624,8 +636,8 @@ body.lb-open #galSortBtn { display: none !important; }
 </style>
 <div class="content">
     <!-- 上传弹窗（S6）：右下角 + 打开，支持单文件/多文件 -->
-    <div id="uploadModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:6200;align-items:center;justify-content:center;padding:20px;">
-        <div class="card" style="width:100%;max-width:680px;max-height:calc((100vh - 64px) * var(--lw-zoom-inv, 1));overflow:hidden;padding:20px;display:flex;flex-direction:column;">
+    <div id="uploadModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:6200;align-items:center;justify-content:center;padding:clamp(18px,5vh,56px) 16px;box-sizing:border-box;">
+        <div class="card" style="width:100%;max-width:680px;max-height:min(82dvh, calc((100dvh - 96px) * var(--lw-zoom-inv, 1)));overflow:hidden;padding:20px;display:flex;flex-direction:column;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex:0 0 auto;">
                 <h3 style="font-family:var(--font-heading);font-size:19px;margin:0;">上传到图集</h3>
             </div>
@@ -1064,8 +1076,8 @@ function openLightbox(url, id, isMp4, thumbUrl) {
                 try {
                     if (video.readyState >= 3 || video.currentTime > 0.05) return;
                 } catch (e) {}
-                showVideoFallback('可能是视频编码为 H.265（HEVC）或分辨率过高（如 4K60），当前浏览器/本机缺少对应硬件解码能力。');
-            }, 8000);
+                showVideoFallback('可能是视频编码为 H.265（HEVC）或分辨率过高（如 4K60），当前浏览器/本机缺少对应硬件解码能力。服务器会自动尝试转为 H.264 兼容版本；也可以先下载后观看。');
+            }, 5000);
         };
         video.onerror = function() {
             if (myToken !== lbToken) return;
@@ -1940,22 +1952,47 @@ async function uploadChunkedGallery(file, desc, multi, compress, quality) {
     }
 
     try {
-        for (var i = 0; i < total; i++) {
-            if (uploadJob.cancelled) throw makeCancelledError();
-            var blob = file.slice(i * CHUNK, Math.min(file.size, (i + 1) * CHUNK));
-            var fd = new FormData();
-            fd.append('action', 'upload_chunk');
-            fd.append('upload_id', uid);
-            fd.append('index', String(i));
-            fd.append('total', String(total));
-            fd.append('chunk', blob, 'part');
-            fd.append('csrf_token', csrf);
-            var res = await postWithAbort(fd, 120000);
-            var r = null;
-            try { r = JSON.parse(res.txt); } catch (e) { throw new Error('服务器响应异常（HTTP ' + res.resp.status + '）'); }
-            if (!r.success) throw new Error(r.error || ('第 ' + (i + 1) + ' 片上传失败'));
-            if (hint) hint.textContent = file.name + '：' + Math.round((i + 1) / total * 100) + '%（' + (i + 1) + '/' + total + ' 片）';
+        // 2.6.0：3 路并发分片上传 + 单片重试，跑满带宽
+        var nextIndex = 0, doneCount = 0, failed = false;
+        async function chunkWorker() {
+            while (true) {
+                if (uploadJob.cancelled) throw makeCancelledError();
+                if (failed) return;
+                var i = nextIndex++;
+                if (i >= total) return;
+                var blob = file.slice(i * CHUNK, Math.min(file.size, (i + 1) * CHUNK));
+                var lastErr = null;
+                for (var attempt = 0; attempt < 3; attempt++) {
+                    if (uploadJob.cancelled) throw makeCancelledError();
+                    var fd = new FormData();
+                    fd.append('action', 'upload_chunk');
+                    fd.append('upload_id', uid);
+                    fd.append('index', String(i));
+                    fd.append('total', String(total));
+                    fd.append('chunk', blob, 'part');
+                    fd.append('csrf_token', csrf);
+                    try {
+                        var res = await postWithAbort(fd, 120000);
+                        var r = null;
+                        try { r = JSON.parse(res.txt); } catch (e) { throw new Error('服务器响应异常（HTTP ' + res.resp.status + '）'); }
+                        if (!r.success) throw new Error(r.error || ('第 ' + (i + 1) + ' 片上传失败'));
+                        doneCount++;
+                        if (hint) hint.textContent = file.name + '：' + Math.round(doneCount / total * 100) + '%（' + doneCount + '/' + total + ' 片）';
+                        lastErr = null;
+                        break;
+                    } catch (e) {
+                        lastErr = e;
+                        if (uploadJob.cancelled) throw makeCancelledError();
+                        if (attempt < 2) await new Promise(function(resolve) { setTimeout(resolve, 400 * (attempt + 1)); });
+                    }
+                }
+                if (lastErr) throw lastErr;
+            }
         }
+        var workers = Math.min(3, Math.max(1, total));
+        var workerPromises = [];
+        for (var w = 0; w < workers; w++) workerPromises.push(chunkWorker().catch(function(e) { failed = true; throw e; }));
+        await Promise.all(workerPromises);
         if (uploadJob.cancelled) throw makeCancelledError();
         if (hint) hint.textContent = file.name + '：正在拼装与校验…';
         var fd2 = new FormData();

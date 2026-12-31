@@ -54,6 +54,43 @@ foreach ($classes as $classId => $class) {
     $gallery = Database::getClassData($classId, 'gallery');
     if (!is_array($gallery)) $gallery = [];
 
+    // 2.6.0：扫描存量视频编码，自动把 HEVC/H.265 等不兼容视频加入兼容转码队列。
+    // 探测结果写入 video_codec，后续每轮不再重复 ffprobe。
+    $queuedCompat = 0;
+    foreach ($gallery as $it) {
+        if ((time() - $startTime) > $budget) break;
+        if (!is_array($it) || ($it['type'] ?? '') !== 'video') continue;
+        if (($it['compression_status'] ?? '') !== '' || !empty($it['video_codec'])) continue;
+        $img = (string)($it['image'] ?? '');
+        if ($img === '') continue;
+        $path = Database::getUploadedImagePath($classId, $img);
+        if ($path === null) continue;
+        $codec = galleryCompressProbeCodec($path);
+        if ($codec === '') continue;
+        $gid = (string)($it['id'] ?? '');
+        $needQueue = ($codec !== 'h264');
+        Database::updateClassData($classId, 'gallery', function ($latest) use ($gid, $codec, $needQueue) {
+            if (!is_array($latest)) return null;
+            foreach ($latest as $i => $row) {
+                if (!is_array($row) || (string)($row['id'] ?? '') !== $gid) continue;
+                $latest[$i]['video_codec'] = $codec;
+                if ($needQueue && (string)($row['compression_status'] ?? '') === '') {
+                    $latest[$i]['compression_status'] = 'pending';
+                    $latest[$i]['compression_quality'] = 88;
+                    $latest[$i]['compression_auto'] = '1';
+                }
+                return $latest;
+            }
+            return null;
+        });
+        if ($needQueue) $queuedCompat++;
+    }
+    if ($queuedCompat > 0) {
+        fwrite(STDOUT, "queued {$queuedCompat} non-h264 video(s) for compatibility transcode\n");
+        $gallery = Database::getClassData($classId, 'gallery');
+        if (!is_array($gallery)) $gallery = [];
+    }
+
     foreach ($gallery as $item) {
         if ((time() - $startTime) > $budget) break;
         if (($item['compression_status'] ?? '') !== 'pending') continue;

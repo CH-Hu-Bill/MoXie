@@ -69,9 +69,9 @@ $historyOpDate = function (array $t) use ($taskMeta): string { return $taskMeta(
 
 $completedTasks = array_filter($tasks, function($t) use ($searchQ, $words, $taskMeta, $today) {
     if (($t['status'] ?? '') !== 'completed' && ($t['status'] ?? '') !== 'cancelled') return false;
-    // 2.5.0：历史记录不含今天（今天还未结束）；按最后操作日期判断
+    // 2.6.0：历史记录包含今天（今日已完成/已取消任务需要正常显示）；未来日期不显示
     $m = $taskMeta($t);
-    if ($m['op_date'] === '' || $m['op_date'] >= $today) return false;
+    if ($m['op_date'] === '' || $m['op_date'] > $today) return false;
     if ($searchQ === '') return true;
     static $wmap = null; if ($wmap === null) { $wmap = []; foreach ($words as $w) $wmap[(string)$w['id']] = $w; }
     foreach (($t['word_ids'] ?? []) as $wid) {
@@ -103,7 +103,7 @@ krsort($tasksByDate);
 $selectedDate = reqGet('date');
 if (!preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $selectedDate)) $selectedDate = '';
 if ($selectedDate === '' && $selectedTask !== null) $selectedDate = $historyOpDate($selectedTask);
-if ($selectedDate !== '' && ($selectedDate >= $today || !isset($tasksByDate[$selectedDate]))) $selectedDate = '';
+if ($selectedDate !== '' && ($selectedDate > $today || !isset($tasksByDate[$selectedDate]))) $selectedDate = '';
 
 // 日历所在月份：?month=YYYY-MM，否则跟随选中日期 / 当月
 $calMonth = reqGet('month');
@@ -194,20 +194,21 @@ if ($selectedTask) {
         }
         .hist-cal-legend .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--red); }
         .hist-task-head { border-top: none; }
-        /* 窄屏：恢复为整列竖排（公共样式把 sidebar 变成了横向滚动条，会压扁日历） */
-        @media (max-width: 720px) {
-            .hist-side { width: 100%; max-height: none; display: flex; flex-direction: column; overflow: visible; border-right: none; border-bottom: 2px solid var(--pencil); }
-            .hist-side .sidebar-header { display: block; }
-            .hist-cal { padding: 10px 12px; }
+        .hist-side { flex-basis: 300px; width: 300px; }
+        .hist-side .lw-side-group { margin-bottom: 8px; }
+        .hist-cal { padding: 2px 4px 8px; border-bottom: none; }
+        .hist-task-head { background: transparent; padding: 2px 4px 8px; border-bottom: 2px dashed var(--old-paper); }
+        @media (max-width: 900px) {
+            .hist-side { flex-basis: auto; width: 100%; }
             .hist-cal-grid { gap: 1px; }
         }
     </style>
-    <div class="content content-split">
-        <?php if ($searchQ !== ''): ?>
-        <div class="card-post-it mb-2" style="font-size:16px;">搜索 "<?php echo htmlspecialchars($searchQ); ?>" 的历史记录 <a href="history.php?id=<?php echo $classId; ?>" style="color:var(--red);text-decoration:none;margin-left:8px;">×清除</a></div>
-        <?php endif; ?>
-        <div class="sidebar hist-side">
-            <!-- 2.2：先用日历选日期，再在下面选当天的任务 -->
+    <div class="lw-split">
+        <aside class="lw-side-panel sidebar hist-side" aria-label="默写记录导航">
+            <!-- 2.6.0：手绘风悬浮侧栏 + 分组折叠 -->
+            <details class="lw-side-group" open>
+            <summary>日历</summary>
+            <div class="lw-side-children">
             <div class="hist-cal">
                 <div class="hist-cal-head">
                     <a class="hist-cal-nav" href="history.php?id=<?php echo $classId; ?>&month=<?php echo $calPrev; ?><?php echo $selectedDate !== '' ? '&date=' . $selectedDate : ''; ?>" aria-label="上个月">‹</a>
@@ -220,9 +221,10 @@ if ($selectedTask) {
                     <?php for ($d = 1; $d <= $calDaysInMonth; $d++):
                         $ds = $calMonth . '-' . str_pad((string)$d, 2, '0', STR_PAD_LEFT);
                         $has = isset($tasksByDate[$ds]);
-                        $selectable = $has && $ds < $today;
-                        $cls = 'hist-day' . ($has ? ' has-task' : '') . ($selectable ? '' : ' is-disabled') . ($ds === $selectedDate ? ' is-selected' : '') . ($ds === $today ? ' is-today' : '');
-                        if ($ds >= $today) $cls .= ' is-future';
+                        $isToday = ($ds === $today);
+                        $selectable = $has && $ds <= $today;
+                        $cls = 'hist-day' . ($has ? ' has-task' : '') . ($selectable ? '' : ' is-disabled') . ($ds === $selectedDate ? ' is-selected' : '') . ($isToday ? ' is-today' : '');
+                        if ($ds > $today) $cls .= ' is-future';
                     ?>
                         <?php if ($selectable): ?>
                             <a class="<?php echo $cls; ?>" href="history.php?id=<?php echo $classId; ?>&month=<?php echo $calMonth; ?>&date=<?php echo $ds; ?>"><?php echo $d; ?></a>
@@ -233,7 +235,12 @@ if ($selectedTask) {
                 </div>
                 <div class="hist-cal-legend"><span class="dot"></span>有记录</div>
             </div>
+            </div>
+            </details>
 
+            <details class="lw-side-group" open>
+            <summary>当天任务</summary>
+            <div class="lw-side-children">
             <div class="sidebar-header hist-task-head">
                 <?php if ($selectedDate !== ''): ?>
                     <?php echo $selectedDate; ?> · <?php echo count($dayTasks); ?> 个任务
@@ -268,8 +275,13 @@ if ($selectedTask) {
             <?php else: ?>
                 <div class="empty-state" style="padding:26px;"><div>请在左侧日历中选择日期</div></div>
             <?php endif; ?>
-        </div>
-        <div class="main-panel" id="mainPanel">
+            </div>
+            </details>
+        </aside>
+        <div class="lw-main-panel main-panel" id="mainPanel">
+            <?php if ($searchQ !== ''): ?>
+            <div class="card-post-it mb-2" style="font-size:16px;">搜索 "<?php echo htmlspecialchars($searchQ); ?>" 的历史记录 <a href="history.php?id=<?php echo $classId; ?>" style="color:var(--red);text-decoration:none;margin-left:8px;">×清除</a></div>
+            <?php endif; ?>
             <?php if (!$selectedTask): ?>
                 <div class="empty-state"><div class="icon"><svg width="50" height="50" viewBox="0 0 24 24" fill="none" stroke="#ccc" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></div><div><?php echo $selectedDate !== ''
                     ? '请选择 ' . htmlspecialchars($selectedDate) . ' 的任务'

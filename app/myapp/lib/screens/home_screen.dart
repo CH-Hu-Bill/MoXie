@@ -27,6 +27,7 @@ class _HomeScreenState extends State<HomeScreen> {
   int _currentIndex = 0;
   int _galleryCount = 0;
   bool _classExpiredHandled = false;
+  bool _classChecking = false;
   Timer? _classCheckTimer;
   final _studyKey = GlobalKey<StudyScreenState>();
   final _lifeKey = GlobalKey<LifeScreenState>();
@@ -199,9 +200,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _checkClassValidity() async {
     final auth = context.read<AuthProvider>();
+    if (_classChecking) return;
     if (auth.currentClassId != null && auth.currentClassId!.isNotEmpty) {
+      _classChecking = true;
       final ok = await auth.checkClassAuth(auth.currentClassId!);
-      if (ok || !mounted) return;
+      _classChecking = false;
+      // null=网络/服务暂时不可用，不弹口令失效；只有明确失效才弹
+      if (ok == true || ok == null || !mounted) return;
       _showClassExpiredDialog();
     }
   }

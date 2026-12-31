@@ -278,6 +278,9 @@ if ($isAuthed) {
                     Database::updateUser($uid, function($data) use ($delId) {
                         $data['class_ids'] = array_values(array_filter($data['class_ids'] ?? [], function($id) use ($delId) { return (string)$id !== $delId; }));
                         unset($data['class_auth_versions'][$delId], $data['wrong_words'][$delId]);
+                        if (isset($data['historian_classes']) && is_array($data['historian_classes'])) {
+                            $data['historian_classes'] = array_values(array_filter($data['historian_classes'], function($id) use ($delId) { return (string)$id !== $delId; }));
+                        }
                         return $data;
                     });
                 }
@@ -290,6 +293,82 @@ if ($isAuthed) {
                 $msg = '班级已删除';
             } else { $msg = '班级已变更，删除取消'; }
         } else { $msg = '班级名不匹配，删除取消'; }
+    }
+
+    // ===== 2.6.0 用户管理（APP 账号）：删除用户 / 指定班级史官 =====
+    if (isset($_POST['action']) && $_POST['action'] === 'delete_user') {
+        $uid = trim((string)reqPost('user_id'));
+        $target = preg_match('/\A[A-Za-z0-9][A-Za-z0-9_-]*\z/D', $uid) ? Database::getUser($uid) : null;
+        if ($target === null) {
+            $msg = '用户不存在';
+        } else {
+            $uname = (string)($target['name'] ?? $uid);
+            // 1) 撤销该用户全部登录令牌
+            try {
+                Database::updateTokens(function ($data) use ($uid) {
+                    if (!isset($data['tokens']) || !is_array($data['tokens'])) return null;
+                    $changed = false;
+                    foreach ($data['tokens'] as $hash => $rec) {
+                        if (is_array($rec) && (string)($rec['user_id'] ?? '') === $uid) { unset($data['tokens'][$hash]); $changed = true; }
+                    }
+                    return $changed ? $data : null;
+                });
+            } catch (Throwable $e) {}
+            // 2) 每个班级：删除个人列传 + 清理该用户上传的发音（文件一并删除）
+            foreach (Database::getClasses() as $cid => $c) {
+                try { Database::deleteClassData($cid, 'personal_history_' . $uid); } catch (Throwable $e) {}
+                try {
+                    $pron = Database::getClassData($cid, 'pronunciations');
+                    if (is_array($pron)) {
+                        $pronChanged = false;
+                        foreach ($pron as $wordId => $userMap) {
+                            if (!is_array($userMap) || !isset($userMap[$uid])) continue;
+                            $entry = $userMap[$uid];
+                            $file = is_array($entry) ? (string)($entry['file'] ?? '') : '';
+                            if ($file !== '' && preg_match('/\A[a-f0-9]{32}\.m4a\z/D', $file)) {
+                                $p = Database::getClassDir($cid) . '/pronunciations/' . $wordId . '/' . $file;
+                                if (is_file($p)) @unlink($p);
+                            }
+                            unset($pron[$wordId][$uid]);
+                            if (empty($pron[$wordId])) {
+                                $dir = Database::getClassDir($cid) . '/pronunciations/' . $wordId;
+                                if (is_dir($dir)) { foreach (glob($dir . '/*') ?: [] as $f) @unlink($f); @rmdir($dir); }
+                                unset($pron[$wordId]);
+                            }
+                            $pronChanged = true;
+                        }
+                        if ($pronChanged) Database::saveClassData($cid, 'pronunciations', $pron);
+                    }
+                } catch (Throwable $e) {}
+            }
+            // 3) 删除账号文件
+            Database::deleteUser($uid);
+            $msg = '用户「' . $uname . '」已删除（保留班级公共内容）';
+        }
+    }
+
+    if (isset($_POST['action']) && $_POST['action'] === 'set_historian') {
+        $uid = trim((string)reqPost('user_id'));
+        $target = preg_match('/\A[A-Za-z0-9][A-Za-z0-9_-]*\z/D', $uid) ? Database::getUser($uid) : null;
+        if ($target === null) {
+            $msg = '用户不存在';
+        } else {
+            $raw = $_POST['historian_classes'] ?? [];
+            if (!is_array($raw)) $raw = [];
+            $selected = [];
+            foreach ($raw as $cid) {
+                $cid = trim((string)$cid);
+                if ($cid !== '' && isset($classes[$cid]) && !in_array($cid, $selected, true)) $selected[] = $cid;
+            }
+            Database::updateUser($uid, function ($data) use ($selected) {
+                $data['historian_classes'] = array_values($selected);
+                return $data;
+            });
+            $uname = (string)($target['name'] ?? $uid);
+            $msg = $selected
+                ? '已更新「' . $uname . '」的史官职务（' . count($selected) . ' 个班级）'
+                : '已取消「' . $uname . '」的全部史官职务';
+        }
     }
 
     if (isset($_POST['action']) && $_POST['action'] === 'reset_password') {
@@ -583,72 +662,77 @@ if (!is_array($versionData)) $versionData = ['latest' => '1.0', 'history' => []]
 $versionHistory = array_reverse($versionData['history'] ?? []);
 ?><?php $pageTitle = '管理后台'; require 'inc/head.php'; ?>
 <style>
-/* ── S4 后台左侧导航 ── */
-.admin-shell { display: flex; gap: 18px; align-items: flex-start; }
-/* 2.2.x：左导航与右内容各自独立滚动（后台无顶部栏，高度按 100vh） */
+/* ── 2.6.0：共享悬浮侧边栏（手绘风） ── */
+.admin-shell { display: flex; gap: 18px; align-items: stretch; width: 100%; max-width: 1560px; margin: 0 auto; flex: 1 1 auto; min-height: 0; }
 .content.is-split {
-    /* flex 列：顶部的警告/消息卡片占自然高度，admin-shell 填满剩余空间并各自滚动 */
-    display: flex; flex-direction: column;
+    display: flex; flex-direction: column; gap: 10px;
     overflow: hidden; flex: none;
-    height: 100vh; max-height: 100vh; min-height: 0; padding: 0;
+    height: 100vh; height: 100dvh; max-height: 100dvh; min-height: 0;
+    padding: 12px 16px 14px; box-sizing: border-box;
 }
 .content.is-split > * { flex: 0 0 auto; }
-.content.is-split .admin-shell {
-    flex: 1 1 auto; min-height: 0; height: auto;
-    align-items: stretch; gap: 0; box-sizing: border-box;
-}
-.content.is-split .admin-side {
-    position: static; top: auto; height: auto; max-height: none; align-self: stretch;
-    box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain;
-    border-radius: 0; border-width: 0 2.5px 0 0; box-shadow: none;
-}
-.content.is-split .admin-main {
-    flex: 1 1 auto; min-width: 0; min-height: 0; height: auto;
-    overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; padding: 18px 20px 32px;
-}
 .admin-side {
-    position: sticky; top: 16px; flex: 0 0 210px; width: 210px;
-    max-height: calc(100vh - 32px); overflow-y: auto;
+    flex: 0 0 236px; width: 236px; align-self: stretch; min-height: 0;
+    max-height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    box-sizing: border-box;
     background: var(--white); border: 2.5px solid var(--pencil);
-    border-radius: var(--wobbly); box-shadow: var(--shadow-sm); padding: 14px 10px;
+    border-radius: var(--wobbly); box-shadow: var(--shadow-md); padding: 14px 12px;
 }
 .admin-side-brand {
-    font-family: var(--font-heading); font-size: 17px; padding: 0 8px 10px;
-    border-bottom: 2px dashed var(--old-paper); margin-bottom: 6px;
+    font-family: var(--font-heading); font-size: 20px; padding: 2px 6px 10px;
+    border-bottom: 2px dashed var(--old-paper); margin-bottom: 10px;
+    display: flex; align-items: center; gap: 6px;
 }
 .admin-side-group {
-    font-size: 13px; letter-spacing: 0.08em; color: #9a9a9a; padding: 10px 8px 4px;
+    font-size: 13px; letter-spacing: 0.08em; color: #7d766c; padding: 6px 4px;
 }
-.admin-side-link {
-    display: block; padding: 7px 10px; border-radius: var(--wobbly-sm);
-    color: var(--pencil); text-decoration: none; font-size: 16px;
-    border: 2px solid transparent; transition: background 0.12s, border-color 0.12s;
-}
-.admin-side-link:hover { background: var(--old-paper); }
-.admin-side-link.active { background: var(--post-it); border-color: var(--pencil); box-shadow: var(--shadow-sm); }
-.admin-side-details { margin: 0; }
+.admin-side-details { margin: 0 0 10px; border: 2px dashed var(--old-paper); border-radius: var(--wobbly-sm); padding: 8px 8px 6px; background: rgba(253,251,247,.55); }
 .admin-side-details > summary {
     list-style: none; cursor: pointer; user-select: none;
-    display: flex; align-items: center; justify-content: space-between;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-family: var(--font-heading); font-size: 15px; color: #7d766c;
+    padding: 2px 4px; min-height: 28px;
 }
 .admin-side-details > summary::-webkit-details-marker { display: none; }
 .admin-side-details > summary::after { content: '▾'; font-size: 14px; opacity: .65; }
 .admin-side-details:not([open]) > summary::after { content: '▸'; }
-.admin-side-children { padding-left: 6px; }
-.admin-side-foot { margin-top: 12px; padding-top: 10px; border-top: 2px dashed var(--old-paper); }
-.admin-main { flex: 1; min-width: 0; }
+.admin-side-children { display: flex; flex-direction: column; gap: 5px; padding: 4px 0 2px 4px; }
+.admin-side-link, .admin-side-brand-link {
+    display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px;
+    padding: 9px 12px; box-sizing: border-box; text-decoration: none;
+    border: 2px solid transparent; border-radius: var(--wobbly-sm);
+    color: var(--pencil); font-size: 17px; line-height: 1.35;
+    transition: background 0.12s, border-color 0.12s;
+}
+.admin-side-link svg { width: 16px; height: 16px; flex-shrink: 0; }
+.admin-side-link:hover { background: var(--old-paper); }
+.admin-side-link.active { background: var(--post-it); border-color: var(--pencil); box-shadow: 2px 2px 0 var(--pencil); font-weight: 700; }
+.admin-side-link.active::before { content: '▸ '; color: var(--red); }
+.admin-side-foot { margin-top: 10px; padding-top: 10px; border-top: 2px dashed var(--old-paper); }
+.admin-main {
+    flex: 1 1 auto; min-width: 0; min-height: 0; max-height: 100%;
+    overflow-y: auto; -webkit-overflow-scrolling: touch; box-sizing: border-box; padding: 2px 4px 24px;
+}
 .admin-sections { display: flex; flex-direction: column; }
 .admin-section { display: none; min-width: 0; }
 .admin-section.active { display: block; }
 /* 右侧只显示当前功能，避免所有卡片同时拉长页面 */
-#sec-overview { order: 1; } #sec-classes { order: 2; } #sec-trash { order: 3; }
-#sec-announce { order: 4; } #sec-display { order: 5; } #sec-app { order: 6; } #sec-games { order: 7; } #sec-update { order: 8; } #sec-ai { order: 9; }
-@media (max-width: 880px) {
+#sec-overview { order: 1; } #sec-classes { order: 2; } #sec-users { order: 3; } #sec-trash { order: 4; }
+#sec-announce { order: 5; } #sec-display { order: 6; } #sec-app { order: 7; } #sec-games { order: 8; } #sec-update { order: 9; } #sec-ai { order: 10; }
+.adm-user-row { border-bottom: 2px dashed var(--old-paper); padding: 14px 0; display: flex; flex-direction: column; gap: 10px; }
+.adm-user-row:last-child { border-bottom: none; }
+.adm-user-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.adm-user-name { font-family: var(--font-heading); font-size: 18px; color: var(--pencil); }
+.adm-user-meta { font-size: 14px; color: #8c8479; }
+.adm-user-forms { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.adm-hist-form { flex: 1 1 360px; border: 2px dashed var(--old-paper); border-radius: var(--wobbly-sm); padding: 8px 10px; background: var(--paper); }
+.adm-hist-checks { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 6px 0 8px; }
+.adm-check { display: inline-flex; align-items: center; gap: 5px; font-size: 15px; cursor: pointer; }
+@media (max-width: 900px) {
+    .content.is-split { height: auto; max-height: none; overflow: visible; min-height: 100dvh; padding: 12px; }
     .admin-shell { flex-direction: column; }
-    .admin-side { position: static; width: 100%; flex: none; }
-    .admin-side-nav { display: flex; flex-wrap: wrap; gap: 6px; }
-    .admin-side-group { display: none; }
-    .admin-side-link { border-color: var(--pencil); }
+    .admin-side { position: static; width: 100%; flex: none; max-height: none; overflow: visible; }
+    .admin-main { max-height: none; overflow: visible; padding: 0 0 24px; }
 }
 </style>
 </head>
@@ -681,12 +765,16 @@ $versionHistory = array_reverse($versionData['history'] ?? []);
 <aside class="admin-side">
     <div class="admin-side-brand"><?php echo lwIcon('book', 17); ?> 管理后台</div>
     <nav class="admin-side-nav">
-        <div class="admin-side-group">总览</div>
-        <a href="#sec-overview" class="admin-side-link"><?php echo lwIcon('chart', 17); ?> 概览</a>
-        <div class="admin-side-group">班级</div>
-        <a href="#sec-classes" class="admin-side-link"><?php echo lwIcon('school', 17); ?> 班级管理</a>
         <details class="admin-side-details" open>
-            <summary class="admin-side-group">内容</summary>
+            <summary>总览与班级</summary>
+            <div class="admin-side-children">
+                <a href="#sec-overview" class="admin-side-link"><?php echo lwIcon('chart', 17); ?> 概览</a>
+                <a href="#sec-classes" class="admin-side-link"><?php echo lwIcon('school', 17); ?> 班级管理</a>
+                <a href="#sec-users" class="admin-side-link"><?php echo lwIcon('user', 17); ?> 用户管理</a>
+            </div>
+        </details>
+        <details class="admin-side-details" open>
+            <summary>内容</summary>
             <div class="admin-side-children">
                 <a href="#sec-announce" class="admin-side-link"><?php echo lwIcon('megaphone', 17); ?> 公告管理</a>
                 <a href="#sec-display" class="admin-side-link"><?php echo lwIcon('monitor', 17); ?> 大屏设置</a>
@@ -694,7 +782,7 @@ $versionHistory = array_reverse($versionData['history'] ?? []);
             </div>
         </details>
         <details class="admin-side-details" open>
-            <summary class="admin-side-group">系统</summary>
+            <summary>系统</summary>
             <div class="admin-side-children">
                 <a href="#sec-ai" class="admin-side-link"><?php echo lwIcon('bot', 17); ?> AI 配置</a>
                 <a href="#sec-app" class="admin-side-link"><?php echo lwIcon('phone', 17); ?> APP 发布</a>
@@ -883,6 +971,56 @@ async function exitMaintenance() {
         </div>
         <?php endforeach; ?>
     <?php endif; ?>
+</div>
+
+<div class="card" id="sec-users" style="margin-bottom:16px;scroll-margin-top:60px;">
+    <h2 style="font-family:var(--font-heading);font-size:20px;margin-bottom:12px;border-bottom:2px solid var(--old-paper);padding-bottom:10px;"><?php echo lwIcon('user', 20); ?> 用户管理（APP 账号）</h2>
+    <p style="font-size:15px;color:var(--pencil);opacity:0.75;line-height:1.7;margin-bottom:10px;">
+        可删除 APP 用户账号（同时清理其个人列传、发音文件与登录令牌，保留班级公共内容）；也可指定用户为某些班级的史官（可多选），被指定的用户可在 APP「我的 → 职务」中编辑对应班级今天的班级史记。
+    </p>
+    <?php $adminUsers = Database::getAllUsers(); ?>
+    <?php if (empty($adminUsers)): ?>
+        <div class="empty-state"><p>暂无 APP 用户</p></div>
+    <?php else: foreach ($adminUsers as $uid => $u):
+        $uName = (string)($u['name'] ?? $uid);
+        $uHist = array_map('strval', (array)($u['historian_classes'] ?? []));
+        $uBound = array_map('strval', (array)($u['class_ids'] ?? []));
+        $boundNames = [];
+        foreach ($uBound as $bcid) if (isset($classes[$bcid])) $boundNames[] = (string)($classes[$bcid]['name'] ?? $bcid);
+    ?>
+    <div class="adm-user-row">
+        <div class="adm-user-head">
+            <span class="adm-user-name"><?php echo htmlspecialchars($uName, ENT_QUOTES, 'UTF-8'); ?></span>
+            <code class="tag" style="font-size:12px;"><?php echo htmlspecialchars((string)$uid, ENT_QUOTES, 'UTF-8'); ?></code>
+            <span class="adm-user-meta">已绑定班级：<?php echo $boundNames ? htmlspecialchars(implode('、', $boundNames), ENT_QUOTES, 'UTF-8') : '无'; ?></span>
+            <?php if ($uHist): ?><span class="adm-user-meta" style="color:var(--blue);">史官：<?php echo htmlspecialchars(implode('、', array_map(function($id) use ($classes) { return (string)($classes[$id]['name'] ?? $id); }, $uHist)), ENT_QUOTES, 'UTF-8'); ?></span><?php endif; ?>
+        </div>
+        <div class="adm-user-forms">
+            <form method="post" class="adm-hist-form">
+                <input type="hidden" name="action" value="set_historian">
+                <input type="hidden" name="user_id" value="<?php echo htmlspecialchars((string)$uid, ENT_QUOTES, 'UTF-8'); ?>">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+                <div style="font-size:14px;font-weight:700;color:var(--pencil);">指定史官班级</div>
+                <?php if (empty($classes)): ?>
+                    <div class="adm-user-meta" style="margin:6px 0;">暂无班级</div>
+                <?php else: ?>
+                <div class="adm-hist-checks">
+                    <?php foreach ($classes as $cid => $c): ?>
+                    <label class="adm-check"><input type="checkbox" name="historian_classes[]" value="<?php echo htmlspecialchars((string)$cid, ENT_QUOTES, 'UTF-8'); ?>" <?php echo in_array((string)$cid, $uHist, true) ? 'checked' : ''; ?>> <?php echo htmlspecialchars((string)($c['name'] ?? $cid), ENT_QUOTES, 'UTF-8'); ?></label>
+                    <?php endforeach; ?>
+                </div>
+                <?php endif; ?>
+                <button type="submit" class="btn btn-primary btn-sm">保存史官职务</button>
+            </form>
+            <form method="post" onsubmit="return confirm('确认删除用户「<?php echo htmlspecialchars(addslashes($uName), ENT_QUOTES, 'UTF-8'); ?>」？其个人列传、发音与登录状态都会被清理，班级公共内容保留。');" style="margin:0;">
+                <input type="hidden" name="action" value="delete_user">
+                <input type="hidden" name="user_id" value="<?php echo htmlspecialchars((string)$uid, ENT_QUOTES, 'UTF-8'); ?>">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+                <button type="submit" class="btn btn-danger btn-sm">删除用户</button>
+            </form>
+        </div>
+    </div>
+    <?php endforeach; endif; ?>
 </div>
 
 <div class="card" id="sec-games" style="margin-bottom:16px;scroll-margin-top:60px;">
@@ -1496,7 +1634,7 @@ foreach ($classes as $cid => $c) {
 .adm-acts { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .adm-mask { display:none; position:fixed; inset:0; z-index:9500; background:rgba(45,45,45,.46); align-items:center; justify-content:center; padding:24px; }
 .adm-mask.active { display:flex; }
-.adm-modal { box-sizing:border-box; width:min(680px, 100%); max-height:calc((100vh - 64px) * var(--lw-zoom-inv, 1)); max-height:calc((100dvh - 64px) * var(--lw-zoom-inv, 1)); overflow-y:auto; overscroll-behavior:contain; background:var(--paper); border:2.5px solid var(--pencil); border-radius:var(--wobbly); box-shadow:var(--shadow-md); padding:18px 20px 16px; }
+.adm-modal { box-sizing:border-box; width:min(680px, 100%); max-height:min(82dvh, calc((100dvh - 96px) * var(--lw-zoom-inv, 1))); overflow-y:auto; overscroll-behavior:contain; background:var(--paper); border:2.5px solid var(--pencil); border-radius:var(--wobbly); box-shadow:var(--shadow-md); padding:18px 20px 16px; }
 /* 自研日期时间选择器（不用浏览器原生 datetime 控件） */
 .dt-pick { position:relative; }
 .dt-display { display:flex; align-items:center; gap:8px; width:100%; padding:10px 14px; border:2px solid var(--pencil); border-radius:var(--wobbly-sm); background:var(--white); color:var(--pencil); font-family:var(--font-body); font-size:18px; cursor:pointer; text-align:left; box-shadow:var(--shadow-sm); }

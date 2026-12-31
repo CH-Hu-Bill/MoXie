@@ -211,7 +211,14 @@
 }
 .hw-day:hover { background: var(--old-paper); }
 .hw-day.is-blank { cursor: default; background: transparent; }
-.hw-day.is-today { border-color: var(--blue); color: var(--blue); font-weight: 700; }
+.hw-day.is-today {
+  border-color: var(--blue);
+  color: var(--blue);
+  font-weight: 700;
+  background: var(--paper);
+  cursor: pointer;
+}
+.hw-day.is-today:hover { background: var(--post-it) !important; }
 .hw-day.has-hw::after {
   content: '';
   position: absolute;
@@ -230,19 +237,15 @@
 }
 .hw-day.is-selected.has-hw::after { background: var(--post-it); }
 .hw-day.is-future { color: #c9c2b6; cursor: default; }
-/* 2.5.0：历史不含今天；没有作业的日期与今天/未来一样标灰不可点（对齐史记日历） */
-.hw-day.is-disabled,
-.hw-day.is-empty,
-.hw-day.is-today {
+/* 2.6.0：没有作业的历史日期与未来日期标灰不可点；今天保留特殊样式，点击提示「今天还没有结束」 */
+.hw-day.is-disabled {
     color: #cdc7bf !important;
     background: transparent !important;
     border-color: transparent !important;
     cursor: not-allowed !important;
     font-weight: 400 !important;
 }
-.hw-day.is-disabled:hover,
-.hw-day.is-empty:hover,
-.hw-day.is-today:hover { background: transparent !important; }
+.hw-day.is-disabled:hover { background: transparent !important; }
 .hw-history-body { min-height: 320px; }
 .hw-history-date {
   font-family: var(--font-heading);
@@ -520,7 +523,8 @@
   overflow: hidden;
   flex: none;
   height: calc(100vh - 52px);
-  max-height: calc(100vh - 52px);
+  height: calc(100dvh - 52px);
+  max-height: calc(100dvh - 52px);
   min-height: 0;
   padding-bottom: 18px;
   box-sizing: border-box;
@@ -536,14 +540,19 @@
   overflow-y: auto;
   max-height: 100%;
   align-self: stretch;
-  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  border: 2.5px solid var(--pencil);
+  border-radius: var(--wobbly);
+  box-shadow: var(--shadow-md);
+  background: var(--white);
+  padding: 10px 10px 12px;
 }
 .hw-content.is-split .hw-history-body {
   overflow-y: auto;
   max-height: 100%;
   padding-right: 6px;
   min-width: 0;
-  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 @media (max-width: 860px) {
   /* 窄屏保持上下排布，但仍是各自滚动 */

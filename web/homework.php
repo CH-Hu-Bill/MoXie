@@ -384,7 +384,7 @@ require 'inc/header.php';
 
 <!-- 顶部返回键依赖 common.js 的 showOkOverlayThen；此前漏引导致按钮失效 -->
 <script src="common.js?v=15"></script>
-<script src="lib/homework_pad.js?v=1"></script>
+<script src="lib/write_pad.js?v=1"></script>
 <script src="homework.js?v=3"></script>
 </body>
 </html>

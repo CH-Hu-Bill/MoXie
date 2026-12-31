@@ -113,6 +113,9 @@ body {
 }
 .d-divider.dragging::before { opacity: 0.5; }
 .d-divider.dragging::after { box-shadow: var(--shadow-md); }
+/* 2.6.0：中间（作业/任务）与右侧菜单之间的可拖拽分隔线 */
+.d-divider-menu { left: auto; right: var(--menu-width, 24%); }
+.menu-collapsed .d-divider-menu { display: none; }
 
 /* =========================================================
    壁纸内容区
@@ -120,7 +123,7 @@ body {
 .d-content {
   position: absolute;
   top: 0;
-  right: 0;
+  right: var(--menu-width, 24%);
   bottom: var(--bottom-margin, 48px);
   left: var(--content-left, 33.333%);
   display: flex;
@@ -129,6 +132,72 @@ body {
   gap: 12px;
   min-width: 0;
 }
+.menu-collapsed .d-content { right: 0; }
+
+/* ---- 2.6.0 右侧菜单栏（饿了么） ---- */
+.d-menu-pane {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: var(--bottom-margin, 48px);
+  width: var(--menu-width, 24%);
+  box-sizing: border-box;
+  padding: 14px 14px 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  border-left: 3px dashed var(--pencil);
+  background: rgba(255,255,255,.55);
+}
+.menu-collapsed .d-menu-pane { display: none; }
+.d-menu-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; }
+.d-menu-title { font-family: var(--font-heading); font-size: clamp(20px, 1.8vw, 30px); color: var(--pencil); white-space: nowrap; }
+.d-menu-toggle {
+  appearance: none; border: 2px solid var(--pencil); border-radius: var(--wobbly-sm);
+  background: var(--white); box-shadow: 2px 2px 0 var(--pencil);
+  font-family: var(--font-body); font-size: 14px; color: var(--pencil);
+  padding: 3px 9px; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+}
+.d-menu-toggle:hover { background: var(--post-it); }
+.d-menu-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+.d-menu-meta { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; }
+.d-menu-date { font-family: var(--font-heading); font-size: clamp(16px, 1.3vw, 22px); color: var(--blue); }
+.d-menu-time { font-family: var(--font-heading); font-size: clamp(18px, 1.5vw, 26px); color: var(--red); }
+.d-menu-dishes { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 8px; }
+.d-menu-dish {
+  flex-shrink: 0;
+  background: var(--white);
+  border: 2px solid var(--pencil);
+  border-radius: var(--wobbly);
+  box-shadow: var(--shadow-sm);
+  padding: 8px 12px;
+  font-family: var(--font-heading);
+  font-size: clamp(20px, 2vw, 34px);
+  line-height: 1.25;
+  color: var(--pencil);
+  word-break: break-word;
+}
+.d-menu-tab {
+  display: none;
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  writing-mode: vertical-rl;
+  border: 2.5px solid var(--pencil);
+  border-right: 0;
+  border-radius: var(--wobbly-sm) 0 0 var(--wobbly-sm);
+  background: var(--post-it);
+  box-shadow: -2px 2px 0 var(--pencil);
+  font-family: var(--font-heading);
+  font-size: 18px;
+  color: var(--pencil);
+  padding: 14px 6px;
+  cursor: pointer;
+  z-index: 6;
+}
+.menu-collapsed .d-menu-tab { display: block; }
 
 /* ---- 顶部条：班级名(左) + 公告(中，有公告时) + 切换栏(无公告居中 / 有公告靠右) ---- */
 .d-topbar {
@@ -630,6 +699,7 @@ body {
 /* ---- 移动端/小屏适配 ---- */
 @media (max-width: 900px) {
   .d-content { padding: 10px 12px 8px; gap: 8px; }
+  .d-menu-pane { padding: 10px; }
   .d-marquee { font-size: 17px; }
   .d-words-title { font-size: 22px; }
   .d-word-main { font-size: 21px; }

@@ -793,15 +793,17 @@ require 'inc/header.php';
 
     // ==================== Task Follow-along ====================
     let taskFollowCtrl = null, taskFollowPaused = false, taskFollowCollapsed = false, taskFollowCollapseTimer = null, taskFollowSessionSeq = 0;
-    // 2.5.0：跟读覆盖任务中的单词、句子、作文（按任务条目顺序），不再只读 type=word
+    // 2.6.0：跟读只支持单词；句子/作文不请求发音 API，直接跳过并在开始时提示
     const taskFollowItems = [];
+    let taskFollowSkipped = 0;
     for (const wid of taskWordIds) {
         const fw = wordMapData[wid];
         if (!fw) continue;
         const ftype = (fw.type === 'sentence' || fw.type === 'essay') ? fw.type : 'word';
         const ftext = String(fw.word || '').trim();
         if (!ftext) continue;
-        taskFollowItems.push({ id: String(wid), type: ftype, text: ftext, label: ftype === 'sentence' ? '句子' : (ftype === 'essay' ? '作文' : '单词') });
+        if (ftype !== 'word') { taskFollowSkipped++; continue; }
+        taskFollowItems.push({ id: String(wid), type: ftype, text: ftext, label: '单词' });
     }
 
     function showTaskFollow() { document.getElementById('taskFollowModal').classList.add('active'); }
@@ -833,7 +835,11 @@ require 'inc/header.php';
         const buffer = isNaN(bufferRaw) ? 0.5 : Math.max(-0.5, Math.min(5, bufferRaw));
         const shuffle = document.getElementById('taskFollowShuffle').checked;
         closeModal('taskFollowModal');
-        if (taskFollowItems.length === 0) { showToast('任务里没有可跟读的内容', 'error'); return; }
+        if (taskFollowItems.length === 0) {
+            showToast(taskFollowSkipped > 0 ? '任务中没有可跟读的单词（句子/作文不支持跟读）' : '任务中没有可跟读的单词', 'error');
+            return;
+        }
+        if (taskFollowSkipped > 0) showToast('已跳过 ' + taskFollowSkipped + ' 条句子/作文，仅支持单词跟读', '');
         const playItems = shuffle ? shuffleArray(taskFollowItems.slice()) : taskFollowItems;   // 乱序只作用于播放顺序
         const playWords = playItems.map(function(it) { return it.text; });
 

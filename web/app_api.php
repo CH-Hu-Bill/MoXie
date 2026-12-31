@@ -202,6 +202,7 @@ if ($action === 'register' || $action === 'claim_legacy') {
     appJson(['success' => true, 'data' => [
         'user_id' => $uid, 'name' => $name,
         'class_ids' => $updated['class_ids'] ?? [],
+        'historian_classes' => array_values((array)($updated['historian_classes'] ?? [])),
         'token' => $token, 'expires_at' => $expires,
         'is_new' => empty($updated['legacy_claimed_at']),
     ]]);
@@ -225,6 +226,7 @@ if ($action === 'login') {
         Database::saveTokens($tokens);
         appJson(['success' => true, 'data' => [
             'user_id' => $uid, 'name' => $name, 'class_ids' => [],
+            'historian_classes' => [],
             'token' => $token, 'expires_at' => $expires, 'is_new' => true,
         ]]);
     }
@@ -243,6 +245,7 @@ if ($action === 'login') {
         appJson(['success' => true, 'data' => [
             'user_id' => $uid, 'name' => $user['name'],
             'class_ids' => $user['class_ids'] ?? [],
+            'historian_classes' => array_values((array)($user['historian_classes'] ?? [])),
             'token' => $token, 'expires_at' => $expires, 'is_new' => false,
             'consent' => !empty($user['consent']),
             'consent_map' => $user['consent_map'] ?? (object)[],
@@ -255,6 +258,7 @@ if ($action === 'login') {
     appJson(['success' => true, 'data' => [
         'user_id' => $uid, 'name' => $user['name'],
         'class_ids' => $user['class_ids'] ?? [],
+        'historian_classes' => array_values((array)($user['historian_classes'] ?? [])),
         'token' => $token, 'expires_at' => $expires, 'is_new' => false,
         'consent' => !empty($user['consent']),
         'consent_map' => $user['consent_map'] ?? (object)[],
@@ -276,9 +280,21 @@ if ($action === 'auto_login') {
     appJson(['success' => true, 'data' => [
         'user_id' => $userId, 'name' => $authUser['name'] ?? '',
         'class_ids' => $authUser['class_ids'] ?? [],
+        'historian_classes' => array_values((array)($authUser['historian_classes'] ?? [])),
         'consent' => !empty($authUser['consent']),
         'consent_map' => $authUser['consent_map'] ?? (object)[],
     ]]);
+}
+
+if ($action === 'get_historian_classes') {
+    list($userId, $authUser, $tokenHash) = appRequireAuth();
+    $classes = Database::getClasses();
+    $list = [];
+    foreach ((array)($authUser['historian_classes'] ?? []) as $cid) {
+        if (!isset($classes[$cid])) continue;
+        $list[] = ['class_id' => (string)$cid, 'class_name' => (string)($classes[$cid]['name'] ?? $cid)];
+    }
+    appJson(['success' => true, 'data' => ['classes' => $list]]);
 }
 
 if ($action === 'delete_account') {
@@ -319,6 +335,7 @@ if ($action === 'get_profile') {
     appJson(['success' => true, 'data' => [
         'user_id' => $userId, 'name' => $authUser['name'] ?? '',
         'class_ids' => $authUser['class_ids'] ?? [],
+        'historian_classes' => array_values((array)($authUser['historian_classes'] ?? [])),
         'consent' => !empty($authUser['consent']),
         'consent_map' => $authUser['consent_map'] ?? (object)[],
     ]]);
@@ -443,11 +460,17 @@ if ($action === 'unbind_class') {
     appJson(['success' => true]);
 }
 
-$classActions = ['verify_class_password', 'get_words', 'get_library_meta', 'get_rev', 'search_word', 'add_word', 'ai_word', 'mark_wrong', 'unmark_wrong', 'toggle_favorite', 'get_favorites', 'get_tasks', 'get_task_detail', 'export_task_csv', 'export_task_text', 'complete_task', 'cancel_task', 'get_completed_tasks', 'search_all', 'export_words_pdf', 'export_wrong_csv', 'export_wrong_text', 'get_wrong_words', 'export_personal_history', 'get_class_history', 'get_personal_history', 'get_authorized_vlogs', 'save_personal_history', 'upload_image', 'get_gallery', 'save_gallery', 'upload_gallery_chunk', 'upload_gallery_finish', 'upload_gallery_cancel', 'update_gallery', 'delete_gallery', 'set_consent', 'get_consent', 'get_pronunciations', 'upload_pronunciation', 'delete_pronunciation'];
+$classActions = ['verify_class_password', 'get_words', 'get_library_meta', 'get_rev', 'search_word', 'add_word', 'ai_word', 'mark_wrong', 'unmark_wrong', 'toggle_favorite', 'get_favorites', 'get_tasks', 'get_task_detail', 'export_task_csv', 'export_task_text', 'complete_task', 'cancel_task', 'get_completed_tasks', 'search_all', 'export_words_pdf', 'export_wrong_csv', 'export_wrong_text', 'get_wrong_words', 'export_personal_history', 'get_personal_history', 'get_authorized_vlogs', 'save_personal_history', 'upload_image', 'get_gallery', 'save_gallery', 'upload_gallery_chunk', 'upload_gallery_finish', 'upload_gallery_cancel', 'update_gallery', 'delete_gallery', 'set_consent', 'get_consent', 'get_pronunciations', 'upload_pronunciation', 'delete_pronunciation'];
 $classId = null;
 if (in_array($action, $classActions, true)) {
     $classId = appStrictId($_POST['class_id'] ?? '', 'class_id');
-    appRequireClass($userId, $classId);
+    // 史官即使未绑定该班，也需要往该班史记上传插图
+    if ($action === 'upload_image' && appIsHistorian($userId, $classId)) {
+        $allHistClasses = Database::getClasses();
+        if (!isset($allHistClasses[$classId])) appError('班级不存在');
+    } else {
+        appRequireClass($userId, $classId);
+    }
 }
 
 switch ($action) {
@@ -791,11 +814,59 @@ switch ($action) {
         appJson(['success' => true, 'download_url' => 'download.php?token=' . rawurlencode($token) . '&type=html']);
 
     case 'get_class_history':
+        $classId = appStrictId($_POST['class_id'] ?? '', 'class_id');
+        $histUser = Database::getUser($userId);
+        $histAllowed = is_array($histUser) && in_array($classId, array_map('strval', (array)($histUser['historian_classes'] ?? [])), true);
+        if (!$histAllowed) appRequireClass($userId, $classId);
         $month = trim(reqPost('month'));
         if ($month !== '' && !preg_match('/\A\d{4}-(?:0[1-9]|1[0-2])\z/D', $month)) appError('month 格式无效');
         $history = historySanitizeEntries(Database::getClassData($classId, 'history'));
         if ($month !== '') $history = array_filter($history, function($entryDate) use ($month) { return strncmp($entryDate, $month . '-', 8) === 0; }, ARRAY_FILTER_USE_KEY);
         appJson(['success' => true, 'data' => $history]);
+
+    case 'save_class_history':
+        $classId = appStrictId($_POST['class_id'] ?? '', 'class_id');
+        $histClasses = Database::getClasses();
+        if (!isset($histClasses[$classId])) appError('班级不存在');
+        $histUser = Database::getUser($userId);
+        if (!is_array($histUser) || !in_array($classId, array_map('strval', (array)($histUser['historian_classes'] ?? [])), true)) {
+            appError('只有该班史官可以编辑班级史记', 'FORBIDDEN', 403);
+        }
+        $date = trim(reqPost('date'));
+        if (!historyIsEditableDate($date)) appError('只能保存今天的班级史记');
+        try {
+            $content = historySanitizeHtml(reqPost('content'));
+        } catch (LengthException $e) {
+            appError('内容过长');
+        } catch (Exception $e) {
+            appError('内容格式无效');
+        }
+        $delta = reqPost('delta');
+        if ($delta !== '' && strlen($delta) <= 2097152) {
+            json_decode($delta, true);
+            if (json_last_error() !== JSON_ERROR_NONE) $delta = '';
+        } elseif ($delta !== '') {
+            $delta = '';
+        }
+        $entry = historyNormalizeEntry([
+            'content' => $content,
+            'delta' => $delta,
+            'title' => $_POST['title'] ?? '',
+            'mood' => $_POST['mood'] ?? historyDefaultMood(),
+            'weather' => $_POST['weather'] ?? historyDefaultWeather(),
+            'location' => $_POST['location'] ?? '',
+            'tags' => reqPost('tags') !== '' ? json_decode(reqPost('tags'), true) : [],
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $entry['content'] = $content;
+        $entry['updated_at'] = date('Y-m-d H:i:s');
+        Database::updateClassData($classId, 'history', function($history) use ($date, $entry) {
+            if (!is_array($history)) $history = [];
+            $history[$date] = $entry;
+            return $history;
+        });
+        try { historyCleanupOrphanImages($classId, 'history'); } catch (Throwable $e) {}
+        appJson(['success' => true, 'data' => ['entry' => $entry]]);
 
     case 'get_personal_history':
         $month = trim(reqPost('month'));
@@ -1292,10 +1363,11 @@ switch ($action) {
         appGalleryChunkCleanup($classId, $uid);
         $id = bin2hex(random_bytes(16));
         $user = Database::getUser($userId);
+        $autoCompat = $isVideo ? galleryCompatAfterUpload($classId, $fname) : [];
         try {
-            $res = Database::updateClassData($classId, 'gallery', function($latest) use ($id, $fname, $desc, $isVideo, $isGif, $galleryW, $galleryH, $userId, $user) {
+            $res = Database::updateClassData($classId, 'gallery', function($latest) use ($id, $fname, $desc, $isVideo, $isGif, $galleryW, $galleryH, $userId, $user, $autoCompat) {
                 if (!is_array($latest)) $latest = [];
-                array_unshift($latest, [
+                $item = [
                     'id' => $id,
                     'image' => $fname,
                     'description' => $desc,
@@ -1305,7 +1377,9 @@ switch ($action) {
                     'height' => (int)$galleryH,
                     'uploader_id' => (string)$userId,
                     'uploader_name' => (string)($user['name'] ?? ''),
-                ]);
+                ];
+                if (!empty($autoCompat)) $item = array_merge($item, $autoCompat);
+                array_unshift($latest, $item);
                 return $latest;
             });
             if ($res === false) throw new RuntimeException('数据保存失败');
@@ -1384,9 +1458,10 @@ switch ($action) {
 
         $id = bin2hex(random_bytes(16));
         $user = Database::getUser($userId);
+        $autoCompat = ($isMp4 && !$liveFile) ? galleryCompatAfterUpload($classId, $fname) : [];
         // 首帧缩略图由 CLI 计划任务 cron_gallery_thumbs.php 生成（FPM 无法 exec，此处不内联调用）
         try {
-            $res = Database::updateClassData($classId, 'gallery', function($latest) use ($id, $fname, $desc, $liveFile, $isMp4, $isGif, $galleryW, $galleryH, $userId, $user) {
+            $res = Database::updateClassData($classId, 'gallery', function($latest) use ($id, $fname, $desc, $liveFile, $isMp4, $isGif, $galleryW, $galleryH, $userId, $user, $autoCompat) {
                 if (!is_array($latest)) $latest = [];
                 $item = [
                     'id' => $id,
@@ -1400,6 +1475,7 @@ switch ($action) {
                     'uploader_name' => (string)($user['name'] ?? ''),
                 ];
                 if ($liveFile) $item['live_video'] = $liveFile;
+                if (!empty($autoCompat)) $item = array_merge($item, $autoCompat);
                 array_unshift($latest, $item);
                 return $latest;
             });
