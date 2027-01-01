@@ -119,7 +119,7 @@ function perfRunLevel(string $base, string $cid, array $jars, int $concurrency, 
     $nextIndex = array_fill(0, $concurrency, 0); // 每个 worker 下一个要请求的序号（0..perWorker-1）
     $jar = $jars; // 只读使用
 
-    $dispatch = function (int $worker) use (&$handles, $mh, $base, $endpoints, $names, $perWorker, $nextIndex, $jar) {
+    $dispatch = function (int $worker) use (&$handles, &$nextIndex, $mh, $base, $endpoints, $names, $perWorker, $jar) {
         if ($nextIndex[$worker] >= $perWorker) return;
         $seq = $nextIndex[$worker]++;
         $name = $names[$seq % count($names)];

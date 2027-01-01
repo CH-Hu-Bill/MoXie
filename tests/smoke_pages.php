@@ -264,8 +264,8 @@ if (!$errors && function_exists('curl_multi_init') && is_file(__DIR__ . '/perf_b
     echo "\n--- 性能基准（当前 PHP 服务进程，同机测量） ---\n";
     $perfEnv = getenv();
     if (!is_array($perfEnv)) $perfEnv = [];
-    $perfEnv['LW_PERF_CONCURRENCY'] = getenv('LW_PERF_CONCURRENCY') ?: '1,8,20';
-    $perfEnv['LW_PERF_ROUNDS'] = getenv('LW_PERF_ROUNDS') ?: '2';
+    $perfEnv['LW_PERF_CONCURRENCY'] = getenv('LW_PERF_CONCURRENCY') ?: '1,8,16';
+    $perfEnv['LW_PERF_ROUNDS'] = getenv('LW_PERF_ROUNDS') ?: '1';
     $perfCmd = [PHP_BINARY, __DIR__ . '/perf_benchmark.php', $base, $cid, 'demo1234'];
     $perfProc = @proc_open($perfCmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $perfPipes, null, $perfEnv);
     if (is_resource($perfProc)) {
