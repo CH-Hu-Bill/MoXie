@@ -317,52 +317,60 @@ if (isset($_POST['action'])) {
         $prompt = <<<PROMPT
 你是一个英语词典助手。请为以下每个英文单词/短语提供中文释义和词性。
 
-要求：
-1. 释义简洁准确，不要过长
-2. 词性使用标准英文缩写：n. / vt. / vi. / adj. / adv. / prep. / conj. / v. 等。多词性用斜杠分隔，如 v./n.
-3. 对于无法确认或可能拼写错误的单词，标记 uncertain 为 true，但仍给出最可能的释义
-
-请严格按照以下JSON格式返回（只返回JSON，不要其他文字）：
-```json
-[
-  {"word": "原单词", "meaning": "中文释义", "pos": "词性", "uncertain": false},
-  ...
-]
-```
+输出要求（必须严格遵守）：
+1. 只能输出一个合法 JSON 对象，不要 Markdown 代码块（不要 ```），不要在 JSON 前后输出任何解释文字。
+2. JSON 格式固定为：{"items":[{"word":"原单词","meaning":"中文释义","pos":"词性","uncertain":false}],"message":""}
+3. 严格 JSON：所有键名和字符串值必须使用英文双引号；字符串内双引号写成 \\"，换行写成 \\n；不得出现尾随逗号、注释或未转义控制字符。
+4. 释义简洁准确，不要过长；词性使用标准英文缩写：n. / vt. / vi. / adj. / adv. / prep. / conj. / v. 等，多词性用斜杠分隔，如 v./n.。
+5. 对于无法确认或可能拼写错误的单词，uncertain 设为 true，但仍给出最可能的释义。
+6. message 放需要提醒用户的补充说明（例如有拼写疑问、数量较多被截断等），没有就填空字符串 ""。
 
 单词列表：
 $wordListStr
 PROMPT;
 
         $apiResult = AIClient::call($classId, [
-            ['role' => 'system', 'content' => '你是一个专业的英语词典助手，请严格按照JSON格式返回结果。'],
+            ['role' => 'system', 'content' => '你是一个专业的英语词典助手，只输出符合要求的合法 JSON 对象。'],
             ['role' => 'user', 'content' => $prompt],
         ]);
         if (!$apiResult['success']) {
             echo json_encode($apiResult); exit;
         }
-        $parsed = json_decode($apiResult['content'], true);
+        $content = (string)$apiResult['content'];
+        $parsed = AIClient::decodeJsonLoose($content);
         if (!is_array($parsed)) {
-            echo json_encode(['success' => false, 'error' => 'AI返回格式解析失败，请重试', 'raw' => substr($apiResult['content'], 0, 500)]); exit;
+            echo json_encode(['success' => false, 'error' => 'AI返回格式解析失败，请重试', 'raw' => substr($content, 0, 500)]); exit;
         }
+        $rows = $parsed;
+        if (isset($parsed['items']) && is_array($parsed['items'])) $rows = $parsed['items'];
+        elseif (isset($parsed['words']) && is_array($parsed['words'])) $rows = $parsed['words'];
+        elseif (isset($parsed['data']) && is_array($parsed['data']) && !isset($parsed['word']) && !isset($parsed['单词'])) $rows = $parsed['data'];
+        elseif (isset($parsed['word']) || isset($parsed['meaning']) || isset($parsed['单词']) || isset($parsed['释义'])) $rows = [$parsed];
 
         $preview = [];
-        foreach ($parsed as $item) {
-            $w = trim($item['word'] ?? '');
+        foreach ($rows as $item) {
+            if (!is_array($item)) continue;
+            $w = trim((string)($item['word'] ?? ($item['单词'] ?? '')));
+            $meaning = trim((string)($item['meaning'] ?? ($item['释义'] ?? '')));
+            if ($w === '' && $meaning === '') continue;
             $existingIdx = -1;
             foreach ($words as $idx => $ew) {
                 if (strtolower($ew['word']) === strtolower($w)) { $existingIdx = $idx; break; }
             }
             $preview[] = [
                 'word' => $w,
-                'meaning' => trim($item['meaning'] ?? ''),
-                'pos' => trim($item['pos'] ?? ''),
+                'meaning' => $meaning,
+                'pos' => trim((string)($item['pos'] ?? ($item['词性'] ?? ''))),
                 'uncertain' => !empty($item['uncertain']),
                 'exists' => $existingIdx >= 0,
                 'existing_index' => $existingIdx >= 0 ? $existingIdx + 1 : 0,
             ];
         }
-        echo json_encode(['success' => true, 'preview' => $preview]); exit;
+        if (!$preview) {
+            echo json_encode(['success' => false, 'error' => 'AI返回内容为空，请重试', 'raw' => substr($content, 0, 500)]); exit;
+        }
+        $aiMessage = AIClient::extractJsonMessage($content, $parsed);
+        echo json_encode(['success' => true, 'preview' => $preview, 'message' => $aiMessage]); exit;
     }
     if ($_POST['action'] === 'ai_single_word') {
         requireCsrf(); // CSRF校验
@@ -376,31 +384,60 @@ PROMPT;
             $prompt = <<<PROMPT
 你是一个英语词典助手。请为以下英文单词提供中文释义和词性。
 
-要求：
-1. 释义简洁准确
-2. 词性使用标准英文缩写：n. / vt. / vi. / adj. / adv. 等
-3. 如果无法确认或可能拼写错误，标记 uncertain 为 true
+输出要求（必须严格遵守）：
+1. 只能输出一个合法 JSON 对象，不要 Markdown 代码块（不要 ```），不要在 JSON 前后输出任何解释。
+2. 格式为：{"word":"原单词","meaning":"中文释义","pos":"词性","uncertain":false,"message":""}
+3. 严格 JSON：所有键名和字符串值必须使用英文双引号；字符串内双引号写成 \\"，换行写成 \\n；不得出现尾随逗号或未转义控制字符。
+4. 释义简洁准确；词性使用标准英文缩写：n. / vt. / vi. / adj. / adv. 等；如果无法确认或可能拼写错误，uncertain 设为 true。
+5. message 放需要提醒用户的补充说明，没有就填空字符串 ""。
 
-请严格返回JSON：
-{"word": "$word", "meaning": "中文释义", "pos": "词性", "uncertain": false}
+英文单词：$word
 PROMPT;
             $apiResult = AIClient::call($classId, [
-                ['role' => 'system', 'content' => '你是一个专业的英语词典助手，请严格按JSON格式返回。'],
+                ['role' => 'system', 'content' => '你是一个专业的英语词典助手，只输出符合要求的合法 JSON 对象。'],
                 ['role' => 'user', 'content' => $prompt],
             ], 512, 30);
         } else {
             $label = $mode === 'essay' ? '英文作文' : '英文句子';
-            $prompt = "请将下面的{$label}直译成中文。要求：直译、不要意译、不要润色、保持原意，只返回JSON：\n{\"meaning\":\"中文直译\"}\n\n{$label}：\n" . $word;
+            $prompt = "请将下面的{$label}直译成中文。要求：直译、不要意译、不要润色、保持原意。\n"
+                . "输出要求：只输出一个合法 JSON 对象，格式为 {\"meaning\":\"中文直译\",\"message\":\"\"}；不要代码块、不要解释；严格 JSON（双引号、内部引号写 \\\"、换行写 \\n，无尾随逗号）。message 放需要提醒用户的补充说明，没有留空。\n\n{$label}：\n" . $word;
             $apiResult = AIClient::call($classId, [
-                ['role' => 'system', 'content' => '你是翻译助手，请直译，只返回JSON。'],
+                ['role' => 'system', 'content' => '你是翻译助手，只输出符合要求的合法 JSON 对象。'],
                 ['role' => 'user', 'content' => $prompt],
             ], 2048, 60);
         }
         if (!$apiResult['success']) { echo json_encode($apiResult); exit; }
-        $parsed = json_decode($apiResult['content'], true);
+        $content = (string)$apiResult['content'];
+        $parsed = AIClient::decodeJsonLoose($content);
+        $aiMessage = AIClient::extractJsonMessage($content, is_array($parsed) ? $parsed : null);
+        if (!is_array($parsed)) {
+            // 宽松兜底：兼容模型直接返回裸译文/字段不完整
+            if ($mode === 'word') {
+                $meaning = AIClient::extractJsonStringField($content, ['meaning', '释义']);
+                if ($meaning !== '') {
+                    $parsed = [
+                        'word' => AIClient::extractJsonStringField($content, ['word', '单词']) ?: $word,
+                        'meaning' => $meaning,
+                        'pos' => AIClient::extractJsonStringField($content, ['pos', '词性']),
+                        'uncertain' => false,
+                    ];
+                }
+            } else {
+                $meaning = AIClient::extractJsonStringField($content, ['meaning', '译文']);
+                if ($meaning === '') {
+                    $plain = trim($content);
+                    $plain = preg_replace('/^```[a-zA-Z0-9_-]*\s*/', '', $plain);
+                    $plain = preg_replace('/\s*```$/', '', (string)$plain);
+                    $meaning = trim((string)$plain, " \t\n\r\0\x0B\"'");
+                }
+                if ($meaning !== '') $parsed = ['meaning' => $meaning];
+            }
+        }
         if (!is_array($parsed)) { echo json_encode(['success' => false, 'error' => 'AI返回格式解析失败']); exit; }
 
-        $resultWord = trim($parsed['word'] ?? $word);
+        $resultWord = trim((string)($parsed['word'] ?? ($parsed['单词'] ?? $word)));
+        $resultMeaning = trim((string)($parsed['meaning'] ?? ($parsed['释义'] ?? '')));
+        if ($resultMeaning === '') { echo json_encode(['success' => false, 'error' => 'AI没有返回有效内容，请重试']); exit; }
         $existingIdx = -1;
         foreach ($words as $idx => $ew) {
             if (($ew['type'] ?? 'word') !== $mode) continue;
@@ -409,10 +446,11 @@ PROMPT;
         echo json_encode([
             'success' => true,
             'word' => $resultWord,
-            'meaning' => trim($parsed['meaning'] ?? ''),
-            'pos' => $mode === 'word' ? trim($parsed['pos'] ?? '') : '',
+            'meaning' => $resultMeaning,
+            'pos' => $mode === 'word' ? trim((string)($parsed['pos'] ?? ($parsed['词性'] ?? ''))) : '',
             'uncertain' => $mode === 'word' ? !empty($parsed['uncertain']) : false,
             'exists' => $existingIdx >= 0,
+            'message' => $aiMessage,
         ]); exit;
     }
     if ($_POST['action'] === 'batch_import') {
@@ -1010,7 +1048,10 @@ PROMPT;
             fd.append('action', 'ai_single_word'); fd.append('word', en); fd.append('mode', mode); fd.append('csrf_token', CSRF_TOKEN);
             try {
                 const d = await (await fetch('words.php?id=' + classId, { method: 'POST', body: fd })).json();
-                if (d.success) { document.getElementById(zhId).value = d.meaning || ''; }
+                if (d.success) {
+                    document.getElementById(zhId).value = d.meaning || '';
+                    if (d.message) showToast(d.message, '');
+                }
                 else showToast(d.error || 'AI 请求失败', 'error');
             } catch (e) { showToast('网络错误', 'error'); }
             btn.disabled = false; btn.textContent = old;
@@ -1170,6 +1211,7 @@ PROMPT;
                     renderPreview();
                     closeModal('batchModal');
                     document.getElementById('previewModal').classList.add('active');
+                    if (d.message) setTimeout(function() { showToast(d.message, ''); }, 250);
                 } else { showToast(d.error || '请求失败', 'error'); }
             } catch (e) { showToast('网络错误', 'error'); }
             btn.disabled = false; btn.textContent = 'AI 智能补全';
@@ -1252,7 +1294,9 @@ PROMPT;
                     } else {
                         wordInput.style.borderColor = 'var(--blue)';
                     }
-                    if (d.exists) {
+                    if (d.message) {
+                        showToast(d.message, '');
+                    } else if (d.exists) {
                         showToast('该单词已存在于单词库中', '');
                     }
                 } else { showToast(d.error || 'AI 请求失败', 'error'); }

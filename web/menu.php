@@ -17,15 +17,17 @@ if (!isset($classes[$classId])) { header('Location: index.php'); exit; }
 $class = $classes[$classId];
 requireClassAuth($classId, $class);
 
-// CSV 模板下载
+// CSV 模板下载（示例日期跟随服务器当前日期，避免导入后变成“往年”数据）
 if (isset($_GET['template']) && $_GET['template'] === '1') {
     header('Content-Type: text/csv; charset=UTF-8');
     header('Content-Disposition: attachment; filename="menu-template.csv"');
     header('Cache-Control: no-store');
+    $tplDay1 = date('Y-m-d', strtotime('+1 day'));
+    $tplDay2 = date('Y-m-d', strtotime('+2 days'));
     echo "\xEF\xBB\xBF";
     echo menuCsvLine(['日期', '时间', '餐次', '菜品']);
-    echo menuCsvLine(['2026-01-01', '12:00', '午餐', '米饭|番茄炒蛋|青椒肉丝']);
-    echo menuCsvLine(['2026-01-01', '18:00', '晚餐', '面条|卤蛋']);
+    echo menuCsvLine([$tplDay1, '12:00', '午餐', '米饭|番茄炒蛋|青椒肉丝']);
+    echo menuCsvLine([$tplDay2, '18:00', '晚餐', '面条|卤蛋']);
     exit;
 }
 
@@ -38,7 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
     if ($action === 'save_item') {
         $editId = trim((string)reqPost('id'));
-        if ($editId !== '' && !preg_match('/\A[a-f0-9]{16,32}\z/D', $editId)) {
+        if ($editId !== '' && !menuValidId($editId)) {
             echo json_encode(['success' => false, 'error' => '参数无效'], JSON_UNESCAPED_UNICODE); exit;
         }
         try {
@@ -59,7 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
     if ($action === 'delete_item') {
         $id = trim((string)reqPost('id'));
-        if (!preg_match('/\A[a-f0-9]{16,32}\z/D', $id)) {
+        if (!menuValidId($id)) {
             echo json_encode(['success' => false, 'error' => '参数无效'], JSON_UNESCAPED_UNICODE); exit;
         }
         $ok = menuDeleteItem($classId, $id);
@@ -145,10 +147,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             }
             return $savedCount > 0 ? $latest : null;
         });
+        $aiMessage = trim((string)($r['message'] ?? ''));
         if ($savedCount === 0) {
-            echo json_encode(['success' => false, 'error' => '识别到的 ' . $dupCount . ' 条菜单都已存在，未重复添加', 'skipped_dup' => $dupCount], JSON_UNESCAPED_UNICODE); exit;
+            $dupErr = '识别到的 ' . $dupCount . ' 条菜单都已存在，未重复添加';
+            if ($aiMessage !== '') $dupErr .= '；' . $aiMessage;
+            echo json_encode(['success' => false, 'error' => $dupErr, 'skipped_dup' => $dupCount], JSON_UNESCAPED_UNICODE); exit;
         }
-        echo json_encode(['success' => true, 'saved' => $savedCount, 'skipped' => count($skipped), 'skipped_dup' => $dupCount], JSON_UNESCAPED_UNICODE); exit;
+        echo json_encode(['success' => true, 'saved' => $savedCount, 'skipped' => count($skipped), 'skipped_dup' => $dupCount, 'message' => $aiMessage], JSON_UNESCAPED_UNICODE); exit;
     }
 
     echo json_encode(['success' => false, 'error' => '未知操作'], JSON_UNESCAPED_UNICODE); exit;
@@ -554,7 +559,14 @@ async function deleteItem(id) {
   } catch (e) { showToast('网络错误', 'error'); }
 }
 function downloadTemplate() {
-  showOkOverlayThen(MENU_PAGE_URL + '&template=1');
+  // CSV 是附件下载，页面不会跳转；不要显示整页跳转遮罩（否则遮罩永远不消失）
+  var a = document.createElement('a');
+  a.href = MENU_PAGE_URL + '&template=1';
+  a.download = 'menu-template.csv';
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function() { a.remove(); }, 0);
 }
 function onCsvPicked(input) {
   var f = input.files && input.files[0];
@@ -632,7 +644,9 @@ async function runAiRecognize() {
     var msg = '已识别并添加 ' + d.saved + ' 条';
     if (d.skipped_dup) msg += '，跳过重复 ' + d.skipped_dup + ' 条';
     if (d.skipped) msg += '，跳过无效 ' + d.skipped + ' 条';
-    flashReload(msg + '，缺失的时间可点击编辑补充');
+    msg += '，缺失的时间可点击编辑补充';
+    if (d.message) msg += '；' + d.message;
+    flashReload(msg);
   } catch (e) {
     errEl.textContent = e.message || '识别失败';
     showToast(e.message || '识别失败', 'error');

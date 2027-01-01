@@ -155,4 +155,66 @@ void main() {
     });
   });
 
+  testWidgets('upload review page: removing last file auto exits without crash',
+      (tester) async {
+    final dir = Directory.systemTemp.createTempSync('lw_gallery_empty_');
+    final files = _makeFiles(dir, ['only.png']);
+    final base = AppTheme.theme;
+    final deco = base.inputDecorationTheme;
+    final theme = base.copyWith(
+      inputDecorationTheme: deco.copyWith(
+        border: const OutlineInputBorder(
+            borderRadius: BorderRadius.all(Radius.circular(12))),
+        enabledBorder: const OutlineInputBorder(
+            borderRadius: BorderRadius.all(Radius.circular(12))),
+        focusedBorder: const OutlineInputBorder(
+            borderRadius: BorderRadius.all(Radius.circular(12))),
+      ),
+    );
+    Object? poppedResult;
+    await tester.pumpWidget(MaterialApp(
+      theme: theme,
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () async {
+                poppedResult = await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => GalleryUploadReviewPage(files: files),
+                  ),
+                );
+              },
+              child: const Text('open-review'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open-review'));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 15; i++) {
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+      });
+      await tester.pump();
+      if (find.byType(TextField).evaluate().isNotEmpty) break;
+    }
+    expect(find.byType(GalleryUploadReviewPage), findsOneWidget);
+    await tester.tap(find.byTooltip('移除'));
+    await tester.pumpAndSettle();
+    // 文件清空后自动退出上传页，且返回的不是 bool（之前类型不匹配会崩溃/卡死）
+    expect(find.byType(GalleryUploadReviewPage), findsNothing);
+    expect(find.text('open-review'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    expect(poppedResult, isNotNull);
+    expect(poppedResult is bool, isFalse);
+
+    addTearDown(() {
+      try {
+        dir.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+  });
 }

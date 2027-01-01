@@ -834,6 +834,13 @@ class StudyScreenState extends State<StudyScreen> with WidgetsBindingObserver {
                             if (isWord) {
                               posCtrl.text = (data['pos'] ?? '').toString();
                             }
+                            final aiMsg =
+                                (data['message'] ?? '').toString().trim();
+                            if (aiMsg.isNotEmpty && ctx.mounted) {
+                              ScaffoldMessenger.of(ctx).showSnackBar(
+                                SnackBar(content: Text(aiMsg)),
+                              );
+                            }
                           } catch (e) {
                             if (ctx.mounted) {
                               ScaffoldMessenger.of(ctx).showSnackBar(

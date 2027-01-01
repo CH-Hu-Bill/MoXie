@@ -9,12 +9,22 @@ require_once 'inc/gallery_compress.php';
 require_once 'inc/history.php';
 require_once 'inc/motion_photo.php';
 require_once 'inc/gallery_trash.php';
+require_once 'inc/upload_limits.php';
 $classId = reqGet('id');
 if (!$classId) { header('Location: index.php'); exit; }
 $classes = Database::getClasses();
 if (!isset($classes[$classId])) { header('Location: index.php'); exit; }
 $class = $classes[$classId];
 requireClassAuth($classId, $class);
+$lwUploadLimits = lwUploadLimits();
+
+// 请求体超过 post_max_size 时 PHP 会丢弃整个 $_POST/$_FILES：给前端明确的 JSON 错误，而不是返回整页 HTML
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !isset($_POST['action']) && lwPostBodyTooLarge()) {
+    header('Content-Type: application/json; charset=UTF-8');
+    header('Cache-Control: no-store');
+    echo json_encode(['success' => false, 'error' => lwPostTooLargeMessage()], JSON_UNESCAPED_UNICODE);
+    exit;
+}
 
 // 每次进页面顺手清掉回收站里过期的条目（成本是读一次小 json）
 try { galleryTrashPurge($classId); } catch (Throwable $e) {}
@@ -296,8 +306,9 @@ if (isset($_POST['action']) && $_POST['action'] === 'compress_tick') {
     exit;
 }
 
-// ========== 分片上传（S5）：大视频按 8MB 切片传，最后服务端拼装校验 ==========
-const LW_CHUNK_BYTES = 8388608;          // 单片 8MB
+// ========== 分片上传（S5）：大文件按服务端安全分片大小切片传，最后服务端拼装校验 ==========
+// 分片大小随 php.ini 自适应（300M/310M 部署仍为 8MB；默认 2M/8M 部署降到 ~1.9MB，避免 post_max_size 丢字段）
+define('LW_CHUNK_BYTES', max(64 * 1024, (int)$lwUploadLimits['chunk']));
 const LW_CHUNK_MAX_AGE = 3 * 3600;       // 3 小时没传完的分片自动清掉
 
 function galleryChunkRoot(string $classId): string {
@@ -373,7 +384,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'upload_finish') {
     }
     if ($size > Database::MP4_MAX_BYTES) {
         galleryChunkCleanup($classId, $uid);
-        echo json_encode(['success' => false, 'error' => '视频最大 ' . round(Database::MP4_MAX_BYTES / 1048576) . 'MB']); exit;
+        echo json_encode(['success' => false, 'error' => '文件最大 ' . round(Database::MP4_MAX_BYTES / 1048576) . 'MB']); exit;
     }
 
     $tmp = tempnam(sys_get_temp_dir(), 'lwchunk');
@@ -385,12 +396,40 @@ if (isset($_POST['action']) && $_POST['action'] === 'upload_finish') {
     }
     fclose($out);
 
-    try {
-        $filename = Database::saveMp4Image($classId, $tmp);
-    } catch (RuntimeException $e) {
+    // 分片拼装后按实际类型保存：图片 / GIF / 实况 / MP4 都走分片，不再只限视频
+    $isMp4 = Database::isMp4File($tmp);
+    $isGif = false;
+    $galleryW = 0; $galleryH = 0;
+    if (!$isMp4) {
+        $infoUp = @getimagesize($tmp);
+        if (is_array($infoUp)) {
+            $galleryW = (int)$infoUp[0];
+            $galleryH = (int)$infoUp[1];
+            $isGif = ($infoUp[2] ?? 0) === IMAGETYPE_GIF;
+        }
+    }
+    $maxBytes = $isMp4 ? Database::MP4_MAX_BYTES : ($isGif ? Database::GIF_MAX_BYTES : Database::GALLERY_IMAGE_MAX_BYTES);
+    if ($size > $maxBytes) {
         @unlink($tmp);
         galleryChunkCleanup($classId, $uid);
-        echo json_encode(['success' => false, 'error' => $e->getMessage()]); exit;
+        echo json_encode(['success' => false, 'error' => ($isGif ? 'GIF 动图最大 16MB' : ($isMp4 ? '视频最大 1GB' : '图片最大 100MB'))], JSON_UNESCAPED_UNICODE); exit;
+    }
+    $liveTmp = null;
+    if (!$isMp4 && !$isGif && is_file($tmp)) {
+        $liveTmp = motionPhotoExtractVideo($tmp);
+    }
+    $liveFile = null;
+    if ($liveTmp) {
+        try { $liveFile = Database::saveMp4Image($classId, $liveTmp); } catch (Throwable $e) {}
+        finally { @unlink($liveTmp); }
+    }
+    try {
+        $filename = Database::saveUploadedImage($classId, $tmp);
+    } catch (RuntimeException $e) {
+        if ($liveFile) Database::deleteUploadedImage($classId, $liveFile);
+        @unlink($tmp);
+        galleryChunkCleanup($classId, $uid);
+        echo json_encode(['success' => false, 'error' => $e->getMessage()], JSON_UNESCAPED_UNICODE); exit;
     } finally {
         @unlink($tmp);
     }
@@ -398,35 +437,43 @@ if (isset($_POST['action']) && $_POST['action'] === 'upload_finish') {
 
     // 2.6.0：分片上传支持手动压缩入队；未选压缩时自动检测非 H.264 并兼容转码
     $compressFields = [];
-    if (reqPost('compress') === '1') {
-        $compressFields = galleryCompressAfterUpload($classId, $filename, (int)$size, (int)reqPost('compress_quality', '80'));
-    } else {
-        $compressFields = galleryCompatAfterUpload($classId, $filename);
+    if ($isMp4 && !$liveFile) {
+        if (reqPost('compress') === '1') {
+            $compressFields = galleryCompressAfterUpload($classId, $filename, (int)$size, (int)reqPost('compress_quality', '80'));
+        } else {
+            $compressFields = galleryCompatAfterUpload($classId, $filename);
+        }
     }
 
     $id = bin2hex(random_bytes(16));
     try {
-        $result = Database::updateClassData($classId, 'gallery', function($latest) use ($id, $filename, $desc, $compressFields) {
+        $result = Database::updateClassData($classId, 'gallery', function($latest) use ($id, $filename, $desc, $liveFile, $isMp4, $isGif, $galleryW, $galleryH, $compressFields) {
             if (!is_array($latest)) $latest = [];
             $item = [
                 'id' => $id,
                 'image' => $filename,
                 'description' => $desc,
                 'uploaded_at' => date('Y-m-d H:i:s'),
-                'type' => 'video',
+                'type' => $liveFile ? 'live' : ($isMp4 ? 'video' : 'image'),
+                'width' => (int)$galleryW,
+                'height' => (int)$galleryH,
                 'uploader_name' => '网页',
             ];
+            if ($liveFile) $item['live_video'] = $liveFile;
             if (!empty($compressFields)) $item = array_merge($item, $compressFields);
             array_unshift($latest, $item);
             return $latest;
         });
         if ($result === false) throw new RuntimeException('数据保存失败');
-        try { Database::generateVideoThumb($classId, $filename); } catch (Throwable $e) {}
+        if ($isMp4 && !$liveFile) {
+            try { Database::generateVideoThumb($classId, $filename); } catch (Throwable $e) {}
+        }
     } catch (Throwable $e) {
         Database::deleteUploadedImage($classId, $filename);
+        if ($liveFile) Database::deleteUploadedImage($classId, $liveFile);
         echo json_encode(['success' => false, 'error' => '保存失败，请重试']); exit;
     }
-    echo json_encode(['success' => true, 'id' => $id, 'chunked' => true]); exit;
+    echo json_encode(['success' => true, 'id' => $id, 'chunked' => true, 'live' => $liveFile !== null]); exit;
 }
 
 // GET 请求顺手清理 3 小时前没传完的分片目录
@@ -440,7 +487,8 @@ if (isset($_POST['action']) && $_POST['action'] === 'update_gallery') {
     requireCsrf();
     if (session_status() === PHP_SESSION_ACTIVE) session_write_close(); // 释放会话锁，允许并发分片上传
     $id = reqPost('id');
-    if (!preg_match('/\A[a-f0-9]{32}\z/D', $id)) { echo json_encode(['success' => false, 'error' => '无效ID']); exit; }
+    // 条目 ID 只在 gallery.json 内匹配（不拼路径），兼容历史/演示数据的短 ID
+    if (!preg_match('/\A[A-Za-z0-9_-]{1,64}\z/D', $id)) { echo json_encode(['success' => false, 'error' => '无效ID']); exit; }
     $desc = sanitizePlainText(reqPost('description'));
     if ($desc === '') { echo json_encode(['success' => false, 'error' => '描述不能为空']); exit; }
     if (mb_strlen($desc) > 500) { echo json_encode(['success' => false, 'error' => '描述不能超过500字']); exit; }
@@ -465,7 +513,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'delete_gallery') {
     requireCsrf();
     if (session_status() === PHP_SESSION_ACTIVE) session_write_close(); // 释放会话锁，允许并发分片上传
     $id = reqPost('id');
-    if (!preg_match('/\A[a-f0-9]{32}\z/D', $id)) { echo json_encode(['success' => false, 'error' => '无效ID']); exit; }
+    if (!preg_match('/\A[A-Za-z0-9_-]{1,64}\z/D', $id)) { echo json_encode(['success' => false, 'error' => '无效ID']); exit; }
     $removed = null;
     Database::updateClassData($classId, 'gallery', function($latest) use ($id, &$removed) {
         if (!is_array($latest)) return null;
@@ -720,6 +768,7 @@ var classId = <?php echo json_encode($classId, JSON_HEX_TAG | JSON_HEX_AMP | JSO
 var LW_LIMITS = <?php echo json_encode([
     'mp4' => Database::MP4_MAX_BYTES,
     'chunk' => LW_CHUNK_BYTES,
+    'single' => (int)$lwUploadLimits['single'],
     'gif' => Database::GIF_MAX_BYTES,
     'image' => Database::GALLERY_IMAGE_MAX_BYTES,
     'imageRecommend' => Database::GALLERY_IMAGE_RECOMMEND_BYTES,
@@ -738,7 +787,7 @@ var galleryData = <?php echo json_encode($gallery, JSON_UNESCAPED_UNICODE | JSON
 var galleryDescMap = {};
 var GALLERY_VIDEO_PREVIEW = <?php echo $galleryVideoPreview ? 'true' : 'false'; ?>;
 var _compressPollTimer = null;
-var galleryHighlightId = <?php echo json_encode(preg_match('/\A[a-f0-9]{32}\z/D', (string)reqGet('highlight')) ? (string)reqGet('highlight') : '', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+var galleryHighlightId = <?php echo json_encode(preg_match('/\A[A-Za-z0-9_-]{1,64}\z/D', (string)reqGet('highlight')) ? (string)reqGet('highlight') : '', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 var galleryHighlightCleared = false;
 var highlightedGalleryCard = null;
 var galleryOrder = 'desc';
@@ -1878,7 +1927,9 @@ async function uploadGalleryInner() {
             if (wantCompress) askedVideoCompress = true;
             try {
                 var result;
-                if (mp42 && file.size > 16 * 1048576) {
+                // 超过服务端安全直传上限的文件（图片/视频/GIF 均可）统一走分片，避免 PHP 默认 2M/8M 限制导致失败
+                var singleLimit = LW_LIMITS.single || 16 * 1048576;
+                if (file.size > singleLimit) {
                     result = await uploadChunkedGallery(file, desc, multi, wantCompress, compressQuality);
                 } else {
                     result = await uploadOneFile(file, desc, multi, wantCompress, compressQuality);
@@ -1952,7 +2003,7 @@ async function pollCompressTicks() {
     }
 }
 
-// 分片上传：8MB 一片，最后服务端拼装 + MP4 校验；支持到 1GB
+// 分片上传：按服务端安全分片大小（默认配置下约 1.9MB，正式部署 8MB）切片，最后服务端拼装校验
 async function uploadChunkedGallery(file, desc, multi, compress, quality) {
     var hint = document.getElementById('uploadHint');
     var csrf = document.getElementById('csrfToken').value;

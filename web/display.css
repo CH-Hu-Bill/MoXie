@@ -114,8 +114,10 @@ body {
 }
 .d-divider.dragging::before { opacity: 0.5; }
 .d-divider.dragging::after { box-shadow: var(--shadow-md); }
-/* 中间（作业/任务）与右侧菜单之间只有一条分隔线；拖拽/收起按钮独立为 .d-menu-handle */
-.d-divider-menu { left: auto; right: var(--menu-width, 24%); pointer-events: none; }
+/* 中间（作业/任务）与右侧菜单之间只有一条分隔线；拖拽/收起按钮独立为 .d-menu-handle
+   right 定位的是右边界，必须用 +50% 抵消宽度才能落在内容区与菜单栏正中间
+   （原先 -50% 会让虚线偏进内容区约 18px，看起来紧贴「今日作业/最近任务」）。*/
+.d-divider-menu { left: auto; right: var(--menu-width, 24%); transform: translateX(50%); pointer-events: auto; }
 .d-divider-menu::after { content: none; }
 .menu-collapsed .d-divider-menu { display: none; }
 .d-menu-handle {
@@ -126,7 +128,7 @@ body {
   z-index: 8;
   appearance: none;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  padding: 7px 8px 6px;
+  padding: 8px 7px;
   background: var(--white);
   border: 2px solid var(--pencil);
   border-radius: var(--wobbly-sm);
@@ -145,7 +147,8 @@ body {
 .d-menu-handle-closed { display: none; }
 .d-menu-handle-dots { font-size: 13px; letter-spacing: 1px; line-height: 1; }
 .d-menu-handle-title { font-family: var(--font-heading); font-size: 16px; line-height: 1.1; }
-.d-menu-handle-tip { font-size: 12px; color: #7d766c; text-align: center; white-space: nowrap; }
+/* 操作提示文字已隐藏：把手本身带 ⋮⋮ / 菜单 标识，点击与拖动都直接生效 */
+.d-menu-handle-tip { display: none; }
 /* 收起后把手固定在右上角，不遮挡中间内容 */
 .menu-collapsed .d-menu-handle {
   top: 10px; right: 12px; transform: none;
@@ -154,7 +157,6 @@ body {
 }
 .menu-collapsed .d-menu-handle-open { display: none; }
 .menu-collapsed .d-menu-handle-closed { display: flex; flex-direction: row; align-items: center; gap: 6px; }
-.menu-collapsed .d-menu-handle-tip { font-size: 12px; }
 /* 收起后右上角给把手留出空间，避免与顶部切换栏/公告重叠 */
 .menu-collapsed .d-topbar { padding-right: clamp(136px, 9vw, 160px); }
 
@@ -183,7 +185,7 @@ body {
   bottom: var(--bottom-margin, 48px);
   width: var(--menu-width, 24%);
   box-sizing: border-box;
-  padding: 14px 14px 12px 16px;
+  padding: 14px 14px 12px 22px; /* 左侧留白与内容区 padding 一致，和左边空白/内容间距对称 */
   display: flex;
   flex-direction: column;
   gap: 10px;

@@ -353,7 +353,7 @@ $csrfToken = csrfToken();
 $pageTitle = '展示大屏';
 require 'inc/head.php';
 ?>
-<link rel="stylesheet" href="display.css?v=16">
+<link rel="stylesheet" href="display.css?v=17">
 </head>
 <body>
 <script>
@@ -396,14 +396,12 @@ var DISPLAY_MENU=<?php echo json_encode($menuData, JSON_UNESCAPED_UNICODE | JSON
     <div class="d-divider" id="divider" title="拖动调整左侧空白" aria-hidden="true"></div>
     <div class="d-divider d-divider-menu" id="menuDivider" aria-hidden="true"></div>
     <button type="button" class="d-menu-handle" id="menuHandle" aria-expanded="true"
-            aria-label="短按收起菜单，长按拖动调整菜单宽度" title="短按收起菜单 · 长按拖动调整宽度">
+            aria-label="点击收起或展开菜单，按住拖动调整菜单宽度" title="点击收起/展开 · 拖动调整宽度">
       <span class="d-menu-handle-open">
         <span class="d-menu-handle-dots" aria-hidden="true">⋮⋮</span>
-        <span class="d-menu-handle-tip">点按收起<br>长按拖动</span>
       </span>
       <span class="d-menu-handle-closed">
         <span class="d-menu-handle-title">菜单</span>
-        <span class="d-menu-handle-tip">点按展开</span>
       </span>
     </button>
     <div class="d-content" id="contentWrap">
@@ -543,6 +541,6 @@ var DISPLAY_MENU=<?php echo json_encode($menuData, JSON_UNESCAPED_UNICODE | JSON
 })();
 </script>
 <script src="common.js?v=15"></script>
-<script src="display.js?v=26"></script>
+<script src="display.js?v=27"></script>
 </body>
 </html>

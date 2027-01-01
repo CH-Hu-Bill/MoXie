@@ -27,11 +27,17 @@ require_once 'inc/app_lib.php';
 require_once 'inc/motion_photo.php';
 require_once 'inc/gallery_compress.php';
 require_once 'inc/version.php';
+require_once 'inc/upload_limits.php';
 
 Database::migrateAppData();
+$lwUploadLimits = lwUploadLimits();
 
 $action = trim(reqPost('action'));
-if ($action === '') appError('缺少 action 参数');
+if ($action === '') {
+    // 请求体超过 post_max_size 时 PHP 会清空 $_POST/$_FILES → 以前误报“缺少 action 参数”
+    if (lwPostBodyTooLarge()) appError(lwPostTooLargeMessage(), 'UPLOAD_TOO_LARGE', 413);
+    appError('缺少 action 参数');
+}
 
 $clientIp = $_SERVER['REMOTE_ADDR'] ?? '';
 
@@ -43,8 +49,8 @@ function appRateLimit($bucket, $identity, $max, $windowSec) {
     }
 }
 
-/** APP 图集分片上传：临时目录/清理/校验与 Web 端保持一致（8MB 分片）。 */
-const APP_GALLERY_CHUNK_BYTES = 8388608;
+/** APP 图集分片上传：临时目录/清理/校验与 Web 端保持一致（分片大小随 php.ini 自适应，默认配置约 1.9MB，300M 部署 8MB）。 */
+define('APP_GALLERY_CHUNK_BYTES', max(64 * 1024, (int)$lwUploadLimits['chunk']));
 const APP_GALLERY_CHUNK_MAX_AGE = 3 * 3600;
 function appGalleryChunkRoot($classId) {
     return Database::getClassDir($classId) . DIRECTORY_SEPARATOR . 'chunks';
@@ -552,27 +558,67 @@ switch ($action) {
         $maxLen = $type === 'essay' ? 10000 : ($type === 'sentence' ? 1000 : 100);
         if ($word === '' || mb_strlen($word) > $maxLen) appError('请输入有效内容');
         if ($type === 'word') {
-            $prompt = "你是一个英语词典助手。为英文单词提供简洁准确的中文释义和标准词性缩写，严格返回JSON：\n{\"word\":\"" . addslashes($word) . "\",\"meaning\":\"中文释义\",\"pos\":\"词性\"}";
-            $sys = '你是专业英语词典助手，只返回JSON。';
+            $prompt = "你是一个英语词典助手。为英文单词提供简洁准确的中文释义和标准词性缩写。\n"
+                . "输出要求（必须严格遵守）：只输出一个合法 JSON 对象，不要 Markdown 代码块（不要 ```），不要任何解释；"
+                . "格式为 {\"word\":\"原单词\",\"meaning\":\"中文释义\",\"pos\":\"词性\",\"message\":\"\"}；"
+                . "严格 JSON：双引号、内部引号写 \\\"、换行写 \\n，不得有尾随逗号；message 放需要提醒用户的补充说明，没有就填空字符串。\n"
+                . "英文单词：" . $word;
+            $sys = '你是专业英语词典助手，只输出符合要求的合法 JSON 对象。';
             $maxTokens = 512;
         } elseif ($type === 'sentence') {
-            $prompt = "把下面的英文句子直译成中文，尽量逐词对应、不要意译、不要润色，只返回中文译文本身，不要任何解释：\n" . $word;
-            $sys = '你是英语句子直译助手，只输出中文译文。';
+            $prompt = "把下面的英文句子直译成中文，尽量逐词对应、不要意译、不要润色。\n"
+                . "输出要求：只输出一个合法 JSON 对象，格式为 {\"meaning\":\"中文直译\",\"message\":\"\"}；不要代码块、不要解释；严格 JSON（双引号、内部引号写 \\\"、换行写 \\n，无尾随逗号）；message 放补充说明，没有留空。\n"
+                . "英文句子：\n" . $word;
+            $sys = '你是英语句子直译助手，只输出符合要求的合法 JSON 对象。';
             $maxTokens = 1024;
         } else {
-            $prompt = "把下面的英文逐句直译成中文，尽量逐词对应、不要意译、不要润色，保留原有换行与段落，只返回中文译文本身，不要任何解释：\n" . $word;
-            $sys = '你是英语直译助手，只输出中文译文。';
+            $prompt = "把下面的英文逐句直译成中文，尽量逐词对应、不要意译、不要润色，保留原有换行与段落。\n"
+                . "输出要求：只输出一个合法 JSON 对象，格式为 {\"meaning\":\"中文直译\",\"message\":\"\"}；不要代码块、不要解释；严格 JSON（双引号、内部引号写 \\\"、换行写 \\n，无尾随逗号）；message 放补充说明，没有留空。\n"
+                . "英文作文：\n" . $word;
+            $sys = '你是英语直译助手，只输出符合要求的合法 JSON 对象。';
             $maxTokens = 4096;
         }
         $result = AIClient::call($classId, [['role' => 'system', 'content' => $sys], ['role' => 'user', 'content' => $prompt]], $maxTokens, 60);
         if (!$result['success']) appJson($result);
         $content = trim((string)$result['content']);
+        $parsedRaw = AIClient::decodeJsonLoose($content);
+        $aiMessage = AIClient::extractJsonMessage($content, is_array($parsedRaw) ? $parsedRaw : null);
         if ($type === 'word') {
-            $parsed = json_decode($content, true);
+            $parsed = is_array($parsedRaw) ? $parsedRaw : null;
+            if ($parsed === null) {
+                $meaning = AIClient::extractJsonStringField($content, ['meaning', '释义']);
+                if ($meaning !== '') {
+                    $parsed = [
+                        'word' => AIClient::extractJsonStringField($content, ['word', '单词']) ?: $word,
+                        'meaning' => $meaning,
+                        'pos' => AIClient::extractJsonStringField($content, ['pos', '词性']),
+                    ];
+                }
+            }
             if (!is_array($parsed)) appError('AI返回格式解析失败，请重试');
-            appJson(['success' => true, 'data' => ['word' => trim($parsed['word'] ?? $word), 'meaning' => trim($parsed['meaning'] ?? ''), 'pos' => trim($parsed['pos'] ?? ''), 'type' => 'word']]);
+            $meaning = trim((string)($parsed['meaning'] ?? ($parsed['释义'] ?? '')));
+            if ($meaning === '') appError('AI返回内容为空，请重试');
+            appJson(['success' => true, 'data' => [
+                'word' => trim((string)($parsed['word'] ?? ($parsed['单词'] ?? $word))),
+                'meaning' => $meaning,
+                'pos' => trim((string)($parsed['pos'] ?? ($parsed['词性'] ?? ''))),
+                'type' => 'word',
+                'message' => $aiMessage,
+            ]]);
         } else {
-            appJson(['success' => true, 'data' => ['word' => $word, 'meaning' => $content, 'pos' => '', 'type' => $type]]);
+            $meaning = '';
+            if (is_array($parsedRaw) && isset($parsedRaw['meaning']) && is_scalar($parsedRaw['meaning'])) {
+                $meaning = trim((string)$parsedRaw['meaning']);
+            }
+            if ($meaning === '') {
+                $meaning = AIClient::extractJsonStringField($content, ['meaning', '译文']);
+                if ($meaning === '') {
+                    $plain = preg_replace('/^```[a-zA-Z0-9_-]*\s*/', '', $content);
+                    $meaning = trim((string)$plain, " \t\n\r\0\x0B\"'");
+                }
+            }
+            if ($meaning === '') appError('AI返回内容为空，请重试');
+            appJson(['success' => true, 'data' => ['word' => $word, 'meaning' => $meaning, 'pos' => '', 'type' => $type, 'message' => $aiMessage]]);
         }
 
     case 'mark_wrong':
@@ -603,6 +649,10 @@ switch ($action) {
                 is_array($revGallery) ? $revGallery : []
             ),
             'web_version' => LW_WEB_VERSION,
+            'upload_limits' => [
+                'chunk' => (int)$lwUploadLimits['chunk'],
+                'single' => (int)$lwUploadLimits['single'],
+            ],
         ]]);
 
     case 'get_tasks':
@@ -1292,7 +1342,7 @@ switch ($action) {
         }
         $gSettings = Database::getSettings();
         $videoPreview = ($gSettings['gallery_video_preview_' . $classId] ?? '1') !== '0';
-        appJson(['success' => true, 'data' => ['items' => $result, 'total' => $total, 'page' => $page, 'per_page' => $perPage, 'has_more' => ($page * $perPage) < $total, 'video_preview' => $videoPreview]]);
+        appJson(['success' => true, 'data' => ['items' => $result, 'total' => $total, 'page' => $page, 'per_page' => $perPage, 'has_more' => ($page * $perPage) < $total, 'video_preview' => $videoPreview, 'upload_limits' => ['chunk' => (int)$lwUploadLimits['chunk'], 'single' => (int)$lwUploadLimits['single']]]]);
 
     case 'upload_gallery_chunk':
         $uid = trim((string)reqPost('upload_id'));
@@ -1301,7 +1351,13 @@ switch ($action) {
         $total = (int)reqPost('total');
         if ($index < 0 || $total < 1 || $total > 8192 || $index >= $total) appError('分片参数无效');
         $chunk = $_FILES['chunk'] ?? null;
-        if (!is_array($chunk) || ($chunk['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) appError('分片接收失败');
+        if (!is_array($chunk) || ($chunk['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            $errCode = is_array($chunk) ? (int)($chunk['error'] ?? 0) : 0;
+            if ($errCode === UPLOAD_ERR_INI_SIZE || $errCode === UPLOAD_ERR_FORM_SIZE) {
+                appError('分片超过服务器 upload_max_filesize 限制（当前 ' . (string)ini_get('upload_max_filesize') . '）', 'UPLOAD_TOO_LARGE', 413);
+            }
+            appError('分片接收失败');
+        }
         if (($chunk['size'] ?? 0) > APP_GALLERY_CHUNK_BYTES + 1048576) appError('分片过大', null, 413);
         $dir = appGalleryChunkDir($classId, $uid);
         if (!is_dir($dir) && !mkdir($dir, 0750, true) && !is_dir($dir)) appError('临时目录不可用');
@@ -1356,9 +1412,19 @@ switch ($action) {
             appGalleryChunkCleanup($classId, $uid);
             appError($isGif ? 'GIF 动图最大 16MB' : ($isVideo ? '视频最大 1GB' : '图片最大 100MB'), null, 413);
         }
+        $liveTmp = null;
+        if (!$isVideo && !$isGif && is_file($tmp)) {
+            $liveTmp = motionPhotoExtractVideo($tmp);
+        }
+        $liveFile = null;
+        if ($liveTmp) {
+            try { $liveFile = Database::saveMp4Image($classId, $liveTmp); } catch (Throwable $e) {}
+            finally { @unlink($liveTmp); }
+        }
         try {
             $fname = Database::saveUploadedImage($classId, $tmp);
         } catch (RuntimeException $e) {
+            if ($liveFile) Database::deleteUploadedImage($classId, $liveFile);
             @unlink($tmp);
             appGalleryChunkCleanup($classId, $uid);
             appError($e->getMessage(), null, 413);
@@ -1371,19 +1437,20 @@ switch ($action) {
         // APP 本地压缩成功后带 local_processed=1：服务端不再重复转码/压缩
         $autoCompat = ($isVideo && reqPost('local_processed') !== '1') ? galleryCompatAfterUpload($classId, $fname) : [];
         try {
-            $res = Database::updateClassData($classId, 'gallery', function($latest) use ($id, $fname, $desc, $isVideo, $isGif, $galleryW, $galleryH, $userId, $user, $autoCompat) {
+            $res = Database::updateClassData($classId, 'gallery', function($latest) use ($id, $fname, $desc, $liveFile, $isVideo, $isGif, $galleryW, $galleryH, $userId, $user, $autoCompat) {
                 if (!is_array($latest)) $latest = [];
                 $item = [
                     'id' => $id,
                     'image' => $fname,
                     'description' => $desc,
                     'uploaded_at' => date('Y-m-d H:i:s'),
-                    'type' => $isVideo ? 'video' : 'image',
+                    'type' => $liveFile ? 'live' : ($isVideo ? 'video' : 'image'),
                     'width' => (int)$galleryW,
                     'height' => (int)$galleryH,
                     'uploader_id' => (string)$userId,
                     'uploader_name' => (string)($user['name'] ?? ''),
                 ];
+                if ($liveFile) $item['live_video'] = $liveFile;
                 if (!empty($autoCompat)) $item = array_merge($item, $autoCompat);
                 array_unshift($latest, $item);
                 return $latest;
@@ -1394,14 +1461,21 @@ switch ($action) {
             }
         } catch (Throwable $e) {
             Database::deleteUploadedImage($classId, $fname);
+            if ($liveFile) Database::deleteUploadedImage($classId, $liveFile);
             appError('保存失败，请重试');
         }
-        appJson(['success' => true, 'data' => ['id' => $id, 'chunked' => true]]);
+        appJson(['success' => true, 'data' => ['id' => $id, 'chunked' => true, 'live' => $liveFile !== null]]);
 
     case 'save_gallery':
         if (!isset($_FILES['image']) || !is_array($_FILES['image'])) appError('请选择图片');
         $img = $_FILES['image'];
-        if (($img['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) appError('图片上传失败');
+        if (($img['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            $errCode = (int)($img['error'] ?? 0);
+            if ($errCode === UPLOAD_ERR_INI_SIZE || $errCode === UPLOAD_ERR_FORM_SIZE) {
+                appError('文件超过服务器 upload_max_filesize 限制（当前 ' . (string)ini_get('upload_max_filesize') . '）', 'UPLOAD_TOO_LARGE', 413);
+            }
+            appError('图片上传失败');
+        }
         $tmpName = $img['tmp_name'] ?? '';
         list($galleryW, $galleryH) = appGalleryImageDims($tmpName);
         $isGif = false;

@@ -2284,10 +2284,19 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
   }
 
   void _remove(int index) {
+    if (_uploading || index < 0 || index >= widget.files.length) return;
     final removed = widget.files.removeAt(index);
     if (removed.compressedFile != null) _deleteQuiet(removed.compressedFile!);
+    // 列表清空：自动退出上传页，并返回正确类型的上传结果（之前传 bool 会触发类型错误导致卡死/崩溃）
+    if (widget.files.isEmpty) {
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop(
+          const _GalleryUploadOutcome(uploaded: 0, cancelled: 0, failed: 0),
+        );
+      }
+      return;
+    }
     setState(() {});
-    if (widget.files.isEmpty) Navigator.pop(context, false);
   }
 
   /// 图片本地压缩：最长边按强度限制，输出 WebP（安卓 10+ 支持，体积远小于 JPEG）。
@@ -2344,18 +2353,41 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
         final v = progress;
         if (v > 0 && v <= 100) onProgress(v);
       });
-      final info = await VideoCompress.compressVideo(
-        src.path,
-        quality: quality >= 88
-            ? VideoQuality.HighestQuality
-            : (quality >= 78
-                ? VideoQuality.MediumQuality
-                : VideoQuality.LowQuality),
-        deleteOrigin: false,
-        frameRate: 30,
-        includeAudio: true,
-      );
-      final path = info?.path;
+      final videoQuality = quality >= 88
+          ? VideoQuality.HighestQuality
+          : (quality >= 78
+              ? VideoQuality.MediumQuality
+              : VideoQuality.LowQuality);
+      Future<String?> runCompress({required bool minimal}) async {
+        if (minimal) {
+          final info = await VideoCompress.compressVideo(
+            src.path,
+            quality: videoQuality,
+            deleteOrigin: false,
+          );
+          return info?.path;
+        }
+        final info = await VideoCompress.compressVideo(
+          src.path,
+          quality: videoQuality,
+          deleteOrigin: false,
+          frameRate: 30,
+          includeAudio: true,
+        );
+        return info?.path;
+      }
+      String? path;
+      try {
+        path = await runCompress(minimal: false);
+      } catch (_) {
+        if (cancelToken.cancelled) return null;
+        // 个别机型/编码对 frameRate+includeAudio 参数组合报错，退回插件默认参数再试一次
+        try {
+          path = await runCompress(minimal: true);
+        } catch (_) {
+          path = null;
+        }
+      }
       // 取消：cancelCompression 后 compressVideo 返回 null；万一刚好压完也直接丢弃产物
       if (cancelToken.cancelled) {
         if (path != null && path.isNotEmpty) {
@@ -2483,6 +2515,14 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
 
   Future<void> _upload() async {
     if (_preparing || _uploading) return;
+    if (widget.files.isEmpty) {
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop(
+          const _GalleryUploadOutcome(uploaded: 0, cancelled: 0, failed: 0),
+        );
+      }
+      return;
+    }
     if (_single && _desc.text.trim().isEmpty) {
       _toast('单文件上传请填写描述');
       return;
@@ -2643,8 +2683,7 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
             _compressStatus.value =
                 '本地压缩完成：${p.name}（${_mb(before)} → ${_mb(after)} MB）';
           } else {
-            _compressStatus.value = '本地压缩失败，将上传原片：${p.name}';
-            _toast('视频本地压缩失败，本次将上传原片');
+            _compressStatus.value = '本地压缩不可用，改为上传原片：${p.name}';
           }
           _compressValue.value = 1;
         } else if (needCompress && !p.isVideo && !p.isGif) {
@@ -2685,17 +2724,8 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
           _uploadStatus.value = '正在上传：${p.name} · ${(f * 100).round()}%';
         }
 
-        if (p.liveVideo != null) {
-          await _api.saveGallery(
-            classId,
-            toSend,
-            desc,
-            liveVideo: p.liveVideo,
-            multi: multi,
-            cancelToken: cancelToken,
-            onProgress: onUp,
-          );
-        } else if (sendSize > 16 * 1024 * 1024) {
+        if (_api.shouldUseChunkedUpload(sendSize)) {
+          // 超过服务端单次上传上限：统一走分片；实况照片由服务端从图片内嵌数据恢复 live_video
           await _api.saveGalleryChunked(
             classId,
             toSend,
@@ -2704,6 +2734,16 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
             compress: askVideoCompress,
             localProcessed: didLocalCompress,
             compressQuality: p.compressQuality,
+            cancelToken: cancelToken,
+            onProgress: onUp,
+          );
+        } else if (p.liveVideo != null) {
+          await _api.saveGallery(
+            classId,
+            toSend,
+            desc,
+            liveVideo: p.liveVideo,
+            multi: multi,
             cancelToken: cancelToken,
             onProgress: onUp,
           );

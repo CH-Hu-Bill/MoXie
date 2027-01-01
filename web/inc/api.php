@@ -693,27 +693,29 @@ class AIClient
 
         $hint = $subject !== '' ? "这是「{$subject}」科目的课堂作业板书。" : '';
         $prompt = "请识别图片中手写的作业内容，转成可编辑文本。{$hint}\n"
-            . "要求：\n"
-            . "1. 只输出 JSON，格式为 {\"text\":\"识别结果\"}，不要代码块、不要解释。\n"
-            . "2. 保留原文换行（用 \\n 表示）与序号（如 1. 2. 3.）。\n"
-            . "3. 不要臆造图片里没有的内容；看不清的字用「□」占位。\n"
-            . "4. 数学公式用常见文本写法（如 x^2、1/2、√3）。\n"
-            . "5. 书名号《》、引号等符号原样保留；JSON 字符串里的双引号必须写成 \\\" 转义。";
+            . "输出要求（必须严格遵守）：\n"
+            . "1. 只能输出一个合法 JSON 对象，格式为 {\"text\":\"识别结果\",\"message\":\"\"}；不要 Markdown 代码块（不要 ```），不要在 JSON 前后输出任何解释。\n"
+            . "2. 严格 JSON：所有键名和字符串值必须使用英文双引号；字符串内的双引号写成 \\\"，换行写成 \\n，反斜杠写成 \\\\；不得出现未转义控制字符、尾随逗号或注释。\n"
+            . "3. text 放识别正文：保留原文换行与序号（如 1. 2. 3.）；不要臆造图片里没有的内容，看不清的字用「□」占位；数学公式用常见文本写法（如 x^2、1/2、√3）；书名号《》、引号等符号原样保留。\n"
+            . "4. message 放需要提醒用户的补充说明（例如图片模糊、部分字迹无法辨认、按学科语境做了推断等），没有就填空字符串 \"\"。";
 
         $r = self::callVisionConfig($cfg, $dataUrl, $prompt, 4096, 90);
         if (empty($r['success'])) return $r;
 
         $raw = trim((string)$r['content']);
+        $decoded = self::decodeJsonLoose($raw);
         $text = self::extractRecognizedText($raw);
         if ($text === '') return ['success' => false, 'error' => 'AI 没有识别出内容，请重试或改用文字输入'];
-        return ['success' => true, 'text' => $text];
+        $message = self::extractJsonMessage($raw, is_array($decoded) ? $decoded : null);
+        return ['success' => true, 'text' => $text, 'message' => $message];
     }
 
     /**
      * 2.6.0 饿了么菜单：识别菜单图片为结构化条目数组。
-     * 缺失日期/时间/菜名时允许留空，由用户在日程表里补充；不臆造内容。
+     * 缺失日期/时间/餐名时允许留空，由用户在日程表里补充；不臆造内容。
+     * 2.6.2：要求返回含 items/message 的 JSON 对象，并做宽松解析与附加消息提取。
      *
-     * @return array{success:bool,items?:array,error?:string}
+     * @return array{success:bool,items?:array,message?:string,error?:string}
      */
     public static function recognizeMenu($classId, $dataUrl)
     {
@@ -722,37 +724,49 @@ class AIClient
         $today = date('Y-m-d');
         $weekday = ['日', '一', '二', '三', '四', '五', '六'][(int)date('w')];
         $prompt = "请识别图片中的菜单/食谱安排，提取成结构化日程。今天是 {$today}（周{$weekday}），可据此推断「明天」「周五」等相对日期。\n"
-            . "要求：\n"
-            . "1. 只输出 JSON 数组（不要代码块、不要解释）。每个元素格式："
-            . "{\"date\":\"YYYY-MM-DD 或空字符串\",\"time\":\"HH:mm 或空字符串\",\"meal\":\"午餐/晚餐/早餐等或空字符串\",\"dishes\":[\"菜名1\",\"菜名2\"]}。\n"
-            . "2. 图片里没有的日期、时间、餐次不要编造，留空字符串；菜名必须来自图片，看不清的用「□」占位。\n"
-            . "3. 如果某天有多餐，拆成多条；如果只有菜名没有日期时间，也输出一条并把日期时间留空。\n"
-            . "4. JSON 字符串内的引号需转义。";
+            . "输出要求（必须严格遵守）：\n"
+            . "1. 只能输出一个合法 JSON 对象，格式为："
+            . "{\"items\":[{\"date\":\"YYYY-MM-DD 或空字符串\",\"time\":\"HH:mm 或空字符串\",\"meal\":\"午餐/晚餐/早餐等或空字符串\",\"dishes\":[\"菜名1\",\"菜名2\"]}],\"message\":\"\"}；"
+            . "不要 Markdown 代码块（不要 ```），不要在 JSON 前后输出任何解释。\n"
+            . "2. 严格 JSON：所有键名和字符串值必须使用英文双引号；字符串内的双引号写成 \\\"，换行写成 \\n；不得出现尾随逗号、注释或未转义控制字符。\n"
+            . "3. 图片里没有的日期、时间、餐次不要编造，留空字符串；菜名必须来自图片，看不清的用「□」占位。\n"
+            . "4. 如果某天有多餐，拆成多条；如果只有菜名没有日期时间，也输出一条并把日期时间留空。\n"
+            . "5. message 放需要提醒用户的补充说明（如日期由「明天」推断、图片模糊、部分内容无法辨认等），没有就填空字符串 \"\"。";
         $r = self::callVisionConfig($cfg, $dataUrl, $prompt, 4096, 90);
         if (empty($r['success'])) return $r;
         $raw = trim((string)($r['content'] ?? ''));
-        $raw = preg_replace('/^```[a-zA-Z0-9_-]*\s*/', '', $raw);
-        $raw = preg_replace('/\s*```$/', '', (string)$raw);
-        $raw = trim((string)$raw);
-        $data = json_decode($raw, true);
-        if (!is_array($data)) {
-            $lb = strpos($raw, '[');
-            $rb = strrpos($raw, ']');
-            if ($lb !== false && $rb !== false && $rb > $lb) {
-                $data = json_decode(substr($raw, $lb, $rb - $lb + 1), true);
+        $decoded = self::decodeJsonLoose($raw);
+        $data = $decoded;
+        if (is_array($data)) {
+            foreach (['items', 'menus', 'data', 'list'] as $key) {
+                if (isset($data[$key]) && is_array($data[$key])) { $data = $data[$key]; break; }
+            }
+            if (isset($data['date']) || isset($data['dishes']) || isset($data['菜品']) || isset($data['日期'])) {
+                $data = [$data];
             }
         }
-        if (is_array($data) && isset($data['items']) && is_array($data['items'])) $data = $data['items'];
+        if (!is_array($data)) {
+            // 宽松兜底：从带说明文字的返回里逐个抓取包含菜品字段的对象
+            $frags = [];
+            foreach (self::extractJsonFragments($raw) as $frag) {
+                $obj = self::decodeJsonLoose($frag);
+                if (is_array($obj) && (isset($obj['dishes']) || isset($obj['菜品']) || isset($obj['date']) || isset($obj['日期']))) {
+                    $frags[] = $obj;
+                }
+            }
+            if ($frags) $data = $frags;
+        }
         if (!is_array($data)) return ['success' => false, 'error' => 'AI 返回格式无法解析，请重试或改用 CSV 导入'];
         $items = [];
         foreach ($data as $row) {
             if (!is_array($row)) continue;
-            $dishes = $row['dishes'] ?? ($row['菜品'] ?? []);
+            $dishes = $row['dishes'] ?? ($row['菜品'] ?? ($row['菜名'] ?? []));
             if (is_string($dishes)) {
-                $dishes = preg_split('/[|\r\n]+/u', $dishes) ?: [];
+                $dishes = preg_split('/[|｜\r\n]+/u', $dishes) ?: [];
             }
             if (!is_array($dishes)) $dishes = [];
             $dishes = array_values(array_filter(array_map(function ($d) {
+                if (is_array($d)) $d = implode('', array_map('strval', $d));
                 return trim(preg_replace('/\s+/u', ' ', (string)$d));
             }, $dishes), 'strlen'));
             $date = trim((string)($row['date'] ?? ($row['日期'] ?? '')));
@@ -762,56 +776,295 @@ class AIClient
             $items[] = ['date' => $date, 'time' => $time, 'meal' => $meal, 'dishes' => $dishes];
         }
         if (!$items) return ['success' => false, 'error' => 'AI 没有识别出菜单内容，请重试或手动添加'];
-        return ['success' => true, 'items' => $items];
+        $message = self::extractJsonMessage($raw, is_array($decoded) ? $decoded : null);
+        return ['success' => true, 'items' => $items, 'message' => $message];
+    }
+
+    /**
+     * 宽松 JSON 解析：兼容模型偶尔返回的代码块围栏、前后说明文字、尾逗号、
+     * 字符串内未转义换行/制表符等不符合严格 JSON 的输出。
+     *
+     * @return array|null 解析成功返回数组，失败返回 null
+     */
+    public static function decodeJsonLoose($raw)
+    {
+        if (is_array($raw)) return $raw;
+        $s = (string)$raw;
+        $s = preg_replace('/^\xEF\xBB\xBF/', '', $s);
+        $s = trim((string)$s);
+        if ($s === '') return null;
+
+        $candidates = [];
+        if (preg_match_all('/```(?:json|JSON)?\s*(.*?)```/s', $s, $mm)) {
+            foreach ($mm[1] as $block) {
+                $block = trim((string)$block);
+                if ($block !== '') $candidates[] = $block;
+            }
+        }
+        $candidates[] = $s;
+
+        foreach ($candidates as $cand) {
+            $r = self::tryDecodeJsonArray($cand);
+            if ($r !== null) return $r;
+
+            $firsts = [];
+            $p1 = strpos($cand, '{');
+            $p2 = strpos($cand, '[');
+            if ($p1 !== false) $firsts[] = $p1;
+            if ($p2 !== false) $firsts[] = $p2;
+            if (!$firsts) continue;
+            $start = min($firsts);
+
+            // 先尝试从起始括号做括号配对（不受末尾说明文字里的 ] / } 干扰）
+            $balanced = self::extractBalancedJsonAt($cand, $start);
+            if ($balanced !== null) {
+                $r = self::tryDecodeJsonArray($balanced);
+                if ($r !== null) return $r;
+            }
+
+            // 再尝试首个 { / [ 到最后一个 } / ] 的截取
+            $lastBrace = strrpos($cand, '}');
+            $lastBracket = strrpos($cand, ']');
+            $ends = [];
+            if ($lastBrace !== false && $lastBrace > $start) $ends[] = $lastBrace;
+            if ($lastBracket !== false && $lastBracket > $start) $ends[] = $lastBracket;
+            if ($ends) {
+                $end = max($ends);
+                $r = self::tryDecodeJsonArray(substr($cand, $start, $end - $start + 1));
+                if ($r !== null) return $r;
+            }
+        }
+        return null;
+    }
+
+    /** 尝试严格/修复后解析单个 JSON 片段 */
+    private static function tryDecodeJsonArray(string $s)
+    {
+        $s = trim($s);
+        if ($s === '') return null;
+        $j = json_decode($s, true);
+        if (is_array($j)) return $j;
+        $fixed = self::repairLooseJson($s);
+        if ($fixed !== $s) {
+            $j = json_decode($fixed, true);
+            if (is_array($j)) return $j;
+        }
+        return null;
+    }
+
+    /** 修复常见 JSON 写法问题：字符串内裸换行/制表符、对象/数组尾逗号 */
+    private static function repairLooseJson(string $s): string
+    {
+        // 1) 转义字符串内裸控制字符
+        $out = '';
+        $inStr = false; $esc = false;
+        $len = strlen($s);
+        for ($i = 0; $i < $len; $i++) {
+            $ch = $s[$i];
+            if ($inStr) {
+                if ($esc) { $out .= $ch; $esc = false; continue; }
+                if ($ch === '\\') { $out .= $ch; $esc = true; continue; }
+                if ($ch === '"') { $out .= $ch; $inStr = false; continue; }
+                if ($ch === "\n") { $out .= '\\n'; continue; }
+                if ($ch === "\r") { $out .= '\\r'; continue; }
+                if ($ch === "\t") { $out .= '\\t'; continue; }
+                $out .= $ch;
+            } else {
+                if ($ch === '"') $inStr = true;
+                $out .= $ch;
+            }
+        }
+        // 2) 去掉对象/数组结束前的尾逗号（只在字符串外）
+        $out2 = '';
+        $inStr = false; $esc = false;
+        $len2 = strlen($out);
+        for ($i = 0; $i < $len2; $i++) {
+            $ch = $out[$i];
+            if ($inStr) {
+                if ($esc) $esc = false;
+                elseif ($ch === '\\') $esc = true;
+                elseif ($ch === '"') $inStr = false;
+                $out2 .= $ch;
+                continue;
+            }
+            if ($ch === '"') { $inStr = true; $out2 .= $ch; continue; }
+            if ($ch === ',') {
+                $j = $i + 1;
+                while ($j < $len2 && ($out[$j] === ' ' || $out[$j] === "\t" || $out[$j] === "\n" || $out[$j] === "\r")) $j++;
+                if ($j < $len2 && ($out[$j] === '}' || $out[$j] === ']')) continue;
+            }
+            $out2 .= $ch;
+        }
+        return $out2;
+    }
+
+    /** 从 $start 处的 { 或 [ 开始做括号配对，返回完整 JSON 片段；失败返回 null */
+    private static function extractBalancedJsonAt(string $s, int $start): ?string
+    {
+        if (!isset($s[$start])) return null;
+        $open = $s[$start];
+        if ($open !== '{' && $open !== '[') return null;
+        $close = $open === '{' ? '}' : ']';
+        $depth = 0; $inStr = false; $esc = false;
+        $len = strlen($s);
+        for ($i = $start; $i < $len; $i++) {
+            $ch = $s[$i];
+            if ($inStr) {
+                if ($esc) $esc = false;
+                elseif ($ch === '\\') $esc = true;
+                elseif ($ch === '"') $inStr = false;
+                continue;
+            }
+            if ($ch === '"') { $inStr = true; continue; }
+            if ($ch === $open) $depth++;
+            elseif ($ch === $close) {
+                $depth--;
+                if ($depth === 0) return substr($s, $start, $i - $start + 1);
+            }
+        }
+        return null;
+    }
+
+    /** 从文本里抓取所有括号配对的 {...} 片段 */
+    private static function extractJsonFragments(string $s): array
+    {
+        $out = [];
+        $len = strlen($s);
+        for ($i = 0; $i < $len; $i++) {
+            if ($s[$i] !== '{') continue;
+            $frag = self::extractBalancedJsonAt($s, $i);
+            if ($frag !== null) { $out[] = $frag; $i += strlen($frag) - 1; }
+        }
+        return $out;
+    }
+
+    /**
+     * 宽容读取 JSON 字符串字段：即使字符串里有未转义引号、裸换行或输出被截断也能取出。
+     * @param string|array $fields 字段名（支持多个备选）
+     */
+    public static function extractJsonStringField($raw, $fields): string
+    {
+        $s = (string)$raw;
+        foreach ((array)$fields as $field) {
+            $field = (string)$field;
+            if ($field === '') continue;
+            $pat = '/["\']' . preg_quote($field, '/') . '["\']\s*[:：]\s*(["\'])/u';
+            if (!preg_match($pat, $s, $m, PREG_OFFSET_CAPTURE)) continue;
+            $quote = $m[1][0];
+            $start = $m[0][1] + strlen($m[0][0]);
+            $val = self::readLooseJsonString($s, $start, $quote);
+            if ($val !== '') return $val;
+        }
+        return '';
+    }
+
+    /** 从 $start 开始读取一个宽松 JSON 字符串（直到真正结束引号或文本尽头） */
+    private static function readLooseJsonString(string $s, int $start, string $quote = '"'): string
+    {
+        $len = strlen($s);
+        $out = '';
+        $esc = false;
+        for ($i = $start; $i < $len; $i++) {
+            $ch = $s[$i];
+            if ($esc) {
+                if ($ch === 'n') $out .= "\n";
+                elseif ($ch === 'r') $out .= "\r";
+                elseif ($ch === 't') $out .= "\t";
+                elseif ($ch === 'b') $out .= "\x08";
+                elseif ($ch === 'f') $out .= "\f";
+                elseif ($ch === 'u' && $i + 4 < $len && ctype_xdigit(substr($s, $i + 1, 4))) {
+                    $code = hexdec(substr($s, $i + 1, 4));
+                    $out .= function_exists('mb_chr') ? mb_chr($code, 'UTF-8') : html_entity_decode('&#' . $code . ';', ENT_QUOTES, 'UTF-8');
+                    $i += 4;
+                } else {
+                    $out .= $ch;
+                }
+                $esc = false;
+                continue;
+            }
+            if ($ch === '\\') { $esc = true; continue; }
+            if ($ch === $quote) {
+                // 判断是否真的到字符串结尾：后面应紧跟 , } ] 或下一对 "key": 或文本结束。
+                // 若引号后是正文里的逗号（如 "他说"好",然后走了"），后面不是键/结束符，则视为正文引号保留。
+                $j = $i + 1;
+                while ($j < $len && ($s[$j] === ' ' || $s[$j] === "\t" || $s[$j] === "\n" || $s[$j] === "\r")) $j++;
+                $next = $j < $len ? $s[$j] : '';
+                $isEnd = false;
+                if ($next === '' || $next === '}' || $next === ']') {
+                    $isEnd = true;
+                } elseif ($next === ',') {
+                    $k = $j + 1;
+                    while ($k < $len && ($s[$k] === ' ' || $s[$k] === "\t" || $s[$k] === "\n" || $s[$k] === "\r")) $k++;
+                    if ($k >= $len) $isEnd = true;
+                    elseif ($s[$k] === '}' || $s[$k] === ']') $isEnd = true;
+                    elseif ($s[$k] === '"' && preg_match('/\A"\s*[^"]+"\s*:/', substr($s, $k))) $isEnd = true;
+                } elseif ($next === '"') {
+                    $isEnd = preg_match('/\A"\s*[^"]+"\s*:/', substr($s, $j)) === 1;
+                }
+                if ($isEnd) return trim($out);
+                // 字符串正文里未转义的引号：保留
+                $out .= $ch;
+                continue;
+            }
+            $out .= $ch;
+        }
+        return trim($out);
+    }
+
+    /**
+     * 提取 AI 放在 JSON 里的附加说明（message / note / 备注 等），用于给用户发提示消息。
+     */
+    public static function extractJsonMessage($raw, $decoded = null): string
+    {
+        $keys = ['message', 'note', 'notice', 'remark', 'remarks', 'extra', '备注', '说明', '附加信息'];
+        $val = '';
+        if (is_array($decoded)) {
+            foreach ($keys as $k) {
+                if (!array_key_exists($k, $decoded)) continue;
+                $v = $decoded[$k];
+                if (is_string($v)) { $val = $v; break; }
+                if (is_scalar($v)) { $val = (string)$v; break; }
+                if (is_array($v)) {
+                    $parts = [];
+                    foreach ($v as $x) {
+                        if (is_scalar($x)) { $t = trim((string)$x); if ($t !== '') $parts[] = $t; }
+                    }
+                    if ($parts) { $val = implode('；', $parts); break; }
+                }
+            }
+        }
+        if (trim($val) === '') {
+            $val = self::extractJsonStringField((string)$raw, $keys);
+        }
+        $val = trim(preg_replace('/\s+/u', ' ', strip_tags($val)));
+        if ($val === '') return '';
+        if (mb_strlen($val) > 500) $val = mb_substr($val, 0, 500) . '…';
+        return $val;
     }
 
     /**
      * 从模型输出里提取识别文本（绝不截断正文）。
      *
      * 模型经常不严格按 JSON 返回：代码块围栏、字符串里夹未转义换行/引号/特殊符号，
-     * 这些都会让 json_decode 整体失败；以前失败后直接把原始串当正文，
-     * 或按贪婪正则取 `{...}`，遇到特殊符号时后面的内容会被吃掉。
-     * 这里按顺序兼容：严格 JSON → 宽容扫描 "text" 字段（取到最后一个引号，
-     * 容忍正文里的引号与换行） → 裸文本。
+     * 这些都会让 json_decode 整体失败；这里兼容严格 JSON → 修复后 JSON →
+     * 宽松扫描 "text" 字段（遇到后续 "message" 字段也能正确截断） → 裸文本。
      */
     private static function extractRecognizedText(string $raw): string
     {
         $s = trim($raw);
         if ($s === '') return '';
-        // 去掉 ```json ... ``` 围栏
-        $s = preg_replace('/^```[a-zA-Z0-9_-]*\s*/', '', $s);
-        $s = preg_replace('/\s*```$/', '', $s);
-        $s = trim((string)$s);
-
-        // 1) 标准 JSON
-        $j = json_decode($s, true);
-        if (is_array($j) && isset($j['text']) && is_string($j['text'])) return trim($j['text']);
-
-        // 2) 宽容扫描 {"text": "..."}
-        $lb = strpos($s, '{');
-        $rb = strrpos($s, '}');
-        $jsonPart = ($lb !== false && $rb !== false && $rb > $lb) ? substr($s, $lb, $rb - $lb + 1) : $s;
-        if (preg_match('/["\']text["\']\s*:\s*(["\'])/', $jsonPart, $m, PREG_OFFSET_CAPTURE)) {
-            $quote = $m[1][0];
-            $start = $m[0][1] + strlen($m[0][0]);
-            $end = strrpos($jsonPart, $quote);
-            if ($end !== false && $end >= $start) {
-                $val = substr($jsonPart, $start, $end - $start);
-            } else {
-                // 输出被 token 上限截断：取剩余全部，至少不丢已识别出的部分
-                $val = substr($jsonPart, $start);
-            }
-            $val = str_replace(
-                ['\\n', '\\r', '\\t', '\\"', "\\'", '\\\\', '\\/'],
-                ["\n", "\r", "\t", '"', "'", '\\', '/'],
-                $val
-            );
-            $val = trim($val);
-            if ($val !== '') return $val;
+        $j = self::decodeJsonLoose($s);
+        if (is_array($j)) {
+            if (isset($j['text']) && is_string($j['text'])) return trim($j['text']);
+            if (isset($j['content']) && is_string($j['content'])) return trim($j['content']);
         }
+        $field = self::extractJsonStringField($s, ['text', 'content']);
+        if ($field !== '') return $field;
 
-        // 3) 裸文本：去掉首尾包裹的引号
-        return trim($s, " \t\n\r\0\x0B\"'");
+        // 裸文本：去掉代码块围栏与首尾包裹的引号
+        $s = preg_replace('/^```[a-zA-Z0-9_-]*\s*/', '', $s);
+        $s = preg_replace('/\s*```$/', '', (string)$s);
+        return trim((string)$s, " \t\n\r\0\x0B\"'");
     }
 
     /**

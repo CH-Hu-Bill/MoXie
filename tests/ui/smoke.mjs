@@ -262,6 +262,16 @@ try {
   await page.click('#menuTabs .menu-tab[data-tab="csv"]');
   check(await page.locator('.menu-panel[data-panel="csv"]').isVisible(), '切换到 CSV 导入面板失败');
   check(!(await page.locator('.menu-panel[data-panel="manual"]').isVisible()), '切换标签后手动面板应隐藏');
+  // CSV 模板下载：不应显示永远不消失的整页加载遮罩
+  const [templateDownload] = await Promise.all([
+    page.waitForEvent('download', { timeout: 8000 }),
+    page.click('button:has-text("下载 CSV 模板")'),
+  ]);
+  check(/\.csv$/i.test(templateDownload.suggestedFilename()), `CSV 模板下载文件名异常：${templateDownload.suggestedFilename()}`);
+  await page.waitForTimeout(200);
+  const csvOverlayStuck = await page.evaluate(() =>
+    document.documentElement.classList.contains('page-leaving') || !!document.getElementById('pageLeavingOverlay'));
+  check(!csvOverlayStuck, '下载 CSV 模板后页面卡在加载遮罩');
   await page.click('#menuTabs .menu-tab[data-tab="ai"]');
   check(await page.locator('.menu-panel[data-panel="ai"]').isVisible(), '切换到 AI 识图面板失败');
   await page.click('#menuTabs .menu-tab[data-tab="manual"]');
@@ -273,6 +283,69 @@ try {
   await page.waitForTimeout(150);
   check((await page.locator('#itemError').innerText()).includes('已有一条菜单'), '同日期同一时间应拦截并提示重复');
   await page.click('.menu-modal-x');
+  // 历史/演示数据的非十六进制 ID 应可正常编辑保存（修复“参数无效”）
+  const legacyMenu = await page.evaluate(() => {
+    const it = MENU_ITEMS.find((x) => !/^[a-f0-9]{16,32}$/.test(x.id)) || MENU_ITEMS[0];
+    return it ? { id: it.id, dishes: it.dishes || [] } : null;
+  });
+  check(!!legacyMenu, '菜单页缺少演示数据');
+  if (legacyMenu) {
+    const cardSel = `.menu-card[data-id="${legacyMenu.id}"]`;
+    await page.locator(`${cardSel} .menu-card-actions button[title="编辑"]`).click();
+    await page.waitForSelector('#itemModal.active');
+    check((await page.inputValue('#itemId')) === legacyMenu.id, '编辑菜单弹窗未带出条目 ID');
+    await page.fill('#itemDishes', legacyMenu.dishes.concat(['兼容测试菜']).join('\n'));
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: 'load' }),
+      page.click('#itemSaveBtn'),
+    ]);
+    await page.waitForTimeout(250);
+    check((await page.locator(cardSel).innerText()).includes('兼容测试菜'), `历史 ID 菜单编辑保存失败（参数无效）：${legacyMenu.id}`);
+    // 改回原始菜品，保持演示数据干净
+    await page.locator(`${cardSel} .menu-card-actions button[title="编辑"]`).click();
+    await page.waitForSelector('#itemModal.active');
+    await page.fill('#itemDishes', legacyMenu.dishes.join('\n'));
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: 'load' }),
+      page.click('#itemSaveBtn'),
+    ]);
+    await page.waitForTimeout(250);
+  }
+  // 临时菜单 -> 自定义确认框删除：覆盖删除链路
+  const tempDate = await page.evaluate(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 5);
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  });
+  const tempCreate = await page.evaluate(async (dateStr) => {
+    const fd = new FormData();
+    fd.append('action', 'save_item');
+    fd.append('id', '');
+    fd.append('date', dateStr);
+    fd.append('time', '12:00');
+    fd.append('meal', '午餐');
+    fd.append('dishes', '删除链路测试菜');
+    fd.append('csrf_token', CSRF_TOKEN);
+    const r = await (await fetch(MENU_PAGE_URL, { method: 'POST', body: fd })).json();
+    return { ok: !!r.success, id: (r.item && r.item.id) || '', error: r.error || '' };
+  }, tempDate);
+  check(tempCreate.ok, `创建临时菜单失败：${tempCreate.error}`);
+  if (tempCreate.ok) {
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForTimeout(200);
+    const tempCard = page.locator(`.menu-card[data-id="${tempCreate.id}"]`);
+    check(await tempCard.count() === 1, '临时菜单未出现在列表');
+    await tempCard.locator('.menu-card-actions button[title="删除"]').click();
+    await page.waitForSelector('.lw-modal-overlay.show');
+    check(await page.locator('.lw-modal').count() === 1, '删除菜单未使用自定义确认框');
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: 'load' }),
+      page.click('.lw-modal-actions .btn-danger'),
+    ]);
+    await page.waitForTimeout(200);
+    check(await page.locator(`.menu-card[data-id="${tempCreate.id}"]`).count() === 0, '临时菜单删除失败（参数无效）');
+  }
   assertNoConsoleErrors('饿了么菜单页');
 
   // ==================== 班级史记（分页手写板 + 悬浮侧栏布局） ====================
@@ -331,6 +404,29 @@ try {
   await page.click('#lightbox > button');
   await page.waitForTimeout(200);
   check(await page.locator('#lightbox.active').count() === 0, '点击灯箱关闭按钮后灯箱未关闭');
+  // 历史/演示图片 ID（如 g1）编辑描述应可用（修复“无效ID”），随后恢复原文
+  const legacyGal = await page.evaluate(() => {
+    const it = galleryData.find((x) => x.id === 'g1') || galleryData[0];
+    return it ? { id: it.id, desc: it.description || '' } : null;
+  });
+  check(!!legacyGal, '图集页缺少演示图片');
+  if (legacyGal) {
+    const cardSel = `.gallery-card[data-id="${legacyGal.id}"]`;
+    await page.locator(`${cardSel} .meta button`).first().click();
+    await page.waitForSelector('.lw-modal-overlay.show');
+    await page.fill('.lw-modal-input', '自动化历史ID描述');
+    await page.click('.lw-modal-actions .btn-primary');
+    await page.waitForFunction(() => {
+      const t = document.getElementById('toast');
+      return t && /描述已更新/.test(t.textContent || '');
+    }, null, { timeout: 5000 });
+    check((await page.evaluate((id) => (galleryData.find((x) => x.id === id) || {}).description, legacyGal.id)) === '自动化历史ID描述', `历史 ID 图片编辑描述失败（无效ID）：${legacyGal.id}`);
+    await page.locator(`${cardSel} .meta button`).first().click();
+    await page.waitForSelector('.lw-modal-overlay.show');
+    await page.fill('.lw-modal-input', legacyGal.desc);
+    await page.click('.lw-modal-actions .btn-primary');
+    await page.waitForTimeout(400);
+  }
 
   // 上传卡片：未超建议值默认「不压缩」；占位文案正确；点压缩→生成预览→单图查看；
   // 改强度不自动刷新预览，点「更新预览」才刷新
@@ -431,17 +527,22 @@ try {
   // 最近任务：未完成(pending) 优先于已完成的今日任务，且应选中含句子的「句子默写」
   const tag = (await page.locator('.d-words-tag').first().textContent()) || '';
   check(tag.includes('句子默写'), `最近任务应优先未完成任务（句子默写），实际：${tag}`);
-  // 右侧饿了么菜单：单一分隔线 + 合并把手（点按收起/展开、长按拖动）
+  // 右侧饿了么菜单：单一分隔线居中 + 无文字把手（点按收起/展开、直接拖动调宽）
   const menuInfo = await page.evaluate(() => {
     const pane = document.getElementById('dMenuPane');
     const handle = document.getElementById('menuHandle');
+    const divider = document.getElementById('menuDivider');
     const track = document.getElementById('dMenuTrack');
     const dishBox = document.getElementById('dMenuDishes');
     const hb = handle ? handle.getBoundingClientRect() : null;
+    const dr = divider ? divider.getBoundingClientRect() : null;
+    const pr = pane ? pane.getBoundingClientRect() : null;
     return {
       paneBorderLeft: pane ? parseFloat(getComputedStyle(pane).borderLeftWidth) : -1,
       dividerCount: document.querySelectorAll('.d-divider-menu').length,
       handleText: handle ? handle.innerText : '',
+      dividerCenterX: dr ? dr.left + dr.width / 2 : -1,
+      paneLeft: pr ? pr.left : -1,
       handleTop: hb ? Math.round(hb.top) : -1,
       dishes: document.querySelectorAll('.d-menu-dish').length,
       trackExists: !!track,
@@ -450,8 +551,26 @@ try {
   });
   check(menuInfo.paneBorderLeft === 0, `菜单栏不应自带额外边框（与分隔线叠成两条）：${menuInfo.paneBorderLeft}`);
   check(menuInfo.dividerCount === 1, '菜单与中间内容之间应只有一条分隔线');
-  check(menuInfo.handleText.includes('点按收起') && menuInfo.handleText.includes('长按拖动'), `菜单把手缺少操作提示：${menuInfo.handleText}`);
+  check(!/点按|长按|拖动/.test(menuInfo.handleText), `菜单把手不应再显示操作提示文字：${menuInfo.handleText}`);
+  check(Math.abs(menuInfo.dividerCenterX - menuInfo.paneLeft) <= 4, `菜单分隔线应位于内容区与菜单栏交界处（不能偏进内容区）：center=${menuInfo.dividerCenterX} paneLeft=${menuInfo.paneLeft}`);
   check(menuInfo.dishes >= 2 && menuInfo.trackExists, `展示大屏应渲染最近一餐的菜单菜品：${JSON.stringify(menuInfo)}`);
+  // 直接按住菜单把手拖动（无需长按）即可调整菜单宽度
+  const menuWidthBefore = await page.evaluate(() => parseFloat(getComputedStyle(document.getElementById('displayRoot')).getPropertyValue('--menu-width')) || 24);
+  const hbDrag1 = await page.locator('#menuHandle').boundingBox();
+  await page.mouse.move(hbDrag1.x + hbDrag1.width / 2, hbDrag1.y + hbDrag1.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(hbDrag1.x + hbDrag1.width / 2 - 60, hbDrag1.y + hbDrag1.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+  const menuWidthAfter = await page.evaluate(() => parseFloat(getComputedStyle(document.getElementById('displayRoot')).getPropertyValue('--menu-width')) || 24);
+  check(menuWidthAfter > menuWidthBefore + 1, `按住菜单把手拖动应能调整宽度：${menuWidthBefore} → ${menuWidthAfter}`);
+  // 拖回原位，避免影响后续
+  const hbDrag2 = await page.locator('#menuHandle').boundingBox();
+  await page.mouse.move(hbDrag2.x + hbDrag2.width / 2, hbDrag2.y + hbDrag2.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(hbDrag2.x + hbDrag2.width / 2 + 60, hbDrag2.y + hbDrag2.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(150);
   await page.click('#menuHandle');
   await page.waitForTimeout(150);
   const menuCollapsed = await page.evaluate(() => {

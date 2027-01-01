@@ -1340,78 +1340,58 @@ function toggleMenuPane() {
     setTimeout(function() { fitWords(); fitWordMarquees(); fitSentences(); fitHomework(); }, 60);
 }
 window.toggleMenuPane = toggleMenuPane;
-/* 菜单与中间区域的分隔把手：短按收起/展开，长按（320ms）后拖动调整菜单宽度 */
+/* 菜单与中间区域的分隔线/把手：轻点把手收起或展开，按住直接拖动（无需长按）调整菜单宽度；
+   拖动虚线上的任意位置同样生效。 */
 function initMenuDivider() {
     var handle = document.getElementById('menuHandle');
     var divider = document.getElementById('menuDivider');
     if (!handle || !divider) return;
-    var pointerId = null, downX = 0, downY = 0, startPct = 0, dragging = false, longPress = false, moved = false, timer = null;
-    var tipEl = handle.querySelector('.d-menu-handle-open .d-menu-handle-tip');
-    var tipDefault = tipEl ? tipEl.innerHTML : '';
+    var pointerId = null, downX = 0, startPct = 0, dragging = false, toggleable = false;
     function clamp(v) { return Math.max(14, Math.min(45, v)); }
     function apply(pct) { root.style.setProperty('--menu-width', pct + '%'); }
-    function clearTimer() { if (timer) { clearTimeout(timer); timer = null; } }
-    function beginDrag() {
-        if (dragging) return;
-        dragging = true;
+    function begin(ev, el, canToggle) {
+        if (pointerId !== null) return;
+        if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+        ev.preventDefault();
+        pointerId = ev.pointerId;
+        downX = ev.clientX;
         startPct = parseFloat(getComputedStyle(root).getPropertyValue('--menu-width')) || 24;
-        divider.classList.add('dragging');
-        handle.classList.add('dragging');
-        if (tipEl) tipEl.textContent = '拖动调整…';
+        dragging = false;
+        toggleable = !!canToggle;
+        try { el.setPointerCapture(ev.pointerId); } catch (e) {}
     }
-    function finish(ev, cancel) {
-        clearTimer();
+    function move(ev) {
+        if (pointerId === null || ev.pointerId !== pointerId) return;
+        var dx = ev.clientX - downX;
+        if (!dragging && Math.abs(dx) > 4) {
+            dragging = true;
+            divider.classList.add('dragging');
+            handle.classList.add('dragging');
+        }
+        if (dragging) apply(clamp(startPct - (dx / window.innerWidth) * 100));
+    }
+    function end(ev, cancel) {
+        if (pointerId === null || ev.pointerId !== pointerId) return;
         var wasDragging = dragging;
         if (wasDragging) {
             divider.classList.remove('dragging');
             handle.classList.remove('dragging');
-            if (tipEl) tipEl.innerHTML = tipDefault;
             if (!cancel) {
-                var pct = clamp(startPct + ((downX - ev.clientX) / window.innerWidth) * 100);
+                var pct = clamp(startPct - ((ev.clientX - downX) / window.innerWidth) * 100);
                 apply(pct);
                 postLayout({ menu_pct: Math.round(pct * 10) / 10 });
                 setTimeout(function() { startMenuScroll(); fitWords(); fitWordMarquees(); fitSentences(); fitHomework(); }, 50);
             }
-        } else if (!cancel && !moved && !longPress) {
+        } else if (!cancel && toggleable) {
             toggleMenuPane();
         }
-        pointerId = null; dragging = false; longPress = false; moved = false;
+        pointerId = null; dragging = false; toggleable = false;
     }
-    handle.addEventListener('pointerdown', function(ev) {
-        if (pointerId !== null) return;
-        if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-        ev.preventDefault();
-        pointerId = ev.pointerId; downX = ev.clientX; downY = ev.clientY;
-        dragging = false; longPress = false; moved = false;
-        try { handle.setPointerCapture(ev.pointerId); } catch (e) {}
-        clearTimer();
-        timer = setTimeout(function() {
-            timer = null;
-            if (pointerId === null || moved) return;
-            longPress = true;
-            beginDrag();
-        }, 320);
-    });
-    handle.addEventListener('pointermove', function(ev) {
-        if (pointerId === null || ev.pointerId !== pointerId) return;
-        var dx = ev.clientX - downX, dy = ev.clientY - downY;
-        if (!dragging && !longPress && Math.max(Math.abs(dx), Math.abs(dy)) > 6) {
-            // 长按前移动：视为取消点击（不触发收起），也不开始拖动
-            moved = true; clearTimer();
-            return;
-        }
-        if (dragging) {
-            var pct = clamp(startPct + ((downX - ev.clientX) / window.innerWidth) * 100);
-            apply(pct);
-        }
-    });
-    handle.addEventListener('pointerup', function(ev) {
-        if (pointerId === null || ev.pointerId !== pointerId) return;
-        finish(ev, false);
-    });
-    handle.addEventListener('pointercancel', function(ev) {
-        if (pointerId === null || ev.pointerId !== pointerId) return;
-        finish(ev, true);
+    [{ el: handle, toggle: true }, { el: divider, toggle: false }].forEach(function(cfg) {
+        cfg.el.addEventListener('pointerdown', function(ev) { begin(ev, cfg.el, cfg.toggle); });
+        cfg.el.addEventListener('pointermove', move);
+        cfg.el.addEventListener('pointerup', function(ev) { end(ev, false); });
+        cfg.el.addEventListener('pointercancel', function(ev) { end(ev, true); });
     });
 }
 

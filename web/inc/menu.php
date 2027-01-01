@@ -16,6 +16,12 @@ function menuStrictDate($value): bool
     return $d !== false && $d->format('Y-m-d') === $value;
 }
 
+/** 菜单条目 ID 只用于 JSON 内匹配（不参与文件路径），兼容历史/演示数据里的非十六进制 ID */
+function menuValidId($id): bool
+{
+    return is_string($id) && preg_match('/\A[A-Za-z0-9_-]{1,64}\z/D', $id) === 1;
+}
+
 function menuNormalizeTime($value): string
 {
     $value = trim((string)$value);

@@ -82,8 +82,30 @@ class ApiService {
   String? _token;
   VoidCallback? onClassAuthExpired;
 
+  /// 服务端按 php.ini 计算的安全上传上限（get_rev/get_gallery 响应自动带回）
+  int _uploadChunkBytes = 1536 * 1024;
+  int _singleUploadBytes = 1536 * 1024;
+
   void setToken(String? token) => _token = token;
   String? get token => _token;
+
+  /// 超过该大小就走分片上传（避免默认 PHP 2M/8M 限制导致“缺少 action 参数”）
+  bool shouldUseChunkedUpload(int bytes) => bytes > _singleUploadBytes;
+  int get uploadChunkBytes => _uploadChunkBytes;
+
+  void _captureUploadLimits(dynamic data) {
+    if (data is! Map) return;
+    final limits = data['upload_limits'];
+    if (limits is! Map) return;
+    final chunk = limits['chunk'];
+    final single = limits['single'];
+    if (chunk is num && chunk >= 64 * 1024) {
+      _uploadChunkBytes = chunk.toInt();
+    }
+    if (single is num && single >= 64 * 1024) {
+      _singleUploadBytes = single.toInt();
+    }
+  }
 
   String get _baseUrl => ApiConfig.baseUrl;
 
@@ -277,6 +299,7 @@ class ApiService {
         statusCode: response.statusCode,
       );
     }
+    _captureUploadLimits(json['data']);
     return json;
   }
 
@@ -714,7 +737,7 @@ class ApiService {
     );
   }
 
-  /// 分片上传图集文件（8MB/片，3 路并发，支持到 1GB）。
+  /// 分片上传图集文件（分片大小由服务端按 php.ini 自适应，正式部署 8MB；默认 PHP 约 1.9MB；3 路并发，支持到 1GB）。
   /// 2.6.0：串行分片在弱网/内网穿透下跑不满带宽；改为 3 路并发 + 单片失败重试。
   Future<Map<String, dynamic>> saveGalleryChunked(
     String classId,
@@ -727,7 +750,7 @@ class ApiService {
     void Function(double progress)? onProgress,
     LwCancelToken? cancelToken,
   }) async {
-    const chunkSize = 8 * 1024 * 1024;
+    final chunkSize = _uploadChunkBytes;
     const maxWorkers = 3;
     final length = await file.length();
     if (length <= 0) throw ApiException('文件为空');

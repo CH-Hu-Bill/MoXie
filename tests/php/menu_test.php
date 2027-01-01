@@ -23,6 +23,21 @@ $items = [
 $near = menuNearestUpcoming($items, $now);
 check($near !== null && $near['id'] === 'b', 'nearest upcoming');
 
+// 现在之后最近：今天更晚的一餐应优先于明天/更晚日期
+$now2 = strtotime('2027-01-01 13:00:00');
+$itemsToday = [
+    ['id' => 'past', 'date' => '2027-01-01', 'time' => '12:00', 'meal' => '午', 'dishes' => ['a']],
+    ['id' => 'later-today', 'date' => '2027-01-01', 'time' => '18:00', 'meal' => '晚', 'dishes' => ['b']],
+    ['id' => 'tomorrow', 'date' => '2027-01-02', 'time' => '08:00', 'meal' => '早', 'dishes' => ['c']],
+];
+$near2 = menuNearestUpcoming($itemsToday, $now2);
+check($near2 !== null && $near2['id'] === 'later-today', 'nearest after now should include today later');
+$near3 = menuNearestUpcoming($itemsToday, strtotime('2027-01-01 19:00:00'));
+check($near3 !== null && $near3['id'] === 'tomorrow', 'past today should skip to next day');
+check(menuValidId('menudemo000000000000001'), 'legacy demo menu id valid');
+check(menuValidId('303f8858a6ca4e2071610eb0'), 'hex menu id valid');
+check(!menuValidId('bad/id'), 'slash id invalid');
+
 // csv parse
 [$csvItems, $errs] = menuParseCsv("日期,时间,餐次,菜品\n2026-12-31,12:00,午餐,米饭|鱼\nbad-date,10:00,,x\n");
 checkSame(1, count($csvItems), 'csv valid rows');

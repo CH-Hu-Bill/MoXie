@@ -456,7 +456,7 @@
         // 已有文字时追加，避免覆盖用户手打内容
         ta.value = cur ? (cur + '\n' + d.text) : d.text;
         ta.focus();
-        toast('已识别并填入，可继续修改', 'success');
+        toast(d.message ? ('已识别并填入；' + d.message) : '已识别并填入，可继续修改', 'success');
       })
       .catch(function (e) { toast(e.message || '识别失败', 'error'); })
       .finally(function () {

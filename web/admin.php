@@ -627,7 +627,7 @@ if ($isAuthed) {
     if (isset($_POST['action']) && $_POST['action'] === 'restore_gallery_trash') {
         $cid = trim(reqPost('class_id'));
         $tid = trim(reqPost('id'));
-        if (isset($classes[$cid]) && preg_match('/\A[a-f0-9]{32}\z/D', $tid)) {
+        if (isset($classes[$cid]) && preg_match('/\A[A-Za-z0-9_-]{1,64}\z/D', $tid)) {
             $entry = galleryTrashForget($cid, $tid);
             if ($entry !== null) {
                 unset($entry['deleted_at']);
@@ -646,7 +646,7 @@ if ($isAuthed) {
     if (isset($_POST['action']) && $_POST['action'] === 'purge_gallery_trash') {
         $cid = trim(reqPost('class_id'));
         $tid = trim(reqPost('id'));
-        if (isset($classes[$cid]) && preg_match('/\A[a-f0-9]{32}\z/D', $tid)) {
+        if (isset($classes[$cid]) && preg_match('/\A[A-Za-z0-9_-]{1,64}\z/D', $tid)) {
             $entry = galleryTrashForget($cid, $tid);
             if ($entry !== null) {
                 galleryTrashDeleteFiles($cid, $entry);
@@ -1017,7 +1017,7 @@ async function exitMaintenance() {
                 <?php endif; ?>
                 <button type="submit" class="btn btn-primary btn-sm">保存史官职务</button>
             </form>
-            <form method="post" onsubmit="return confirm('确认删除用户「<?php echo htmlspecialchars(addslashes($uName), ENT_QUOTES, 'UTF-8'); ?>」？其个人列传、发音与登录状态都会被清理，班级公共内容保留。');" style="margin:0;">
+            <form method="post" onsubmit="return lwConfirmSubmit(this, <?php echo htmlspecialchars(json_encode('确认删除用户「' . $uName . '」？其个人列传、发音与登录状态都会被清理，班级公共内容保留。', JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8'); ?>, { title: '删除用户', okText: '删除', danger: true });" style="margin:0;">
                 <input type="hidden" name="action" value="delete_user">
                 <input type="hidden" name="user_id" value="<?php echo htmlspecialchars((string)$uid, ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">

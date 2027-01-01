@@ -179,7 +179,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             echo json_encode(['success' => false, 'error' => $errMsg], JSON_UNESCAPED_UNICODE);
             exit;
         }
-        echo json_encode(['success' => true, 'text' => (string)$r['text']], JSON_UNESCAPED_UNICODE);
+        echo json_encode(['success' => true, 'text' => (string)$r['text'], 'message' => (string)($r['message'] ?? '')], JSON_UNESCAPED_UNICODE);
         exit;
     }
 
