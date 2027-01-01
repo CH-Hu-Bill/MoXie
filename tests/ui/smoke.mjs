@@ -216,9 +216,78 @@ try {
   await page.click('#fontSizeSeg .ai-seg-btn[data-value="xlarge"]');
   await page.waitForTimeout(120);
   check(await page.evaluate(() => document.documentElement.getAttribute('data-font-size')) === 'xlarge', '点击超大字号未即时生效');
+  await page.click('#fontSizeSeg .ai-seg-btn[data-value="xlarge"]');
+  await page.waitForTimeout(120);
+  const xlLayout = await page.evaluate(() => ({
+    docH: document.documentElement.scrollHeight,
+    vh: window.innerHeight,
+    mainScrolls: (() => { const m = document.querySelector('.lw-main-panel'); return m ? m.scrollHeight > m.clientHeight : false; })(),
+    splitBottom: Math.round(document.querySelector('.lw-split').getBoundingClientRect().bottom),
+    sideTop: Math.round(document.querySelector('.lw-side-panel').getBoundingClientRect().top),
+  }));
+  check(xlLayout.docH <= xlLayout.vh + 1, `超大字号下设置页出现整页纵向溢出（悬浮侧栏会跟着滚）：${JSON.stringify(xlLayout)}`);
+  check(xlLayout.splitBottom <= xlLayout.vh + 1, `超大字号下设置页底部超出视口：${JSON.stringify(xlLayout)}`);
+  check(xlLayout.mainScrolls, '设置页右侧内容区应独立滚动');
+  // 右侧滚到底后最后一张卡片必须完整可见（问题：底部被截断）
+  const lastCardVisible = await page.evaluate(() => {
+    const main = document.querySelector('.lw-main-panel');
+    const cards = main.querySelectorAll('.st-card:not(.is-hidden)');
+    const last = cards[cards.length - 1];
+    if (!last) return false;
+    main.scrollTop = main.scrollHeight;
+    const mr = main.getBoundingClientRect(), lr = last.getBoundingClientRect();
+    return lr.bottom <= mr.bottom + 1 && lr.bottom <= window.innerHeight + 1;
+  });
+  check(lastCardVisible, '设置页右侧滚动到底后最后一张卡片仍被截断');
   await page.click('#fontSizeSeg .ai-seg-btn[data-value="large"]');
   check(await page.locator('#galleryVideoPreview').count() === 1, '设置页缺少「图集视频小窗预览」开关');
   assertNoConsoleErrors('设置页');
+
+  // ==================== 饿了么菜单页 ====================
+  await page.goto(`${BASE}/menu.php?id=${CID}`, { waitUntil: 'load' });
+  await page.waitForTimeout(200);
+  check(await page.locator('.menu-card').count() === 2, '菜单页应渲染 2 条演示菜单');
+  check(await page.locator('.menu-hero').count() === 0, '菜单页顶部装饰（.menu-hero）应已移除');
+  await page.click('.menu-fab');
+  await page.waitForSelector('#itemModal.active');
+  check(await page.locator('#menuTabs .menu-tab').count() === 3, '添加弹窗应包含三种添加方式切换栏');
+  check(await page.locator('.menu-panel[data-panel="manual"]').isVisible(), '添加弹窗默认应显示手动添加');
+  await page.click('#menuTabs .menu-tab[data-tab="csv"]');
+  check(await page.locator('.menu-panel[data-panel="csv"]').isVisible(), '切换到 CSV 导入面板失败');
+  check(!(await page.locator('.menu-panel[data-panel="manual"]').isVisible()), '切换标签后手动面板应隐藏');
+  await page.click('#menuTabs .menu-tab[data-tab="ai"]');
+  check(await page.locator('.menu-panel[data-panel="ai"]').isVisible(), '切换到 AI 识图面板失败');
+  await page.click('#menuTabs .menu-tab[data-tab="manual"]');
+  const firstMenu = await page.evaluate(() => ({ date: MENU_ITEMS[0].date, time: MENU_ITEMS[0].time }));
+  await page.fill('#itemDate', firstMenu.date);
+  await page.fill('#itemTime', firstMenu.time);
+  await page.fill('#itemDishes', '重复测试菜');
+  await page.click('#itemSaveBtn');
+  await page.waitForTimeout(150);
+  check((await page.locator('#itemError').innerText()).includes('已有一条菜单'), '同日期同一时间应拦截并提示重复');
+  await page.click('.menu-modal-x');
+  assertNoConsoleErrors('饿了么菜单页');
+
+  // ==================== 班级史记（分页手写板 + 悬浮侧栏布局） ====================
+  await page.goto(`${BASE}/history_book.php?id=${CID}`, { waitUntil: 'load' });
+  await page.waitForTimeout(300);
+  check(await page.locator('#hwFrame').count() === 1, '史记手写板应恢复为分页 iframe 版本');
+  check(await page.locator('#hwPad').count() === 0, '史记页面不应再使用无边画布手写板（#hwPad）');
+  const hbLayout = await page.evaluate(() => {
+    const side = document.querySelector('.lw-side-panel');
+    const main = document.querySelector('.lw-main-panel');
+    const sb = side.getBoundingClientRect();
+    return {
+      docH: document.documentElement.scrollHeight,
+      vh: window.innerHeight,
+      sideHasCardStyle: parseFloat(getComputedStyle(side).borderTopWidth) >= 2,
+      sideTop: Math.round(sb.top),
+      mainScrolls: main.scrollHeight > main.clientHeight,
+    };
+  });
+  check(hbLayout.docH <= hbLayout.vh + 1, `史记页出现整页滚动（侧栏应固定悬浮）：${JSON.stringify(hbLayout)}`);
+  check(hbLayout.sideHasCardStyle, '史记左侧栏应为悬浮卡片样式');
+  assertNoConsoleErrors('班级史记');
 
   // ==================== 图集 ====================
   await page.goto(`${BASE}/gallery.php?id=${CID}`, { waitUntil: 'load' });
@@ -355,6 +424,39 @@ try {
   // 最近任务：未完成(pending) 优先于已完成的今日任务，且应选中含句子的「句子默写」
   const tag = (await page.locator('.d-words-tag').first().textContent()) || '';
   check(tag.includes('句子默写'), `最近任务应优先未完成任务（句子默写），实际：${tag}`);
+  // 右侧饿了么菜单：单一分隔线 + 合并把手（点按收起/展开、长按拖动）
+  const menuInfo = await page.evaluate(() => {
+    const pane = document.getElementById('dMenuPane');
+    const handle = document.getElementById('menuHandle');
+    const track = document.getElementById('dMenuTrack');
+    const dishBox = document.getElementById('dMenuDishes');
+    const hb = handle ? handle.getBoundingClientRect() : null;
+    return {
+      paneBorderLeft: pane ? parseFloat(getComputedStyle(pane).borderLeftWidth) : -1,
+      dividerCount: document.querySelectorAll('.d-divider-menu').length,
+      handleText: handle ? handle.innerText : '',
+      handleTop: hb ? Math.round(hb.top) : -1,
+      dishes: document.querySelectorAll('.d-menu-dish').length,
+      trackExists: !!track,
+      mask: dishBox ? (getComputedStyle(dishBox).maskImage || getComputedStyle(dishBox).webkitMaskImage || '') : '',
+    };
+  });
+  check(menuInfo.paneBorderLeft === 0, `菜单栏不应自带额外边框（与分隔线叠成两条）：${menuInfo.paneBorderLeft}`);
+  check(menuInfo.dividerCount === 1, '菜单与中间内容之间应只有一条分隔线');
+  check(menuInfo.handleText.includes('点按收起') && menuInfo.handleText.includes('长按拖动'), `菜单把手缺少操作提示：${menuInfo.handleText}`);
+  check(menuInfo.dishes === 2 && menuInfo.trackExists, '展示大屏应渲染演示菜单菜品');
+  await page.click('#menuHandle');
+  await page.waitForTimeout(150);
+  const menuCollapsed = await page.evaluate(() => {
+    const root = document.getElementById('displayRoot');
+    const hb = document.getElementById('menuHandle').getBoundingClientRect();
+    return { collapsed: root.classList.contains('menu-collapsed'), top: Math.round(hb.top), paneDisplay: getComputedStyle(document.getElementById('dMenuPane')).display };
+  });
+  check(menuCollapsed.collapsed && menuCollapsed.paneDisplay === 'none', '短按菜单把手应收起菜单');
+  check(menuCollapsed.top <= 24, `菜单位置收起后把手应固定在顶部，避免遮挡内容：top=${menuCollapsed.top}`);
+  await page.click('#menuHandle');
+  await page.waitForTimeout(150);
+  check(!(await page.evaluate(() => document.getElementById('displayRoot').classList.contains('menu-collapsed'))), '再次短按菜单把手应展开菜单');
   // 句子应使用大字号且溢出时自动滚动
   const lineInfo = await page.evaluate(() => {
     const el = document.querySelector('.d-line-en');
@@ -474,6 +576,46 @@ try {
   const leftVar = await page.evaluate(() => getComputedStyle(document.getElementById('displayRoot')).getPropertyValue('--content-left'));
   check(String(leftVar).trim().startsWith('42'), `刷新后分割线位置未保持，实际：${leftVar}`);
   assertNoConsoleErrors('展示大屏');
+
+  // ==================== 管理员后台（登录 + AI 配置输入 + 布局不截断） ====================
+  const adminPw = process.env.LW_ADMIN_PASSWORD || '';
+  if (adminPw) {
+    await page.goto(`${BASE}/admin.php`, { waitUntil: 'load' });
+    await page.fill('input[name="password"]', adminPw);
+    await page.click('form button[type="submit"]');
+    await page.waitForSelector('.admin-shell', { timeout: 15000 });
+    await page.waitForTimeout(200);
+    const adminLayout = await page.evaluate(() => {
+      const shell = document.querySelector('.admin-shell');
+      const main = document.querySelector('.admin-main');
+      const side = document.querySelector('.admin-side');
+      return {
+        docH: document.documentElement.scrollHeight,
+        vh: window.innerHeight,
+        shellBottom: Math.round(shell.getBoundingClientRect().bottom),
+        mainBottom: Math.round(main.getBoundingClientRect().bottom),
+        mainScrolls: main.scrollHeight > main.clientHeight,
+        sideFixedTop: Math.round(side.getBoundingClientRect().top),
+      };
+    });
+    check(adminLayout.docH <= adminLayout.vh + 1, `管理员页出现整页纵向溢出（悬浮侧栏会跟着滚）：${JSON.stringify(adminLayout)}`);
+    check(adminLayout.shellBottom <= adminLayout.vh + 1 && adminLayout.mainBottom <= adminLayout.vh + 1, `管理员页底部超出视口被截断：${JSON.stringify(adminLayout)}`);
+    check(adminLayout.mainScrolls, '管理员页右侧内容区应独立滚动');
+    await page.click('.admin-side a[href="#sec-ai"]');
+    await page.waitForTimeout(200);
+    await page.click('#sec-ai button[onclick*="openAiModal"]');
+    await page.waitForSelector('#aiModal.active');
+    await page.waitForTimeout(150);
+    const epBox = await page.locator('#aiEndpoint').boundingBox();
+    check(!!epBox && epBox.width > 120 && epBox.height > 20, `管理员 AI 配置弹窗接口地址输入框不可见：${JSON.stringify(epBox)}`);
+    await page.click('#aiEndpoint');
+    await page.fill('#aiEndpoint', 'https://api.example.com/v1');
+    check((await page.inputValue('#aiEndpoint')) === 'https://api.example.com/v1', '管理员界面无法输入 AI 请求地址');
+    await page.click('#aiModal .adm-x');
+    await page.waitForTimeout(100);
+    check(await page.locator('#aiModal.active').count() === 0, 'AI 配置弹窗关闭按钮无效');
+    assertNoConsoleErrors('管理员页面');
+  }
 
   // 减少动效（Windows 关闭系统动画时 Edge 会启用）下公告仍保持循环滚动
   // 严格闭环下展示页需要班级登录 Cookie（或配置 display token）；复用已登录会话

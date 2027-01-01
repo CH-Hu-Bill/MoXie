@@ -32,4 +32,18 @@ checkSame('鱼', $csvItems[0]['dishes'][1], 'csv dishes');
 // weekday
 checkSame('四', menuWeekdayCn('2026-12-31'), 'weekday');
 
+
+// 唯一时间槽去重：同日期+同时间（时间空按餐次）
+$items = [
+    ['id' => 'a', 'date' => '2027-01-01', 'time' => '12:00', 'meal' => '午餐', 'dishes' => ['x']],
+    ['id' => 'b', 'date' => '2027-01-01', 'time' => '', 'meal' => '晚餐', 'dishes' => ['y']],
+];
+check(menuFindDuplicate($items, ['date' => '2027-01-01', 'time' => '12:00', 'meal' => '', 'dishes' => ['z']]) !== null, '同日期同时间应判重');
+check(menuFindDuplicate($items, ['date' => '2027-01-01', 'time' => '18:00', 'meal' => '', 'dishes' => ['z']]) === null, '同日期不同时间允许');
+check(menuFindDuplicate($items, ['date' => '2027-01-01', 'time' => '', 'meal' => '晚餐', 'dishes' => ['z']]) !== null, '时间空时同日期同餐次应判重');
+check(menuFindDuplicate($items, ['date' => '2027-01-01', 'time' => '', 'meal' => '午餐', 'dishes' => ['z']]) === null, '时间空时同日期不同餐次允许');
+check(menuFindDuplicate($items, ['date' => '2027-01-01', 'time' => '12:00', 'meal' => '', 'dishes' => ['z']], 'a') === null, '编辑自身时不应判重');
+checkSame('2027-01-01|t:12:00', menuSlotKey(['date' => '2027-01-01', 'time' => '12:00', 'meal' => '午餐']), 'slot key time');
+checkSame('2027-01-01|m:晚餐', menuSlotKey(['date' => '2027-01-01', 'time' => '', 'meal' => '晚餐']), 'slot key meal');
+
 done();

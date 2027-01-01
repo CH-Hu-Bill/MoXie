@@ -261,6 +261,27 @@ foreach ([0, 1, 2, 3] as $gi) {
 }
 jwrite($cdir . '/gallery.json', $gallerySeed);
 
+// 菜单日程（饿了么）：明天午/晚各一条，用于测试菜单页与展示大屏右侧菜单
+$tomorrow = date('Y-m-d', strtotime('+1 day'));
+jwrite($cdir . '/menu.json', [
+    [
+        'id' => 'menudemo000000000000001',
+        'date' => $tomorrow,
+        'time' => '12:00',
+        'meal' => '午餐',
+        'dishes' => ['米饭', '番茄炒蛋', '青椒肉丝'],
+        'updated_at' => $today . ' 08:00:00',
+    ],
+    [
+        'id' => 'menudemo000000000000002',
+        'date' => $tomorrow,
+        'time' => '18:00',
+        'meal' => '晚餐',
+        'dishes' => ['面条', '卤蛋'],
+        'updated_at' => $today . ' 08:00:00',
+    ],
+]);
+
 // history 不存在时给空结构，避免页面读取时走异常分支
 $historyFile = $cdir . '/history.json';
 if (!is_file($historyFile) || $force) jwrite($historyFile, []);
