@@ -602,13 +602,13 @@ try {
         vh: window.innerHeight,
         shellBottom: Math.round(shell.getBoundingClientRect().bottom),
         mainBottom: Math.round(main.getBoundingClientRect().bottom),
-        mainScrolls: main.scrollHeight > main.clientHeight,
+        mainOverflowY: getComputedStyle(main).overflowY,
         sideFixedTop: Math.round(side.getBoundingClientRect().top),
       };
     });
     check(adminLayout.docH <= adminLayout.vh + 1, `管理员页出现整页纵向溢出（悬浮侧栏会跟着滚）：${JSON.stringify(adminLayout)}`);
     check(adminLayout.shellBottom <= adminLayout.vh + 1 && adminLayout.mainBottom <= adminLayout.vh + 1, `管理员页底部超出视口被截断：${JSON.stringify(adminLayout)}`);
-    check(adminLayout.mainScrolls, '管理员页右侧内容区应独立滚动');
+    check(['auto', 'scroll'].includes(adminLayout.mainOverflowY), `管理员页右侧内容区应独立滚动：${adminLayout.mainOverflowY}`);
     await page.click('.admin-side a[href="#sec-ai"]');
     await page.waitForTimeout(200);
     await page.click('#sec-ai button[onclick*="openAiModal"]');
