@@ -100,20 +100,50 @@ function menuList($classId): array
     return $items;
 }
 
+/**
+ * 一条菜单的唯一时间槽：同一日期 + 同一时间（时间为空时按餐次）视为同一槽位。
+ * 同一天不同时间/餐次允许多条。
+ */
+function menuSlotKey(array $item): string
+{
+    $date = (string)($item['date'] ?? '');
+    $time = menuNormalizeTime($item['time'] ?? '');
+    if ($time !== '') return $date . '|t:' . $time;
+    $meal = sanitizePlainText((string)($item['meal'] ?? ''));
+    return $date . '|m:' . $meal;
+}
+
+/** 在已有菜单中查找与 $normalized 冲突的条目（$excludeId 用于编辑时排除自身） */
+function menuFindDuplicate(array $items, array $normalized, string $excludeId = ''): ?array
+{
+    $key = menuSlotKey($normalized);
+    foreach ($items as $it) {
+        if (!is_array($it) || !menuStrictDate($it['date'] ?? '')) continue;
+        if ($excludeId !== '' && (string)($it['id'] ?? '') === $excludeId) continue;
+        if (menuSlotKey($it) === $key) return $it;
+    }
+    return null;
+}
+
 function menuSaveItem($classId, array $normalized, string $editId = ''): array
 {
     $saved = null;
-    Database::updateClassData($classId, 'menu', function ($latest) use ($normalized, $editId, &$saved) {
+    $duplicate = null;
+    Database::updateClassData($classId, 'menu', function ($latest) use ($normalized, $editId, &$saved, &$duplicate) {
         if (!is_array($latest)) $latest = [];
         $now = date('Y-m-d H:i:s');
         if ($editId !== '') {
             foreach ($latest as $i => $it) {
                 if (!is_array($it) || (string)($it['id'] ?? '') !== $editId) continue;
+                $other = menuFindDuplicate($latest, $normalized, $editId);
+                if ($other !== null) { $duplicate = $other; return null; }
                 $latest[$i] = array_merge($it, $normalized, ['updated_at' => $now]);
                 $saved = $latest[$i];
                 return $latest;
             }
         }
+        $other = menuFindDuplicate($latest, $normalized);
+        if ($other !== null) { $duplicate = $other; return null; }
         $item = array_merge($normalized, [
             'id' => bin2hex(random_bytes(12)),
             'updated_at' => $now,
@@ -122,6 +152,11 @@ function menuSaveItem($classId, array $normalized, string $editId = ''): array
         $saved = $item;
         return $latest;
     });
+    if (is_array($duplicate)) {
+        $slot = menuSlotKey($normalized);
+        $when = explode('|', $slot)[0] . (strpos($slot, '|t:') !== false ? ' ' . substr($slot, strpos($slot, '|t:') + 3) : '');
+        throw new InvalidArgumentException('该日期和时间已有一条菜单安排（' . $when . '），请直接编辑已有条目');
+    }
     if (!is_array($saved)) throw new RuntimeException('保存失败，请重试');
     return $saved;
 }

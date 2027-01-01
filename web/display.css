@@ -4,9 +4,10 @@
    复用 common.css 的 :root 设计令牌。仅 display.php 加载。
    ========================================================= */
 
-html, body { height: 100%; overflow: hidden; }
+html, body { height: 100%; height: var(--lw-vh, 100%); overflow: hidden; }
 body {
   min-height: 100vh;
+  min-height: var(--lw-vh, 100vh);
   margin: 0;
 }
 
@@ -113,9 +114,49 @@ body {
 }
 .d-divider.dragging::before { opacity: 0.5; }
 .d-divider.dragging::after { box-shadow: var(--shadow-md); }
-/* 2.6.0：中间（作业/任务）与右侧菜单之间的可拖拽分隔线 */
-.d-divider-menu { left: auto; right: var(--menu-width, 24%); }
+/* 中间（作业/任务）与右侧菜单之间只有一条分隔线；拖拽/收起按钮独立为 .d-menu-handle */
+.d-divider-menu { left: auto; right: var(--menu-width, 24%); pointer-events: none; }
+.d-divider-menu::after { content: none; }
 .menu-collapsed .d-divider-menu { display: none; }
+.d-menu-handle {
+  position: absolute;
+  top: 50%;
+  right: var(--menu-width, 24%);
+  transform: translate(50%, -50%);
+  z-index: 8;
+  appearance: none;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  padding: 7px 8px 6px;
+  background: var(--white);
+  border: 2px solid var(--pencil);
+  border-radius: var(--wobbly-sm);
+  box-shadow: 2px 2px 0 var(--pencil);
+  color: var(--pencil);
+  font-family: var(--font-body);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  line-height: 1.15;
+}
+.d-menu-handle:hover { background: var(--post-it); }
+.d-menu-handle.dragging { background: var(--post-it); box-shadow: 3px 3px 0 var(--pencil); }
+.d-menu-handle-open, .d-menu-handle-closed { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.d-menu-handle-closed { display: none; }
+.d-menu-handle-dots { font-size: 13px; letter-spacing: 1px; line-height: 1; }
+.d-menu-handle-title { font-family: var(--font-heading); font-size: 16px; line-height: 1.1; }
+.d-menu-handle-tip { font-size: 12px; color: #7d766c; text-align: center; white-space: nowrap; }
+/* 收起后把手固定在右上角，不遮挡中间内容 */
+.menu-collapsed .d-menu-handle {
+  top: 10px; right: 12px; transform: none;
+  flex-direction: row; gap: 6px; padding: 6px 12px;
+  background: var(--post-it);
+}
+.menu-collapsed .d-menu-handle-open { display: none; }
+.menu-collapsed .d-menu-handle-closed { display: flex; flex-direction: row; align-items: center; gap: 6px; }
+.menu-collapsed .d-menu-handle-tip { font-size: 12px; }
+/* 收起后右上角给把手留出空间，避免与顶部切换栏/公告重叠 */
+.menu-collapsed .d-topbar { padding-right: clamp(136px, 9vw, 160px); }
 
 /* =========================================================
    壁纸内容区
@@ -147,24 +188,22 @@ body {
   flex-direction: column;
   gap: 10px;
   overflow: hidden;
-  border-left: 3px dashed var(--pencil);
   background: rgba(255,255,255,.55);
 }
 .menu-collapsed .d-menu-pane { display: none; }
-.d-menu-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; }
+.d-menu-head { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .d-menu-title { font-family: var(--font-heading); font-size: clamp(20px, 1.8vw, 30px); color: var(--pencil); white-space: nowrap; }
-.d-menu-toggle {
-  appearance: none; border: 2px solid var(--pencil); border-radius: var(--wobbly-sm);
-  background: var(--white); box-shadow: 2px 2px 0 var(--pencil);
-  font-family: var(--font-body); font-size: 14px; color: var(--pencil);
-  padding: 3px 9px; cursor: pointer; white-space: nowrap; flex-shrink: 0;
-}
-.d-menu-toggle:hover { background: var(--post-it); }
 .d-menu-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
 .d-menu-meta { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; }
 .d-menu-date { font-family: var(--font-heading); font-size: clamp(16px, 1.3vw, 22px); color: var(--blue); }
 .d-menu-time { font-family: var(--font-heading); font-size: clamp(18px, 1.5vw, 26px); color: var(--red); }
-.d-menu-dishes { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 8px; }
+.d-menu-dishes { flex: 1; min-height: 0; overflow: hidden; }
+/* 菜单过长：与单词卡片跑马灯一致，内层轨道上下往返平移 + 上下渐隐蒙版 */
+.d-menu-dishes.scrollable {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 88%, transparent 100%);
+}
+.d-menu-track { display: flex; flex-direction: column; gap: 8px; will-change: transform; }
 .d-menu-dish {
   flex-shrink: 0;
   background: var(--white);
@@ -178,26 +217,6 @@ body {
   color: var(--pencil);
   word-break: break-word;
 }
-.d-menu-tab {
-  display: none;
-  position: absolute;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  writing-mode: vertical-rl;
-  border: 2.5px solid var(--pencil);
-  border-right: 0;
-  border-radius: var(--wobbly-sm) 0 0 var(--wobbly-sm);
-  background: var(--post-it);
-  box-shadow: -2px 2px 0 var(--pencil);
-  font-family: var(--font-heading);
-  font-size: 18px;
-  color: var(--pencil);
-  padding: 14px 6px;
-  cursor: pointer;
-  z-index: 6;
-}
-.menu-collapsed .d-menu-tab { display: block; }
 
 /* ---- 顶部条：班级名(左) + 公告(中，有公告时) + 切换栏(无公告居中 / 有公告靠右) ---- */
 .d-topbar {

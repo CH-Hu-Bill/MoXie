@@ -394,7 +394,18 @@ var DISPLAY_MENU=<?php echo json_encode($menuData, JSON_UNESCAPED_UNICODE | JSON
   <!-- ===== 视图: 壁纸内容 ===== -->
   <div class="d-view" data-view-name="content">
     <div class="d-divider" id="divider" title="拖动调整左侧空白" aria-hidden="true"></div>
-    <div class="d-divider d-divider-menu" id="menuDivider" title="拖动调整菜单宽度" aria-hidden="true"></div>
+    <div class="d-divider d-divider-menu" id="menuDivider" aria-hidden="true"></div>
+    <button type="button" class="d-menu-handle" id="menuHandle" aria-expanded="true"
+            aria-label="短按收起菜单，长按拖动调整菜单宽度" title="短按收起菜单 · 长按拖动调整宽度">
+      <span class="d-menu-handle-open">
+        <span class="d-menu-handle-dots" aria-hidden="true">⋮⋮</span>
+        <span class="d-menu-handle-tip">点按收起<br>长按拖动</span>
+      </span>
+      <span class="d-menu-handle-closed">
+        <span class="d-menu-handle-title">菜单</span>
+        <span class="d-menu-handle-tip">点按展开</span>
+      </span>
+    </button>
     <div class="d-content" id="contentWrap">
       <div class="d-topbar<?php echo $banner ? ' has-ann' : ''; ?>" id="dTopbar">
         <span class="d-classname" id="dClassName"><?php echo htmlspecialchars($className); ?></span>
@@ -487,7 +498,6 @@ var DISPLAY_MENU=<?php echo json_encode($menuData, JSON_UNESCAPED_UNICODE | JSON
     <aside class="d-menu-pane" id="dMenuPane" aria-label="最近菜单">
       <div class="d-menu-head">
         <div class="d-menu-title">🍚 饿了么</div>
-        <button type="button" class="d-menu-toggle" id="menuToggle" onclick="toggleMenuPane()" title="收起菜单">收起 ›</button>
       </div>
       <div class="d-menu-body" id="dMenuBody">
         <?php if (!$menuData): ?>
@@ -495,12 +505,13 @@ var DISPLAY_MENU=<?php echo json_encode($menuData, JSON_UNESCAPED_UNICODE | JSON
         <?php else: ?>
           <div class="d-menu-meta"><span class="d-menu-date"><?php echo htmlspecialchars((string)$menuData['date']); ?> 周<?php echo htmlspecialchars((string)$menuData['weekday']); ?></span><span class="d-menu-time"><?php echo htmlspecialchars((string)$menuData['time']); ?><?php if ($menuData['meal'] !== ''): ?> · <?php echo htmlspecialchars((string)$menuData['meal']); ?><?php endif; ?></span></div>
           <div class="d-menu-dishes" id="dMenuDishes">
-            <?php foreach ($menuData['dishes'] as $dish): ?><div class="d-menu-dish"><?php echo htmlspecialchars((string)$dish); ?></div><?php endforeach; ?>
+            <div class="d-menu-track" id="dMenuTrack">
+              <?php foreach ($menuData['dishes'] as $dish): ?><div class="d-menu-dish"><?php echo htmlspecialchars((string)$dish); ?></div><?php endforeach; ?>
+            </div>
           </div>
         <?php endif; ?>
       </div>
     </aside>
-    <button type="button" class="d-menu-tab" id="menuTab" onclick="toggleMenuPane()" title="展开菜单">菜单</button>
   </div>
 </div>
 

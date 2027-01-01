@@ -1069,6 +1069,7 @@ function marqueeAfterFonts() {
                 setTimeout(fitSentences, 130);
                 setTimeout(fitHomework, 140);
                 setTimeout(rebuildMarquee, 160);
+                setTimeout(startMenuScroll, 170);
             });
         }
     } catch (e) {}
@@ -1254,7 +1255,7 @@ function fitHomework() {
 let _marqueeResizeTimer = null;
 window.addEventListener('resize', () => {
     clearTimeout(_marqueeResizeTimer);
-    _marqueeResizeTimer = setTimeout(function() { fitWords(); fitWordMarquees(); fitSentences(); startMenuScroll(); }, 150);
+    _marqueeResizeTimer = setTimeout(function() { fitWords(); fitWordMarquees(); fitSentences(); startMenuScroll(); fitHomework(); }, 150);
 });
 
 function escHtml(s) {
@@ -1266,33 +1267,39 @@ function escHtml(s) {
 /* =========================================================
    2.6.0 饿了么菜单渲染 / 竖向自动滚动 / 折叠 / 拖拽
    ========================================================= */
-var _menuScrollHandle = null;
+var _menuAnim = null;
 function stopMenuScroll() {
-    if (_menuScrollHandle) { cancelAnimationFrame(_menuScrollHandle.raf); _menuScrollHandle = null; }
+    var box = document.getElementById('dMenuDishes');
+    var track = document.getElementById('dMenuTrack');
+    var anim = (track && track.__menuAnim) || _menuAnim;
+    if (anim) { try { anim.cancel(); } catch (e) {} }
+    if (track) track.__menuAnim = null;
+    _menuAnim = null;
+    if (box) box.classList.remove('scrollable');
 }
 function startMenuScroll() {
     stopMenuScroll();
     var box = document.getElementById('dMenuDishes');
-    if (!box) return;
-    box.scrollTop = 0;
-    var max = box.scrollHeight - box.clientHeight;
-    box.classList.toggle('is-overflow', max > 4);
-    if (max <= 4) return;
-    var speed = 18, pos = 0, dir = 1, last = performance.now(), pauseUntil = 0;
-    var st = {};
-    var tick = function(now) {
-        if (_menuScrollHandle !== st) return;
-        if (document.hidden) { _menuScrollHandle.raf = requestAnimationFrame(tick); return; }
-        var dt = Math.min(0.1, (now - last) / 1000); last = now;
-        if (now < pauseUntil) { _menuScrollHandle.raf = requestAnimationFrame(tick); return; }
-        pos += dir * speed * dt;
-        if (pos >= max) { pos = max; dir = -1; pauseUntil = now + 1400; }
-        else if (pos <= 0) { pos = 0; dir = 1; pauseUntil = now + 1400; }
-        box.scrollTop = pos;
-        _menuScrollHandle.raf = requestAnimationFrame(tick);
-    };
-    _menuScrollHandle = st;
-    _menuScrollHandle.raf = requestAnimationFrame(tick);
+    var track = document.getElementById('dMenuTrack');
+    if (!box || !track) return;
+    var over = track.scrollHeight - box.clientHeight;
+    if (over <= 4) return; // 不溢出：静态展示，不加蒙版
+    box.classList.add('scrollable');
+    if (typeof track.animate !== 'function') return; // 极老引擎：静态截断
+    var dist = over + 10; // 与单词卡片跑马灯一致：往返距离 + 10px 余量
+    var dur = Math.max(3000, Math.max(2.2, (over + 10) / 75) * 1000);
+    try {
+        _menuAnim = track.animate(
+            [{ transform: 'translateY(0)' }, { transform: 'translateY(' + (-dist) + 'px)' }],
+            {
+                duration: dur,
+                direction: 'alternate',
+                iterations: Infinity,
+                easing: 'ease-in-out'
+            }
+        );
+        track.__menuAnim = _menuAnim;
+    } catch (e) {}
 }
 function renderMenu(m) {
     var body = document.getElementById('dMenuBody');
@@ -1304,9 +1311,9 @@ function renderMenu(m) {
     }
     var html = '<div class="d-menu-meta"><span class="d-menu-date">' + escHtml((m.date || '') + ' 周' + (m.weekday || '')) + '</span>'
         + '<span class="d-menu-time">' + escHtml((m.time || '') + (m.meal ? ' · ' + m.meal : '')) + '</span></div>'
-        + '<div class="d-menu-dishes" id="dMenuDishes">';
+        + '<div class="d-menu-dishes" id="dMenuDishes"><div class="d-menu-track" id="dMenuTrack">';
     (m.dishes || []).forEach(function(d) { html += '<div class="d-menu-dish">' + escHtml(d) + '</div>'; });
-    html += '</div>';
+    html += '</div></div>';
     body.innerHTML = html;
     setTimeout(startMenuScroll, 60);
 }
@@ -1325,41 +1332,86 @@ function postLayout(fields) {
 function toggleMenuPane() {
     var collapsed = !root.classList.contains('menu-collapsed');
     root.classList.toggle('menu-collapsed', collapsed);
+    var handle = document.getElementById('menuHandle');
+    if (handle) handle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
     postLayout({ menu_collapsed: collapsed ? '1' : '0' });
-    if (!collapsed) setTimeout(startMenuScroll, 60);
+    if (collapsed) stopMenuScroll();
+    else setTimeout(startMenuScroll, 60);
     setTimeout(function() { fitWords(); fitWordMarquees(); fitSentences(); fitHomework(); }, 60);
 }
 window.toggleMenuPane = toggleMenuPane;
+/* 菜单与中间区域的分隔把手：短按收起/展开，长按（320ms）后拖动调整菜单宽度 */
 function initMenuDivider() {
+    var handle = document.getElementById('menuHandle');
     var divider = document.getElementById('menuDivider');
-    if (!divider) return;
-    var startX = null, startPct = null;
+    if (!handle || !divider) return;
+    var pointerId = null, downX = 0, downY = 0, startPct = 0, dragging = false, longPress = false, moved = false, timer = null;
+    var tipEl = handle.querySelector('.d-menu-handle-open .d-menu-handle-tip');
+    var tipDefault = tipEl ? tipEl.innerHTML : '';
     function clamp(v) { return Math.max(14, Math.min(45, v)); }
     function apply(pct) { root.style.setProperty('--menu-width', pct + '%'); }
-    divider.addEventListener('pointerdown', function(ev) {
-        ev.preventDefault();
-        startX = ev.clientX;
+    function clearTimer() { if (timer) { clearTimeout(timer); timer = null; } }
+    function beginDrag() {
+        if (dragging) return;
+        dragging = true;
         startPct = parseFloat(getComputedStyle(root).getPropertyValue('--menu-width')) || 24;
         divider.classList.add('dragging');
-        divider.setPointerCapture(ev.pointerId);
+        handle.classList.add('dragging');
+        if (tipEl) tipEl.textContent = '拖动调整…';
+    }
+    function finish(ev, cancel) {
+        clearTimer();
+        var wasDragging = dragging;
+        if (wasDragging) {
+            divider.classList.remove('dragging');
+            handle.classList.remove('dragging');
+            if (tipEl) tipEl.innerHTML = tipDefault;
+            if (!cancel) {
+                var pct = clamp(startPct + ((downX - ev.clientX) / window.innerWidth) * 100);
+                apply(pct);
+                postLayout({ menu_pct: Math.round(pct * 10) / 10 });
+                setTimeout(function() { startMenuScroll(); fitWords(); fitWordMarquees(); fitSentences(); fitHomework(); }, 50);
+            }
+        } else if (!cancel && !moved && !longPress) {
+            toggleMenuPane();
+        }
+        pointerId = null; dragging = false; longPress = false; moved = false;
+    }
+    handle.addEventListener('pointerdown', function(ev) {
+        if (pointerId !== null) return;
+        if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+        ev.preventDefault();
+        pointerId = ev.pointerId; downX = ev.clientX; downY = ev.clientY;
+        dragging = false; longPress = false; moved = false;
+        try { handle.setPointerCapture(ev.pointerId); } catch (e) {}
+        clearTimer();
+        timer = setTimeout(function() {
+            timer = null;
+            if (pointerId === null || moved) return;
+            longPress = true;
+            beginDrag();
+        }, 320);
     });
-    divider.addEventListener('pointermove', function(ev) {
-        if (startX === null) return;
-        var pct = clamp(startPct + ((startX - ev.clientX) / window.innerWidth) * 100);
-        apply(pct);
-        setTimeout(startMenuScroll, 0);
+    handle.addEventListener('pointermove', function(ev) {
+        if (pointerId === null || ev.pointerId !== pointerId) return;
+        var dx = ev.clientX - downX, dy = ev.clientY - downY;
+        if (!dragging && !longPress && Math.max(Math.abs(dx), Math.abs(dy)) > 6) {
+            // 长按前移动：视为取消点击（不触发收起），也不开始拖动
+            moved = true; clearTimer();
+            return;
+        }
+        if (dragging) {
+            var pct = clamp(startPct + ((downX - ev.clientX) / window.innerWidth) * 100);
+            apply(pct);
+        }
     });
-    divider.addEventListener('pointerup', function(ev) {
-        if (startX === null) return;
-        divider.classList.remove('dragging');
-        var pct = clamp(startPct + ((startX - ev.clientX) / window.innerWidth) * 100);
-        apply(pct);
-        postLayout({ menu_pct: Math.round(pct * 10) / 10 });
-        startX = null;
-        setTimeout(function() { startMenuScroll(); fitWords(); fitWordMarquees(); fitSentences(); fitHomework(); }, 50);
+    handle.addEventListener('pointerup', function(ev) {
+        if (pointerId === null || ev.pointerId !== pointerId) return;
+        finish(ev, false);
     });
-    divider.addEventListener('pointercancel', function() {
-        divider.classList.remove('dragging'); startX = null;
+    handle.addEventListener('pointercancel', function(ev) {
+        if (pointerId === null || ev.pointerId !== pointerId) return;
+        finish(ev, true);
     });
 }
 
