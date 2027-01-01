@@ -50,7 +50,7 @@ require 'inc/head.php';
 ?>
 <style>
 html,body{height:100%;overflow:hidden;}
-.game-wrap{height:calc(100dvh - 56px);min-height:0;display:flex;flex-direction:column;background:#faf8ef;}
+.game-wrap{height:calc(100vh - 56px);height:calc(var(--lw-vh, 100dvh) - 56px);min-height:0;display:flex;flex-direction:column;background:#faf8ef;}
 .game-frame{flex:1;min-height:0;width:100%;border:0;display:block;background:#faf8ef;}
 .game-timeup{display:none;position:absolute;inset:56px 0 0;z-index:50;align-items:center;justify-content:center;background:rgba(250,248,239,.96);padding:24px;}
 .game-timeup.show{display:flex;}
@@ -66,7 +66,7 @@ html,body{height:100%;overflow:hidden;}
 .game-guide-card li{margin-bottom:4px;}
 .game-guide-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
 .game-guide-actions .btn{text-decoration:none;display:inline-block;}
-@media(max-width:600px){.game-wrap{height:calc(100dvh - 52px)}.game-guide{padding:12px}.game-guide-card{padding:20px 18px}.game-guide-card h2{font-size:24px}}
+@media(max-width:600px){.game-wrap{height:calc(var(--lw-vh, 100dvh) - 52px)}.game-guide{padding:12px}.game-guide-card{padding:20px 18px}.game-guide-card h2{font-size:24px}}
 </style>
 </head>
 <body>

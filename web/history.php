@@ -194,12 +194,12 @@ if ($selectedTask) {
         }
         .hist-cal-legend .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--red); }
         .hist-task-head { border-top: none; }
-        .hist-side { flex-basis: 300px; width: 300px; }
+        .lw-split > .hist-side { flex: 0 0 300px; width: 300px; }
         .hist-side .lw-side-group { margin-bottom: 8px; }
         .hist-cal { padding: 2px 4px 8px; border-bottom: none; }
         .hist-task-head { background: transparent; padding: 2px 4px 8px; border-bottom: 2px dashed var(--old-paper); }
         @media (max-width: 900px) {
-            .hist-side { flex-basis: auto; width: 100%; }
+            .lw-split > .hist-side { flex: 0 0 auto; width: 100%; }
             .hist-cal-grid { gap: 1px; }
         }
     </style>

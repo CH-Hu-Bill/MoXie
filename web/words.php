@@ -482,7 +482,7 @@ PROMPT;
 ?>
 <?php $pageTitle = '知识库'; require 'inc/head.php'; ?>
 <style>
-    body { height: 100vh; overflow: hidden; }
+    body { height: 100vh; height: var(--lw-vh, 100vh); overflow: hidden; }
     .word-card { cursor: pointer; }
     .word-card.selected { border-color: var(--blue); background: #e8f0fb; box-shadow: 0 0 0 2px rgba(45,93,161,0.25); }
     .word-card.highlight { animation: hl 1.5s ease-out; }

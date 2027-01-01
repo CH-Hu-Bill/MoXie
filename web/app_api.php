@@ -822,7 +822,9 @@ switch ($action) {
         if ($month !== '' && !preg_match('/\A\d{4}-(?:0[1-9]|1[0-2])\z/D', $month)) appError('month 格式无效');
         $history = historySanitizeEntries(Database::getClassData($classId, 'history'));
         if ($month !== '') $history = array_filter($history, function($entryDate) use ($month) { return strncmp($entryDate, $month . '-', 8) === 0; }, ARRAY_FILTER_USE_KEY);
-        appJson(['success' => true, 'data' => $history]);
+        $history = historySignEntriesMedia($history, $classId);
+        // 空数组必须输出为 {}，否则 APP 端史官编辑页按 Map 强转会报 type cast 加载失败
+        appJson(['success' => true, 'data' => (object)$history]);
 
     case 'save_class_history':
         $classId = appStrictId($_POST['class_id'] ?? '', 'class_id');
@@ -866,14 +868,16 @@ switch ($action) {
             return $history;
         });
         try { historyCleanupOrphanImages($classId, 'history'); } catch (Throwable $e) {}
-        appJson(['success' => true, 'data' => ['entry' => $entry]]);
+        appJson(['success' => true, 'data' => ['entry' => historySignEntryMedia($entry, $classId)]]);
 
     case 'get_personal_history':
         $month = trim(reqPost('month'));
         if ($month !== '' && !preg_match('/\A\d{4}-(?:0[1-9]|1[0-2])\z/D', $month)) appError('month 格式无效');
         $history = historySanitizeEntries(Database::getClassData($classId, 'personal_history_' . $userId));
         if ($month !== '') $history = array_filter($history, function($entryDate) use ($month) { return strncmp($entryDate, $month . '-', 8) === 0; }, ARRAY_FILTER_USE_KEY);
-        appJson(['success' => true, 'data' => $history]);
+        $history = historySignEntriesMedia($history, $classId);
+        // 空数组必须输出为 {}，否则 APP 端按 Map<String,dynamic> 解析会因 [] 报类型转换错误
+        appJson(['success' => true, 'data' => (object)$history]);
 
     case 'get_authorized_vlogs':
         $month = trim(reqPost('month'));
@@ -887,7 +891,8 @@ switch ($action) {
             $personalHistory = historySanitizeEntries(Database::getClassData($classId, 'personal_history_' . $uid));
             if ($month !== '') $personalHistory = array_filter($personalHistory, function($entryDate) use ($month) { return strncmp($entryDate, $month . '-', 8) === 0; }, ARRAY_FILTER_USE_KEY);
             if (empty($personalHistory)) continue;
-            $result[] = ['author_uid' => (string)$uid, 'author_name' => (string)($u['name'] ?? $uid), 'entries' => $personalHistory];
+            $personalHistory = historySignEntriesMedia($personalHistory, $classId);
+            $result[] = ['author_uid' => (string)$uid, 'author_name' => (string)($u['name'] ?? $uid), 'entries' => (object)$personalHistory];
         }
         appJson(['success' => true, 'data' => $result]);
 
@@ -924,7 +929,7 @@ switch ($action) {
             $history[$date] = $entry;
             return $history;
         });
-        appJson(['success' => true, 'data' => ['entry' => $entry]]);
+        appJson(['success' => true, 'data' => ['entry' => historySignEntryMedia($entry, $classId)]]);
 
     case 'upload_image':
         if (!isset($_FILES['file']) || !is_array($_FILES['file'])) appError('请选择图片');
@@ -1363,7 +1368,8 @@ switch ($action) {
         appGalleryChunkCleanup($classId, $uid);
         $id = bin2hex(random_bytes(16));
         $user = Database::getUser($userId);
-        $autoCompat = $isVideo ? galleryCompatAfterUpload($classId, $fname) : [];
+        // APP 本地压缩成功后带 local_processed=1：服务端不再重复转码/压缩
+        $autoCompat = ($isVideo && reqPost('local_processed') !== '1') ? galleryCompatAfterUpload($classId, $fname) : [];
         try {
             $res = Database::updateClassData($classId, 'gallery', function($latest) use ($id, $fname, $desc, $isVideo, $isGif, $galleryW, $galleryH, $userId, $user, $autoCompat) {
                 if (!is_array($latest)) $latest = [];
@@ -1458,7 +1464,7 @@ switch ($action) {
 
         $id = bin2hex(random_bytes(16));
         $user = Database::getUser($userId);
-        $autoCompat = ($isMp4 && !$liveFile) ? galleryCompatAfterUpload($classId, $fname) : [];
+        $autoCompat = ($isMp4 && !$liveFile && reqPost('local_processed') !== '1') ? galleryCompatAfterUpload($classId, $fname) : [];
         // 首帧缩略图由 CLI 计划任务 cron_gallery_thumbs.php 生成（FPM 无法 exec，此处不内联调用）
         try {
             $res = Database::updateClassData($classId, 'gallery', function($latest) use ($id, $fname, $desc, $liveFile, $isMp4, $isGif, $galleryW, $galleryH, $userId, $user, $autoCompat) {

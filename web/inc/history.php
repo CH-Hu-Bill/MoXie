@@ -314,6 +314,66 @@ function historySanitizeEntries(array $history) {
 }
 
 /**
+ * 为史记内容中的本站媒体地址重新签名并规范为相对地址。
+ *
+ * 背景：2.5.0 起 upload.php 要求班级 Cookie、媒体签名或 APP 令牌；Web 端有
+ * Cookie 所以旧的无签名图片能显示，但 APP 的图片请求不带 Cookie，导致旧史记
+ * 里的图片全部 403「加载失败」。同时 baseUrl 更换端口/域名后，早期 APP 保存的
+ * 绝对地址也会失效。
+ *
+ * 这里在输出史记内容时统一处理：
+ *   - 任意主机前缀的 upload.php?class_id=X&file=... 统一改为相对地址并重签 sig
+ *   - 旧格式 data/uploads/{classId}/{file} 改写为带签名的 upload.php 地址
+ *   - 只处理当前班级的图片，避免越权为其它班级签名
+ *
+ * @param string $text       HTML 或 Delta JSON 文本
+ * @param string $classId    当前班级 ID
+ * @param bool   $htmlEscape 结果用于 HTML 属性时输出 &amp;
+ */
+function historySignMediaUrls(string $text, string $classId, bool $htmlEscape = true): string {
+    if ($text === '' || !function_exists('lwMediaUrl')) return $text;
+    $encode = static function (string $url) use ($htmlEscape): string {
+        return $htmlEscape ? htmlspecialchars($url, ENT_QUOTES, 'UTF-8') : $url;
+    };
+    $pattern = '~(?:https?://[^"\'\s<>\\\\]+?/)?upload\.php\?([^"\'\s<>\\\\]+)~i';
+    $text = preg_replace_callback($pattern, function ($m) use ($classId, $encode) {
+        $query = html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        parse_str($query, $params);
+        $cid = (string)($params['class_id'] ?? '');
+        $file = (string)($params['file'] ?? '');
+        if ($cid !== $classId || !preg_match('/\A[a-f0-9]{32}\.(?:jpg|png|webp)\z/D', $file)) {
+            return $m[0];
+        }
+        return $encode(lwMediaUrl($classId, $file, 'upload'));
+    }, $text);
+    $legacy = '~(?:https?://[^"\'\s<>\\\\]+?/)?data/uploads/' . preg_quote($classId, '~')
+        . '/([a-f0-9]{32}\.(?:jpg|png|webp))~i';
+    $text = preg_replace_callback($legacy, function ($m) use ($classId, $encode) {
+        return $encode(lwMediaUrl($classId, $m[1], 'upload'));
+    }, $text);
+    return $text;
+}
+
+/** 对单条史记条目的 content/delta 重新签名 */
+function historySignEntryMedia(array $entry, string $classId): array {
+    if (isset($entry['content']) && is_string($entry['content'])) {
+        $entry['content'] = historySignMediaUrls($entry['content'], $classId, true);
+    }
+    if (isset($entry['delta']) && is_string($entry['delta']) && $entry['delta'] !== '') {
+        $entry['delta'] = historySignMediaUrls($entry['delta'], $classId, false);
+    }
+    return $entry;
+}
+
+/** 对按日期索引的史记数组逐条重新签名 */
+function historySignEntriesMedia(array $entries, string $classId): array {
+    foreach ($entries as $date => $entry) {
+        if (is_array($entry)) $entries[$date] = historySignEntryMedia($entry, $classId);
+    }
+    return $entries;
+}
+
+/**
  * 从富文本内容中提取引用的图片文件名
  * 匹配 upload.php?class_id=xxx&file=xxxxxxxx.ext 格式的图片引用
  * @param string $content HTML 内容

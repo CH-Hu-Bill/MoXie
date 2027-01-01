@@ -667,10 +667,14 @@ $versionHistory = array_reverse($versionData['history'] ?? []);
 .content.is-split {
     display: flex; flex-direction: column; gap: 10px;
     overflow: hidden; flex: none;
-    height: 100vh; height: 100dvh; max-height: 100dvh; min-height: 0;
+    height: 100vh; height: var(--lw-vh, 100dvh);
+    max-height: var(--lw-vh, 100dvh); min-height: 0;
     padding: 12px 16px 14px; box-sizing: border-box;
 }
 .content.is-split > * { flex: 0 0 auto; }
+/* 顶部访问提示/消息卡片占自然高度，管理区必须吃满剩余高度并把滚动交给左右面板；
+   2.6.0 修复：此前通配符 flex:0 0 auto 覆盖 .admin-shell，导致底部被裁切 */
+.content.is-split > .admin-shell { flex: 1 1 auto; min-height: 0; height: auto; max-height: none; overflow: hidden; }
 .admin-side {
     flex: 0 0 236px; width: 236px; align-self: stretch; min-height: 0;
     max-height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch;
@@ -729,7 +733,8 @@ $versionHistory = array_reverse($versionData['history'] ?? []);
 .adm-hist-checks { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 6px 0 8px; }
 .adm-check { display: inline-flex; align-items: center; gap: 5px; font-size: 15px; cursor: pointer; }
 @media (max-width: 900px) {
-    .content.is-split { height: auto; max-height: none; overflow: visible; min-height: 100dvh; padding: 12px; }
+    .content.is-split { height: auto; max-height: none; overflow: visible; min-height: var(--lw-vh, 100dvh); padding: 12px; }
+    .content.is-split > .admin-shell { flex: none; overflow: visible; }
     .admin-shell { flex-direction: column; }
     .admin-side { position: static; width: 100%; flex: none; max-height: none; overflow: visible; }
     .admin-main { max-height: none; overflow: visible; padding: 0 0 24px; }
@@ -860,7 +865,7 @@ $ovStat = function ($label, $value, $hint = '') {
                 <?php if ($capBundled !== ''): ?><span style="color:#2d7a46;">· 随包内置(<?php echo htmlspecialchars($capBundled, ENT_QUOTES, 'UTF-8'); ?>)</span><?php endif; ?>
             <?php else: ?>
                 <b style="color:#c0392b;">✕ 未找到</b>
-                <span style="color:#888;">图片压缩不受影响；视频会停在「等待压缩」。装 ffmpeg 或升级到带随包 ffmpeg 的发布包</span>
+                <span style="color:#888;">图片压缩不受影响；视频会停在「等待处理」。装 ffmpeg 或升级到带随包 ffmpeg 的发布包</span>
             <?php endif; ?>
         </div>
         <div>Web 内直接压缩：
@@ -1634,7 +1639,7 @@ foreach ($classes as $cid => $c) {
 .adm-acts { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .adm-mask { display:none; position:fixed; inset:0; z-index:9500; background:rgba(45,45,45,.46); align-items:center; justify-content:center; padding:24px; }
 .adm-mask.active { display:flex; }
-.adm-modal { box-sizing:border-box; width:min(680px, 100%); max-height:min(82dvh, calc((100dvh - 96px) * var(--lw-zoom-inv, 1))); overflow-y:auto; overscroll-behavior:contain; background:var(--paper); border:2.5px solid var(--pencil); border-radius:var(--wobbly); box-shadow:var(--shadow-md); padding:18px 20px 16px; }
+.adm-modal { box-sizing:border-box; width:min(680px, 100%); max-height:min(calc(82dvh * var(--lw-zoom-inv, 1)), calc((100dvh - 96px) * var(--lw-zoom-inv, 1))); overflow-y:auto; overscroll-behavior:contain; background:var(--paper); border:2.5px solid var(--pencil); border-radius:var(--wobbly); box-shadow:var(--shadow-md); padding:18px 20px 16px; }
 /* 自研日期时间选择器（不用浏览器原生 datetime 控件） */
 .dt-pick { position:relative; }
 .dt-display { display:flex; align-items:center; gap:8px; width:100%; padding:10px 14px; border:2px solid var(--pencil); border-radius:var(--wobbly-sm); background:var(--white); color:var(--pencil); font-family:var(--font-body); font-size:18px; cursor:pointer; text-align:left; box-shadow:var(--shadow-sm); }

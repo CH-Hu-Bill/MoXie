@@ -35,9 +35,9 @@ $__enFont = ($__cid !== '' && lw_class_en_font($__cid) === 'andika') ? ' class="
 <script>(function(){try{var v=localStorage.getItem('lw_font_size')||'large';if(['standard','large','xlarge'].indexOf(v)<0)v='large';document.documentElement.setAttribute('data-font-size',v);}catch(e){document.documentElement.setAttribute('data-font-size','large');}})();</script>
 <style>
 /* 2.5.0 三档原生字号：每台设备本地记忆；默认「大」 */
-html[data-font-size="standard"] { zoom: 1; --lw-zoom-inv: 1; }
-html[data-font-size="large"] { zoom: 1.12; --lw-zoom-inv: 0.8929; }
-html[data-font-size="xlarge"] { zoom: 1.25; --lw-zoom-inv: 0.8; }
+html[data-font-size="standard"] { zoom: 1; --lw-zoom-inv: 1; --lw-vh: 100vh; --lw-vh: 100dvh; }
+html[data-font-size="large"] { zoom: 1.12; --lw-zoom-inv: 0.8929; --lw-vh: calc(100vh * 0.8929); --lw-vh: calc(100dvh * 0.8929); }
+html[data-font-size="xlarge"] { zoom: 1.25; --lw-zoom-inv: 0.8; --lw-vh: calc(100vh * 0.8); --lw-vh: calc(100dvh * 0.8); }
 </style>
 <?php if ($requireFonts): ?>
 <!-- 字体已自托管于 web/fonts/，通过 common.css 的 @font-face 加载（无需外部 CDN） -->

@@ -14,7 +14,7 @@ $class = $classes[$classId];
 
 requireClassAuth($classId, $class);
 
-$history = historySanitizeEntries(Database::getClassData($classId, 'history'));
+$history = historySignEntriesMedia(historySanitizeEntries(Database::getClassData($classId, 'history')), $classId);
 $csrfToken = csrfToken();
 
 // ========== save_entry ==========
@@ -43,7 +43,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_entry') {
         return $latest;
     });
     try { historyCleanupOrphanImages($classId, 'history'); } catch (Throwable $_) {}
-    echo json_encode(['success' => true, 'entry' => $entry], JSON_UNESCAPED_UNICODE); exit;
+    echo json_encode(['success' => true, 'entry' => historySignEntryMedia($entry, $classId)], JSON_UNESCAPED_UNICODE); exit;
 }
 ?>
 <?php $pageTitle = '班级史记'; require 'inc/head.php'; ?>
@@ -111,11 +111,12 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_entry') {
 .title-input:disabled{color:var(--pencil);opacity:1;cursor:default}
 #editorWrapper{display:none;flex:1;flex-direction:column;min-height:0;position:relative}
 #quillEditor{flex:1;min-height:0}
-#quillEditor .ql-editor{font-size:17px;line-height:1.8;min-height:280px}
+#quillEditor .ql-editor{font-size:17px;line-height:1.8;min-height:280px;overflow-x:hidden;word-break:break-word}
 #quillEditor .ql-editor.ql-blank::before{color:#ccc;font-style:normal;font-size:17px;left:15px;right:15px;pointer-events:none}
 #quillEditor .ql-toolbar{border-radius:var(--wobbly) var(--wobbly) 0 0;border-color:var(--old-paper)!important;background:var(--paper)}
 #quillEditor .ql-container{border-radius:0 0 var(--wobbly) var(--wobbly);border-color:var(--old-paper)!important}
-#quillEditor .ql-editor img{max-width:100%;border-radius:var(--wobbly-sm);display:block;margin:6px auto}
+#quillEditor .ql-container{overflow:hidden}
+#quillEditor .ql-editor img{max-width:100%;height:auto;border-radius:var(--wobbly-sm);display:block;margin:6px auto}
 #quillEditor .ql-editor blockquote{border-left:3px solid var(--old-paper);padding-left:10px;margin:6px 0;color:var(--pencil)}
 #quillEditor.readonly .ql-editor{background:var(--paper);color:var(--pencil)}
 #quillEditor.readonly .ql-toolbar{display:none!important}
@@ -139,16 +140,12 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_entry') {
 .unsaved-dot{display:none;width:auto;color:var(--red);font-size:14px;font-weight:600}
 .hw-modal{display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.6);z-index:5000;align-items:center;justify-content:center}
 .hw-modal.active{display:flex}
+/* 2.6.1：恢复分页手写板（内嵌 handwrite.php），弹窗高度按当前字号 zoom 折算 */
 .hw-modal{overflow-y:auto;padding:clamp(14px,4vh,42px) 12px}
-.hw-box{background:var(--white);border-radius:var(--wobbly);padding:14px 16px 12px;width:min(96vw,1120px);height:min(84dvh,860px);box-shadow:var(--shadow-lg);border:2.5px solid var(--pencil);display:flex;flex-direction:column}
+.hw-box{background:var(--white);border-radius:var(--wobbly);padding:14px 16px 12px;width:min(96vw,1120px);height:min(calc(90dvh * var(--lw-zoom-inv, 1)), calc(900px * var(--lw-zoom-inv, 1)));box-shadow:var(--shadow-lg);border:2.5px solid var(--pencil);display:flex;flex-direction:column}
 .hw-box h4{text-align:center;margin:0 0 8px;color:var(--pencil);font-family:var(--font-heading);font-size:18px;flex-shrink:0}
-.hw-pad-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;flex-shrink:0}
-.hw-pad-tools button{padding:6px 12px;border:1.5px solid var(--pencil);border-radius:var(--wobbly-sm);background:var(--white);font-family:var(--font-body);font-size:15px;cursor:pointer;box-shadow:2px 2px 0 var(--pencil);color:var(--pencil)}
-.hw-pad-tools button.is-active{background:var(--post-it);font-weight:700}
-.hw-pad-tools .hw-page-sep{width:1px;height:24px;background:var(--old-paper);margin:0 2px}
-.hw-pad-tools .hw-page-label{font-size:15px;color:var(--pencil);min-width:42px;text-align:center}
-.hw-canvas-wrap{flex:1;min-height:0;border:2px solid var(--pencil);border-radius:var(--wobbly);overflow:hidden;background:#fff}
-.hw-canvas{display:block;width:100%;height:100%;background:#fff;touch-action:none;cursor:crosshair}
+.hw-frame-wrap{flex:1;min-height:0;border:2px solid var(--pencil);border-radius:var(--wobbly);overflow:hidden;background:#f5f5f5}
+.hw-frame-wrap iframe{display:block;width:100%;height:100%;border:0;background:#f5f5f5}
 .hw-credit{font-size:13px;color:#999;text-align:left;margin-top:6px;flex-shrink:0}
 .hw-btns{display:flex;gap:8px;margin-top:8px;justify-content:flex-end;align-items:center;flex-shrink:0}
 .hw-btns button{padding:8px 20px;border:1.5px solid var(--pencil);border-radius:var(--wobbly-sm);font-size:16px;cursor:pointer;font-weight:600;font-family:var(--font-heading);box-shadow:var(--shadow-sm)}
@@ -157,7 +154,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_entry') {
 .hw-btns .hw-insert:hover{background:var(--pencil)}
 .hw-btns .hw-cancel{background:var(--white);color:var(--pencil)}
 .hw-btns .hw-cancel:hover{background:var(--old-paper)}
-@media(max-width:700px){.hw-box{width:100%;height:88dvh;padding:8px}.hw-credit{font-size:12px}}
+@media(max-width:700px){.hw-box{width:100%;height:var(--lw-vh, 100dvh);max-height:none;border-radius:0;border:0;padding:8px}.hw-credit{font-size:12px}}
 @media(max-width:900px){.history-book-layout > .timeline{flex-basis:auto;width:100%}}
 </style>
 </head>
@@ -266,23 +263,8 @@ require 'inc/header.php';
 <div class="hw-modal" id="hwModal">
 <div class="hw-box">
 <h4><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;"><path d="M17 3a2.828 2.828 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg> 手写板</h4>
-<div class="hw-pad-tools">
-<button type="button" data-hwtool="pen" class="is-active" onclick="hwSetTool('pen', this)">画笔</button>
-<button type="button" data-hwtool="eraser" onclick="hwSetTool('eraser', this)">橡皮</button>
-<button type="button" data-hwtool="line" onclick="hwSetTool('line', this)">直线</button>
-<button type="button" data-hwtool="rect" onclick="hwSetTool('rect', this)">矩形</button>
-<button type="button" data-hwtool="ellipse" onclick="hwSetTool('ellipse', this)">椭圆</button>
-<button type="button" onclick="hwUndo()">撤回</button>
-<button type="button" onclick="hwClear()">清空本页</button>
-<span class="hw-page-sep"></span>
-<button type="button" onclick="hwPrevPage()">◀</button>
-<span class="hw-page-label" id="hwPageLabel">1/1</span>
-<button type="button" onclick="hwNextPage()">▶</button>
-<button type="button" onclick="hwAddPage()">＋新页</button>
-<button type="button" onclick="hwDeletePage()">删当前页</button>
-</div>
-<div class="hw-canvas-wrap"><canvas id="hwPad" class="hw-canvas" aria-label="手写板"></canvas></div>
-<div class="hw-credit">单指书写 · 双指缩放/拖动 · 共用一个手写板组件（与作业页一致）</div>
+<div class="hw-frame-wrap"><iframe id="hwFrame" src="about:blank" title="手写板"></iframe></div>
+<div class="hw-credit">笔迹交互参考：快捷白板 8.2.5 / ParkerStudio（分页手写板）</div>
 <div class="hw-btns">
 <button type="button" class="hw-cancel" onclick="closeHandwrite()">取消</button>
 <button type="button" class="hw-insert" id="hwInsertBtn" onclick="insertHandwrite()">插入所有页面</button>
@@ -291,7 +273,6 @@ require 'inc/header.php';
 </div>
 
 <script src="common.js?v=15"></script>
-<script src="lib/write_pad.js?v=1"></script>
 <script>
 var classId = <?php echo json_encode($classId, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 var today = (function() { var n = new Date(); return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0'); })();
@@ -313,7 +294,7 @@ foreach (Database::getAllUsers() as $uid => $user) {
     $consentMap = $user['consent_map'] ?? [];
     $allowed = isset($consentMap[$classId]) ? (bool)$consentMap[$classId] : (!empty($user['consent']) ? true : false);
     if (!$allowed || !preg_match('/\A[A-Za-z0-9][A-Za-z0-9_-]*\z/D', (string)$uid)) continue;
-    $personalHistory = historySanitizeEntries(Database::getClassData($classId, 'personal_history_' . $uid));
+    $personalHistory = historySignEntriesMedia(historySanitizeEntries(Database::getClassData($classId, 'personal_history_' . $uid)), $classId);
     foreach ($personalHistory as $dateKey => $entry) {
         if (!isset($personalDates[$dateKey])) $personalDates[$dateKey] = [];
         $personalDates[$dateKey][] = [
@@ -1062,9 +1043,23 @@ async function uploadHistoryImage(blob) {
     fd.append('class_id', classId);
     fd.append('csrf_token', document.getElementById('csrfToken').value);
     fd.append('image', blob, blob.name || 'handwriting.png');
-    var r = await (await fetch('upload.php', { method: 'POST', body: fd })).json();
-    if (!r.success) throw new Error(r.error || '图片上传失败');
-    return r.url;
+    if (typeof lwXhrUpload !== 'function') {
+        var r0 = await (await fetch('upload.php', { method: 'POST', body: fd })).json();
+        if (!r0.success) throw new Error(r0.error || '图片上传失败');
+        return r0.url;
+    }
+    lwUploadProgress(true, 0, '正在上传图片… 0%');
+    try {
+        var txt = await lwXhrUpload('upload.php', fd, function(pct) {
+            lwUploadProgress(true, pct, pct >= 100 ? '图片上传完成，服务器处理中…' : '正在上传图片… ' + pct + '%');
+        });
+        var r = null;
+        try { r = JSON.parse(txt); } catch (e) { throw new Error('服务器响应异常'); }
+        if (!r.success) throw new Error(r.error || '图片上传失败');
+        return r.url;
+    } finally {
+        if (typeof lwUploadProgress === 'function') lwUploadProgress(false);
+    }
 }
 
 // 大图自动压缩：最长边 ≤1600px + JPEG 0.85（GIF 不压避免丢动画；未超限不处理）
@@ -1099,49 +1094,23 @@ function compressHistoryImage(file) {
     });
 }
 
-var hwPad = null;
-function updateHwPageLabel() {
-    if (!hwPad) return;
-    var el = document.getElementById('hwPageLabel');
-    if (el) el.textContent = (hwPad.currentPage() + 1) + '/' + hwPad.pageCount();
-}
+var hwFrame = null;
 function openHandwrite() {
     if (!canEditClass()) { showToast('只能编辑今天的记录'); return; }
+    hwFrame = document.getElementById('hwFrame');
+    hwFrame.src = 'handwrite.php?id=' + encodeURIComponent(classId) + '&embed=1&t=' + Date.now();
     document.getElementById('hwModal').classList.add('active');
     document.body.style.overflow = 'hidden';
-    var canvas = document.getElementById('hwPad');
-    setTimeout(function() {
-        hwPad = new WritePad(canvas, {
-            pages: true, shapes: true,
-            onChange: updateHwPageLabel
-        });
-        hwPad.resize();
-        updateHwPageLabel();
-        var active = document.querySelector('.hw-pad-tools button.is-active');
-        if (active) hwPad.setTool(active.getAttribute('data-hwtool') || 'pen');
-    }, 30);
     var btn = document.getElementById('hwInsertBtn');
     if (btn) { btn.disabled = false; btn.textContent = '插入所有页面'; }
 }
 function closeHandwrite() {
     document.getElementById('hwModal').classList.remove('active');
     document.body.style.overflow = '';
-    hwPad = null;
+    if (hwFrame) hwFrame.src = 'about:blank';
     var btn = document.getElementById('hwInsertBtn');
     if (btn) { btn.disabled = false; btn.textContent = '插入所有页面'; }
 }
-function hwSetTool(tool, btn) {
-    if (!hwPad) return;
-    hwPad.setTool(tool);
-    document.querySelectorAll('.hw-pad-tools button[data-hwtool]').forEach(function(b) { b.classList.remove('is-active'); });
-    if (btn) btn.classList.add('is-active');
-}
-function hwUndo() { if (hwPad && !hwPad.undo()) showToast('没有可撤回的笔迹', ''); }
-function hwClear() { if (hwPad) hwPad.clear(); }
-function hwPrevPage() { if (hwPad) { hwPad.prevPage(); updateHwPageLabel(); } }
-function hwNextPage() { if (hwPad) { hwPad.nextPage(); updateHwPageLabel(); } }
-function hwAddPage() { if (hwPad) { hwPad.addPage(); updateHwPageLabel(); } }
-function hwDeletePage() { if (hwPad) { hwPad.deletePage(); updateHwPageLabel(); } }
 function dataUrlToBlob(dataUrl) {
     try {
         var parts = String(dataUrl).split(',');
@@ -1156,9 +1125,14 @@ function dataUrlToBlob(dataUrl) {
     }
 }
 async function insertHandwrite() {
-    if (!hwPad) { showToast('手写板还在加载，请稍等一下'); return; }
+    var win = hwFrame && hwFrame.contentWindow;
+    var api = win && win.LWHandwrite;
+    if (!api || !api.ready()) {
+        showToast('手写板还在加载，请稍等一下');
+        return;
+    }
     var images;
-    try { images = hwPad.exportDataUrls(1600) || []; }
+    try { images = api.exportPages() || []; }
     catch (e) { showToast('手写内容导出失败'); return; }
     if (!images.length) { showToast('还没有手写内容'); return; }
 
