@@ -192,7 +192,14 @@ try {
   await page.goto(`${BASE}/history.php?id=${CID}`, { waitUntil: 'load' });
   await page.waitForSelector('.hist-cal-grid', { state: 'visible' });
   // 选昨天（有任务）：任务卡显示最后操作时间与旧数据兼容结果
-  const taskDay = page.locator('.hist-day.has-task:not(.is-disabled):not(.is-today)').last();
+  // 注意：每月 1 号「昨天」在上个月，需要先翻到上个月再选
+  let taskDay = page.locator('.hist-day.has-task:not(.is-disabled):not(.is-today)').last();
+  if (await taskDay.count() === 0) {
+    await page.locator('.hist-cal-nav').first().click();
+    await page.waitForLoadState('load');
+    await page.waitForSelector('.hist-cal-grid', { state: 'visible' });
+    taskDay = page.locator('.hist-day.has-task:not(.is-disabled):not(.is-today)').last();
+  }
   check(await taskDay.count() > 0, '应有可点击的过去有任务日期（种子数据昨天有已完成/旧任务）');
   if (await taskDay.count()) {
     await taskDay.click();
@@ -280,7 +287,7 @@ try {
     return {
       docH: document.documentElement.scrollHeight,
       vh: window.innerHeight,
-      sideHasCardStyle: parseFloat(getComputedStyle(side).borderTopWidth) >= 2,
+      sideHasCardStyle: parseFloat(getComputedStyle(side).borderTopWidth) > 0.5 && getComputedStyle(side).boxShadow !== 'none',
       sideTop: Math.round(sb.top),
       mainScrolls: main.scrollHeight > main.clientHeight,
     };
@@ -444,7 +451,7 @@ try {
   check(menuInfo.paneBorderLeft === 0, `菜单栏不应自带额外边框（与分隔线叠成两条）：${menuInfo.paneBorderLeft}`);
   check(menuInfo.dividerCount === 1, '菜单与中间内容之间应只有一条分隔线');
   check(menuInfo.handleText.includes('点按收起') && menuInfo.handleText.includes('长按拖动'), `菜单把手缺少操作提示：${menuInfo.handleText}`);
-  check(menuInfo.dishes === 2 && menuInfo.trackExists, '展示大屏应渲染演示菜单菜品');
+  check(menuInfo.dishes >= 2 && menuInfo.trackExists, `展示大屏应渲染最近一餐的菜单菜品：${JSON.stringify(menuInfo)}`);
   await page.click('#menuHandle');
   await page.waitForTimeout(150);
   const menuCollapsed = await page.evaluate(() => {

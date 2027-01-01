@@ -828,5 +828,5 @@ class _VlogViewer extends StatelessWidget {
     );
   }
 
-  String _resolveHtmlImages(String html) => _api.resolveHtmlImageUrls(html);
+  String _resolveHtmlImages(String html) => ApiService().resolveHtmlImageUrls(html);
 }
