@@ -193,7 +193,7 @@ void main() {
       ),
     ));
     await tester.tap(find.text('open-review'));
-    await tester.pumpAndSettle();
+    await tester.pump();
     for (var i = 0; i < 15; i++) {
       await tester.runAsync(() async {
         await Future<void>.delayed(const Duration(milliseconds: 80));
@@ -201,9 +201,13 @@ void main() {
       await tester.pump();
       if (find.byType(TextField).evaluate().isNotEmpty) break;
     }
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.byType(GalleryUploadReviewPage), findsOneWidget);
     await tester.tap(find.byTooltip('移除'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    // 等待路由退出动画完成（页面准备阶段有持续转圈动画，不能用 pumpAndSettle）
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
     // 文件清空后自动退出上传页，且返回的不是 bool（之前类型不匹配会崩溃/卡死）
     expect(find.byType(GalleryUploadReviewPage), findsNothing);
     expect(find.text('open-review'), findsOneWidget);
