@@ -637,7 +637,7 @@ body.lb-open #galSortBtn { display: none !important; }
 <div class="content">
     <!-- 上传弹窗（S6）：右下角 + 打开，支持单文件/多文件 -->
     <div id="uploadModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:6200;align-items:center;justify-content:center;padding:clamp(18px,5vh,56px) 16px;box-sizing:border-box;">
-        <div class="card" style="width:100%;max-width:680px;max-height:min(82dvh, calc((100dvh - 96px) * var(--lw-zoom-inv, 1)));overflow:hidden;padding:20px;display:flex;flex-direction:column;">
+        <div class="card" style="width:100%;max-width:680px;max-height:min(calc(82dvh * var(--lw-zoom-inv, 1)), calc((100dvh - 96px) * var(--lw-zoom-inv, 1)));overflow:hidden;padding:20px;display:flex;flex-direction:column;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex:0 0 auto;">
                 <h3 style="font-family:var(--font-heading);font-size:19px;margin:0;">上传到图集</h3>
             </div>
@@ -657,6 +657,11 @@ body.lb-open #galSortBtn { display: none !important; }
                 <div style="display:flex;flex-direction:column;gap:8px;flex:0 0 92px;">
                     <button type="button" class="btn btn-primary" onclick="uploadGallery()" id="uploadBtn" style="width:100%;">上传</button>
                     <button type="button" class="btn" id="uploadCancelBtn" onclick="cancelUploadOrClose()" style="width:100%;">取消</button>
+                </div>
+            </div>
+            <div id="uploadProgressWrap" style="display:none;margin-top:8px;flex:0 0 auto;">
+                <div style="height:12px;border:2px solid var(--pencil);border-radius:999px;background:var(--white);overflow:hidden;">
+                    <div id="uploadProgressBar" style="height:100%;width:0%;background:var(--blue);transition:width .12s linear;"></div>
                 </div>
             </div>
             <div id="uploadHint" style="font-size:15px;color:var(--red);min-height:18px;margin-top:6px;flex:0 0 auto;"></div>
@@ -811,8 +816,8 @@ function renderGallery() {
         if (compressing) {
             media = '<div style="position:absolute;top:0;left:0;right:0;bottom:0;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#f2ede4;color:#8a8378;font-size:15px;font-family:var(--font-body);">'
                 + '<span class="cmp-spin"></span>'
-                + '<span>' + (item.compression_status === 'processing' ? '视频压缩中…' : '等待压缩…') + '</span>'
-                + '<span style="font-size:12px;color:#a8a19a;">压缩完成后可播放</span></div>';
+                + '<span>' + (item.compression_status === 'processing' ? '视频处理中…' : '等待处理…') + '</span>'
+                + '<span style="font-size:12px;color:#a8a19a;">处理完成后可播放</span></div>';
             placeholder = '';
         } else if (isMp4) {
             var thumbUrl = 'video_thumb.php?class_id=' + classId + '&file=' + effectiveFile;
@@ -836,9 +841,9 @@ function renderGallery() {
         var badges = (isGif ? '<span class="gif-badge">GIF</span>' : '')
             + (isMp4 ? '<span class="gif-badge mp4-badge">MP4</span>' : '')
             + (isLive ? '<span class="gif-badge" style="background:var(--blue);">实况</span>' : '')
-            + (compressing ? '<span class="gif-badge" style="background:#b87500;">压缩中</span>' : '')
-            + (compressedDone ? '<span class="gif-badge" style="background:#2d7a46;">已压缩</span>' : '')
-            + (item.compression_status === 'failed' ? '<span class="gif-badge" style="background:#c0392b;">压缩失败</span>' : '');
+            + (compressing ? '<span class="gif-badge" style="background:#b87500;">处理中</span>' : '')
+            + (compressedDone ? '<span class="gif-badge" style="background:#2d7a46;">已处理</span>' : '')
+            + (item.compression_status === 'failed' ? '<span class="gif-badge" style="background:#c0392b;">处理失败</span>' : '');
         return '<div class="card gallery-card rotate-' + (idx % 2 === 0 ? '1' : '-1') + '" data-id="' + item.id + '" data-time="' + (item.uploaded_at || '') + '" onclick="' + cardClick + '" style="overflow:hidden;cursor:pointer;padding:0;">'
             + '<div class="img-wrap" style="width:100%;aspect-ratio:' + boxRatio + ';min-height:' + (boxRatio === 'auto' ? '180px' : '0') + ';overflow:hidden;background:#f0f0f0;position:relative;">'
             + placeholder
@@ -1151,7 +1156,7 @@ document.addEventListener('keydown', function(e) {
 });
 
 function notifyCompressing() {
-    if (typeof showToast === 'function') showToast('视频正在压缩中，完成后即可播放', 'warn');
+    if (typeof showToast === 'function') showToast('视频正在处理中，完成后即可播放', 'warn');
 }
 
 /* 灯箱描述自动滚动（来回往返式，参考单词跑马灯）：缓慢滚到底 → 停留 → 缓慢滚回顶部 → 停留，循环。
@@ -1203,7 +1208,7 @@ function lbDescScroll() {
 
 // ── 上传（S6.1）：右下角 + 打开弹窗，支持单文件/多文件、图片压缩前后对比 ──
 var pendingFiles = [];
-var uploadJob = { active: false, cancelled: false, ctrl: null };
+var uploadJob = { active: false, cancelled: false, ctrl: null, fileIndex: 0, fileTotal: 1 };
 var _compressSeq = 0;
 var _compressTimer = null;
 
@@ -1223,8 +1228,26 @@ function openUpload() {
     renderPending();
     updateDescCount();
 }
+function setUploadProgress(frac) {
+    var wrap = document.getElementById('uploadProgressWrap');
+    var bar = document.getElementById('uploadProgressBar');
+    if (!wrap || !bar) return;
+    if (frac === null || frac === undefined) {
+        wrap.style.display = 'none';
+        bar.style.width = '0%';
+        return;
+    }
+    wrap.style.display = 'block';
+    bar.style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + '%';
+}
+function setUploadJobProgress(frac) {
+    var idx = uploadJob.fileIndex || 0;
+    var total = Math.max(1, uploadJob.fileTotal || 1);
+    setUploadProgress((idx + Math.max(0, Math.min(1, frac || 0))) / total);
+}
 function closeUpload() {
     document.getElementById('uploadModal').style.display = 'none';
+    setUploadProgress(null);
     clearPending();
 }
 function revokePending(p) {
@@ -1482,7 +1505,7 @@ function compressCardHtml(p, i) {
     var prevSlot;
     if (isMp4) {
         prevSlot = '<div class="cmp-thumb cmp-thumb-empty"><span class="cmp-ph">'
-            + (p.compressOn ? '视频将在上传后压缩转码<br>不支持提前预览' : '视频将上传原片<br>不支持提前预览')
+            + (p.compressOn ? '视频将在上传后处理<br>不支持提前预览' : '视频将上传原片<br>不支持提前预览')
             + '</span></div>';
     } else if (isGif) {
         prevSlot = '<div class="cmp-thumb cmp-thumb-empty"><span class="cmp-ph">GIF 保留动画<br>不支持压缩</span></div>';
@@ -1518,7 +1541,7 @@ function compressCardHtml(p, i) {
             + '<span class="cmp-qv">' + q + '%</span></div>'
             + '<div class="cmp-est" id="cmpEst' + i + '">' + estimate + '</div>'
             + (isMp4
-                ? '<div class="cmp-note">视频将在上传后由服务器转码为 H.264（兼容性最好），完成后自动生效</div>'
+                ? '<div class="cmp-note">视频将在上传后由服务器处理为兼容格式（H.264），完成后自动生效</div>'
                 : '<button type="button" class="cmp-preview-btn" onclick="previewCompress(' + i + ')"' + (p.compressing ? ' disabled' : '') + '>'
                     + (p.compressedUrl ? '更新预览' : '生成预览') + '</button>');
     }
@@ -1720,29 +1743,35 @@ function uploadOneFile(file, desc, multi, compress, quality) {
         fd.append('compress', compress ? '1' : '0');
         fd.append('compress_quality', String(quality || 80));
         fd.append('csrf_token', document.getElementById('csrfToken').value);
-        var controller = new AbortController();
+        var controller = { abort: function () { try { xhr.abort(); } catch (e) {} } };
         uploadJob.ctrl = controller;
-        var timedOut = false;
         var timeoutMs = file.size > 10 * 1048576 ? 300000 : 60000;
-        var timer = setTimeout(function () { timedOut = true; try { controller.abort(); } catch (e) {} }, timeoutMs);
-        fetch('gallery.php?id=' + classId, { method: 'POST', body: fd, signal: controller.signal })
-            .then(function (resp) { return resp.text(); })
-            .then(function (txt) {
-                clearTimeout(timer);
-                if (uploadJob.ctrl === controller) uploadJob.ctrl = null;
-                if (uploadJob.cancelled) { reject(makeCancelledError()); return; }
-                var r;
-                try { r = JSON.parse(txt); } catch (e) { reject(new Error('服务器响应异常')); return; }
-                if (!r.success) { reject(new Error(r.error || '上传失败')); return; }
-                resolve(r);
-            })
-            .catch(function (e) {
-                clearTimeout(timer);
-                if (uploadJob.ctrl === controller) uploadJob.ctrl = null;
-                if (uploadJob.cancelled) { reject(makeCancelledError()); return; }
-                if (e && e.name === 'AbortError' && !timedOut) { reject(makeCancelledError()); return; }
-                reject(new Error(timedOut || (e && e.name === 'AbortError') ? '上传超时' : '网络错误'));
-            });
+        var hintEl = document.getElementById('uploadHint');
+        if (hintEl) hintEl.textContent = '正在上传「' + file.name + '」…';
+        var xhr = new XMLHttpRequest();
+        xhr.open('POST', 'gallery.php?id=' + encodeURIComponent(classId));
+        xhr.timeout = timeoutMs;
+        xhr.upload.onprogress = function (e) {
+            if (!e.lengthComputable || e.total <= 0) return;
+            var f = e.loaded / e.total;
+            setUploadJobProgress(f);
+            var hint = document.getElementById('uploadHint');
+            if (hint) hint.textContent = '「' + file.name + '」上传中 ' + Math.round(f * 100) + '%';
+        };
+        function finish() { if (uploadJob.ctrl === controller) uploadJob.ctrl = null; }
+        xhr.onload = function () {
+            finish();
+            if (uploadJob.cancelled) { reject(makeCancelledError()); return; }
+            var r;
+            try { r = JSON.parse(xhr.responseText); } catch (e) { reject(new Error('服务器响应异常（HTTP ' + xhr.status + '）')); return; }
+            if (xhr.status < 200 || xhr.status >= 300) { reject(new Error((r && r.error) || ('上传失败（HTTP ' + xhr.status + '）'))); return; }
+            if (!r.success) { reject(new Error(r.error || '上传失败')); return; }
+            resolve(r);
+        };
+        xhr.onerror = function () { finish(); if (uploadJob.cancelled) reject(makeCancelledError()); else reject(new Error('网络错误')); };
+        xhr.ontimeout = function () { finish(); if (uploadJob.cancelled) reject(makeCancelledError()); else reject(new Error('上传超时')); };
+        xhr.onabort = function () { finish(); reject(makeCancelledError()); };
+        xhr.send(fd);
     });
 }
 
@@ -1805,8 +1834,11 @@ async function uploadGalleryInner() {
     var askedVideoCompress = false; // 本次是否有视频要走服务端转码
     btn.disabled = true;
     try {
+        uploadJob.fileTotal = Math.max(1, pendingFiles.length);
         for (var j = 0; j < pendingFiles.length; j++) {
             if (uploadJob.cancelled) break;
+            uploadJob.fileIndex = j;
+            setUploadJobProgress(0);
             var item = pendingFiles[j];
             ensureCompressState(item);
             var mp42 = isVideoFile(item.file);
@@ -1852,6 +1884,7 @@ async function uploadGalleryInner() {
                     result = await uploadOneFile(file, desc, multi, wantCompress, compressQuality);
                 }
                 if (uploadJob.cancelled) break;
+                setUploadJobProgress(1);
                 if (result && result.compress_warning && hint) hint.textContent = result.compress_warning;
                 okCount++;
             } catch (err) {
@@ -1904,12 +1937,12 @@ async function pollCompressTicks() {
         if (!r || !r.success) return;
         if (r.status === 'disabled') {
             // 2.2.x：不再静默退出——明确告诉用户为什么视频不会压缩、怎么修
-            showToast(r.message || '服务器未配置计划任务，视频压缩不会执行', 'warn');
+            showToast(r.message || '服务器未配置计划任务，视频处理不会执行', 'warn');
             if (hint) hint.textContent = r.message || '';
             return;
         }
         if (r.status === 'idle') { await refreshGalleryGrid(); return; }
-        // 每压完一条刷新一次，让「压缩中 → 已压缩」实时可见
+        // 每处理完一条刷新一次，让「处理中 → 已处理」实时可见
         await refreshGalleryGrid();
         if (!r.remaining) {
             if (hint) hint.textContent = '';
@@ -1977,6 +2010,7 @@ async function uploadChunkedGallery(file, desc, multi, compress, quality) {
                         try { r = JSON.parse(res.txt); } catch (e) { throw new Error('服务器响应异常（HTTP ' + res.resp.status + '）'); }
                         if (!r.success) throw new Error(r.error || ('第 ' + (i + 1) + ' 片上传失败'));
                         doneCount++;
+                        setUploadJobProgress(doneCount / total);
                         if (hint) hint.textContent = file.name + '：' + Math.round(doneCount / total * 100) + '%（' + doneCount + '/' + total + ' 片）';
                         lastErr = null;
                         break;

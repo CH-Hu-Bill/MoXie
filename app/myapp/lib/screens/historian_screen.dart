@@ -190,10 +190,17 @@ class _HistorianEditorState extends State<_HistorianEditor> {
       final month = _today.substring(0, 7);
       final res =
           await _api.getClassHistory(widget.classId, month: month);
-      final data = (res['data'] ?? {}) as Map<String, dynamic>;
-      final entry = data[_today];
-      if (entry is Map) {
-        _initialHtml = (entry['content'] ?? '').toString();
+      final rawData = res['data'];
+      final data = rawData is Map
+          ? rawData.map((k, v) => MapEntry(k.toString(), v))
+          : <String, dynamic>{};
+      final rawEntry = data[_today];
+      final entry = rawEntry is Map
+          ? rawEntry.map((k, v) => MapEntry(k.toString(), v))
+          : null;
+      if (entry != null) {
+        _initialHtml =
+            _api.resolveHtmlImageUrls((entry['content'] ?? '').toString());
         _titleCtrl.text = (entry['title'] ?? '').toString();
         _locationCtrl.text = (entry['location'] ?? '').toString();
         final tags = entry['tags'];

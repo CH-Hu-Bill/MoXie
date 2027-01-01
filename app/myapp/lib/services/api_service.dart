@@ -280,9 +280,62 @@ class ApiService {
     return json;
   }
 
+  String get _normalizedBaseUrl => _baseUrl.replaceAll(RegExp(r'/+$'), '');
+
   String resolveImageUrl(String relativeUrl) {
-    if (relativeUrl.startsWith('http')) return relativeUrl;
-    return '$_baseUrl/$relativeUrl';
+    final url = relativeUrl.trim();
+    if (url.startsWith('http://') ||
+        url.startsWith('https://') ||
+        url.startsWith('data:')) {
+      return url;
+    }
+    return '$_normalizedBaseUrl/${url.replaceFirst(RegExp(r'^/+'), '')}';
+  }
+
+  /// 把 HTML 中 <img src> 的相对地址补全为服务器绝对地址（APP 渲染史记图片用）。
+  String resolveHtmlImageUrls(String html) {
+    if (html.isEmpty) return html;
+    try {
+      return html.replaceAllMapped(
+        RegExp(r'''(<img\b[^>]*?\bsrc=)(["'])([^"']+)\2''',
+            caseSensitive: false),
+        (m) {
+          final quote = m.group(2)!;
+          return '${m.group(1)}$quote${resolveImageUrl(m.group(3)!)}';
+        },
+      );
+    } catch (_) {
+      return html;
+    }
+  }
+
+  /// 补全 Quill Delta JSON 中图片/视频嵌入的相对地址（APP 编辑历史史记时使用）。
+  String resolveDeltaImageUrls(String delta) {
+    if (delta.isEmpty) return delta;
+    try {
+      final decoded = jsonDecode(delta);
+      if (decoded is! List) return delta;
+      var changed = false;
+      for (final op in decoded) {
+        if (op is! Map) continue;
+        final insert = op['insert'];
+        if (insert is Map) {
+          for (final key in const ['image', 'video']) {
+            final val = insert[key];
+            if (val is String && val.isNotEmpty) {
+              final resolved = resolveImageUrl(val);
+              if (resolved != val) {
+                insert[key] = resolved;
+                changed = true;
+              }
+            }
+          }
+        }
+      }
+      return changed ? jsonEncode(decoded) : delta;
+    } catch (_) {
+      return delta;
+    }
   }
 
   // ── Auth ──
@@ -626,6 +679,7 @@ class ApiService {
     File? liveVideo,
     bool multi = false,
     bool compress = false,
+    bool localProcessed = false,
     int compressQuality = 80,
     LwCancelToken? cancelToken,
     void Function(double fraction)? onProgress,
@@ -634,9 +688,11 @@ class ApiService {
       'class_id': classId,
       'description': description,
       if (multi) 'multi': '1',
-      // 视频压缩由服务端转码（H.264），APP 只传意图与强度
+      // APP 端视频/图片默认在手机本地压缩后再上传；只有显式要求服务端处理时才传 compress=1
       if (compress) 'compress': '1',
       if (compress) 'compress_quality': compressQuality.toString(),
+      // 已在本地压缩完成：通知服务端跳过重复转码/压缩
+      if (localProcessed) 'local_processed': '1',
     };
     final files = <String, File>{'image': image};
     if (liveVideo != null) {
@@ -666,6 +722,7 @@ class ApiService {
     String description, {
     bool multi = false,
     bool compress = false,
+    bool localProcessed = false,
     int compressQuality = 80,
     void Function(double progress)? onProgress,
     LwCancelToken? cancelToken,
@@ -764,6 +821,7 @@ class ApiService {
           if (multi) 'multi': '1',
           if (compress) 'compress': '1',
           if (compress) 'compress_quality': compressQuality.toString(),
+          if (localProcessed) 'local_processed': '1',
         },
         cancelToken: cancelToken,
         timeout: const Duration(seconds: 180),

@@ -12,8 +12,11 @@ class GalleryItem {
   final int width;
   final int height;
 
-  /// 视频是否仍在服务端压缩中（等待/处理中）：此时禁止播放，列表显示占位
+  /// 视频是否仍在服务端处理中（等待处理/处理中）
   final bool compressing;
+
+  /// 服务端处理状态：'' / 'pending' / 'processing' / 'done' / 'failed'
+  final String compressionStatus;
 
   GalleryItem({
     required this.id,
@@ -29,6 +32,7 @@ class GalleryItem {
     this.width = 0,
     this.height = 0,
     this.compressing = false,
+    this.compressionStatus = '',
   });
 
   factory GalleryItem.fromJson(Map<String, dynamic> json) {
@@ -54,6 +58,7 @@ class GalleryItem {
       width: (json['width'] is num) ? (json['width'] as num).toInt() : 0,
       height: (json['height'] is num) ? (json['height'] as num).toInt() : 0,
       compressing: compressing,
+      compressionStatus: cStatus,
     );
   }
 
@@ -70,6 +75,6 @@ class GalleryItem {
         'width': width,
         'height': height,
         'compressing': compressing,
-        'compression_status': compressing ? 'processing' : '',
+        'compression_status': compressionStatus,
       };
 }

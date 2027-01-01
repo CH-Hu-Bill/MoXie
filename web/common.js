@@ -58,6 +58,48 @@ function speak(word, times) {
     play(times);
 }
 
+// ---------- 通用上传进度提示 + 带进度的 XHR 上传 ----------
+function lwUploadProgress(show, pct, text) {
+  var el = document.getElementById('lwUploadProgress');
+  if (!show) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'lwUploadProgress';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.style.cssText = 'position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:10050;display:flex;align-items:center;gap:10px;padding:10px 16px;background:var(--white);border:2px solid var(--pencil);border-radius:var(--wobbly-sm);box-shadow:var(--shadow-md);font-family:var(--font-body);font-size:16px;color:var(--pencil);max-width:min(92vw,440px);box-sizing:border-box;';
+    el.innerHTML = '<span id="lwUploadProgressText" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>'
+      + '<span style="flex:0 0 96px;height:12px;border:1.5px solid var(--pencil);border-radius:999px;background:var(--paper);overflow:hidden;display:inline-block;"><span id="lwUploadProgressBar" style="display:block;height:100%;width:0%;background:var(--blue);transition:width .12s linear;"></span></span>';
+    document.body.appendChild(el);
+  }
+  var t = document.getElementById('lwUploadProgressText');
+  var b = document.getElementById('lwUploadProgressBar');
+  if (t) t.textContent = text || '正在上传…';
+  if (b) b.style.width = (pct === null || pct === undefined) ? '25%' : Math.max(0, Math.min(100, pct)) + '%';
+}
+function lwXhrUpload(url, formData, onProgress) {
+  return new Promise(function(resolve, reject) {
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.timeout = 120000;
+    if (xhr.upload && typeof onProgress === 'function') {
+      xhr.upload.onprogress = function(e) {
+        if (e.lengthComputable && e.total > 0) onProgress(Math.round(e.loaded / e.total * 100));
+      };
+    }
+    xhr.onload = function() {
+      if (xhr.status >= 200 && xhr.status < 300) { resolve(xhr.responseText); return; }
+      var msg = '上传失败（HTTP ' + xhr.status + '）';
+      try { var j = JSON.parse(xhr.responseText); if (j && j.error) msg = j.error; } catch (e) {}
+      reject(new Error(msg));
+    };
+    xhr.onerror = function() { reject(new Error('网络错误')); };
+    xhr.ontimeout = function() { reject(new Error('上传超时')); };
+    xhr.onabort = function() { var e = new Error('已取消上传'); e.cancelled = true; reject(e); };
+    xhr.send(formData);
+  });
+}
+
 // ---------- 自定义确认框 ----------
 function customConfirm(msg, title) {
     let modal = document.getElementById('confirmModal');

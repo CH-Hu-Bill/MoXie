@@ -446,7 +446,8 @@ class _GalleryScreenState extends State<GalleryScreen> with WidgetsBindingObserv
         a.liveVideoUrl == b.liveVideoUrl &&
         a.width == b.width &&
         a.height == b.height &&
-        a.compressing == b.compressing;
+        a.compressing == b.compressing &&
+        a.compressionStatus == b.compressionStatus;
   }
 
   Future<void> _pickAndUploadMedia() async {
@@ -881,12 +882,19 @@ class _GalleryScreenState extends State<GalleryScreen> with WidgetsBindingObserv
                                                   right: 8,
                                                   child: _LiveBadge(),
                                                 ),
-                                              // 2.4.3：压缩中不再遮挡/禁止播放，只在角落提示（原视频本身可直接看）
+                                              // 服务端处理状态标签：处理中 / 已处理（统一口径，不再区分压缩/转码）
                                               if (item.isVideo && item.compressing)
                                                 const Positioned(
                                                   top: 8,
                                                   left: 8,
                                                   child: _CompressingBadge(),
+                                                )
+                                              else if (item.isVideo &&
+                                                  item.compressionStatus == 'done')
+                                                const Positioned(
+                                                  top: 8,
+                                                  left: 8,
+                                                  child: _ProcessedBadge(),
                                                 ),
                                             ],
                                           ),
@@ -980,7 +988,7 @@ class _LiveBadge extends StatelessWidget {
   }
 }
 
-/// 视频后台压缩中的小角标（不拦截查看/播放）
+/// 视频后台处理中的小角标（不拦截查看/播放）
 class _CompressingBadge extends StatelessWidget {
   const _CompressingBadge();
 
@@ -994,7 +1002,32 @@ class _CompressingBadge extends StatelessWidget {
         border: Border.all(color: Colors.white, width: 1.5),
       ),
       child: const Text(
-        '压缩中',
+        '处理中',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+  }
+}
+
+/// 视频已由服务端处理完成的角标
+class _ProcessedBadge extends StatelessWidget {
+  const _ProcessedBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: const Color(0xE62D7A46),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.white, width: 1.5),
+      ),
+      child: const Text(
+        '已处理',
         style: TextStyle(
           color: Colors.white,
           fontSize: 11,
@@ -2336,14 +2369,14 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
       final f = File(path);
       if (!await f.exists()) return null;
       final outLen = await f.length();
-      final srcLen = await src.length();
-      // 压完更大就别用（短视频/已高度压缩的视频会出现）
-      if (outLen >= srcLen) {
+      if (outLen <= 0) {
         try {
           await f.delete();
         } catch (_) {}
         return null;
       }
+      // 2.6.1：只要本地压缩成功就使用压缩产物（即使个别视频压完略大，也避免上传原片后再让服务端二次处理；
+      // 尺寸变化会显示在压缩状态文案里）。
       // 2.6.0：压缩产物位于 video_compress 插件缓存目录，上传大文件期间可能被系统/插件清理；
       // 复制到应用临时目录后再交给分片上传，避免传到一半文件失效报网络错误。
       try {
@@ -2574,6 +2607,9 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
 
         // 选了压缩：先确保用当前强度压好（没预览过或改了强度未更新预览时补压）
         File toSend = p.compressedFile ?? p.file;
+        var didLocalCompress = p.isVideo &&
+            p.compressedFile != null &&
+            p.compressedFile!.path != p.file.path;
         final needCompress = p.compressOn &&
             p.supportsCompress &&
             (p.compressedFile == null ||
@@ -2601,9 +2637,14 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
             p.compressedFile = small;
             p.previewQuality = p.compressQuality;
             toSend = small;
-            _compressStatus.value = '压缩完成：${p.name}';
+            didLocalCompress = true;
+            final before = p.originalSize > 0 ? p.originalSize : await p.file.length();
+            final after = await small.length();
+            _compressStatus.value =
+                '本地压缩完成：${p.name}（${_mb(before)} → ${_mb(after)} MB）';
           } else {
-            _compressStatus.value = '压缩未生效，将上传原片：${p.name}';
+            _compressStatus.value = '本地压缩失败，将上传原片：${p.name}';
+            _toast('视频本地压缩失败，本次将上传原片');
           }
           _compressValue.value = 1;
         } else if (needCompress && !p.isVideo && !p.isGif) {
@@ -2632,7 +2673,7 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
         }
         cancelToken.throwIfCancelled();
         final sendSize = await toSend.length();
-        // 视频已在本地压好，不再让服务端转码
+        // APP 视频在本机压缩后上传，不再让服务端压缩/转码
         const askVideoCompress = false;
 
         _uploadStatus.value = '正在上传：${p.name}';
@@ -2661,6 +2702,7 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
             desc,
             multi: multi,
             compress: askVideoCompress,
+            localProcessed: didLocalCompress,
             compressQuality: p.compressQuality,
             cancelToken: cancelToken,
             onProgress: onUp,
@@ -2672,6 +2714,7 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
             desc,
             multi: multi,
             compress: askVideoCompress,
+            localProcessed: didLocalCompress,
             compressQuality: p.compressQuality,
             cancelToken: cancelToken,
             onProgress: onUp,

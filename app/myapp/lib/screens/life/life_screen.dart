@@ -112,13 +112,18 @@ class LifeScreenState extends State<LifeScreen> {
         final v = cached['vlogs'];
         if (p is Map) {
           _personalHistory = p.map(
-              (k, val) => MapEntry(k.toString(), VlogEntry.fromJson(k.toString(), val as Map<String, dynamic>)));
+              (k, val) => MapEntry(k.toString(), VlogEntry.fromJson(k.toString(), _asStringMap(val))));
         }
         if (c is Map) {
           _classHistory = c.map(
-              (k, val) => MapEntry(k.toString(), VlogEntry.fromJson(k.toString(), val as Map<String, dynamic>)));
+              (k, val) => MapEntry(k.toString(), VlogEntry.fromJson(k.toString(), _asStringMap(val))));
         }
-        if (v is List) _authorizedVlogs = v.cast<Map<String, dynamic>>();
+        if (v is List) {
+          _authorizedVlogs = v
+              .whereType<Map>()
+              .map((e) => e.map((k, val) => MapEntry(k.toString(), val)))
+              .toList();
+        }
         setState(() => _loading = false);
       } catch (_) {
         setState(() => _loading = true);
@@ -134,24 +139,31 @@ class LifeScreenState extends State<LifeScreen> {
     try {
       final personalRes =
           await _api.getPersonalHistory(classId, month: monthStr);
-      final personalData = personalRes['data'] as Map<String, dynamic>;
+      final personalData = _asStringMap(personalRes['data']);
       personalRaw = personalData;
-      _personalHistory = personalData.map((k, v) =>
-          MapEntry(k, VlogEntry.fromJson(k, v as Map<String, dynamic>)));
+      _personalHistory = personalData.map((k, v) => MapEntry(
+          k,
+          VlogEntry.fromJson(
+              k, _asStringMap(v))));
     } catch (_) {}
 
     try {
       final classRes = await _api.getClassHistory(classId, month: monthStr);
-      final classData = classRes['data'] as Map<String, dynamic>;
+      final classData = _asStringMap(classRes['data']);
       classRaw = classData;
       _classHistory = classData.map((k, v) =>
-          MapEntry(k, VlogEntry.fromJson(k, v as Map<String, dynamic>)));
+          MapEntry(k, VlogEntry.fromJson(k, _asStringMap(v))));
     } catch (_) {}
 
     try {
       final vlogsRes = await _api.getAuthorizedVlogs(classId, month: monthStr);
-      vlogsRaw = (vlogsRes['data'] as List<dynamic>);
-      _authorizedVlogs = vlogsRaw.cast<Map<String, dynamic>>();
+      vlogsRaw = (vlogsRes['data'] is List<dynamic>)
+          ? (vlogsRes['data'] as List<dynamic>)
+          : <dynamic>[];
+      _authorizedVlogs = vlogsRaw
+          .whereType<Map>()
+          .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+          .toList();
     } catch (_) {}
 
     // 三个接口都成功才写缓存，避免把「部分失败」的半成品存下来
@@ -184,6 +196,13 @@ class LifeScreenState extends State<LifeScreen> {
       }
     }
     return false;
+  }
+
+  static Map<String, dynamic> _asStringMap(dynamic value) {
+    if (value is Map) {
+      return value.map((k, v) => MapEntry(k.toString(), v));
+    }
+    return <String, dynamic>{};
   }
 
   String _todayStr() {
@@ -222,28 +241,14 @@ class LifeScreenState extends State<LifeScreen> {
       if (editor == null) return;
       // 优先用 Delta JSON（无损还原），无 delta 时回退 HTML
       if (delta.isNotEmpty) {
-        editor.setDelta(delta);
+        editor.setDelta(_api.resolveDeltaImageUrls(delta));
       } else {
         editor.setHtml(html);
       }
     });
   }
 
-  String _resolveHtmlImages(String html) {
-    try {
-      final base = ApiConfig.baseUrl;
-      return html.replaceAllMapped(
-        RegExp(r'(<img[^>]*\bsrc=")([^"]+)("[^>]*>)'),
-        (m) {
-          final src = m.group(2)!;
-          if (src.startsWith('http')) return m.group(0)!;
-          return '${m.group(1)}$base/$src${m.group(3)}';
-        },
-      );
-    } catch (_) {
-      return html;
-    }
-  }
+  String _resolveHtmlImages(String html) => _api.resolveHtmlImageUrls(html);
 
   @override
   Widget build(BuildContext context) {
@@ -823,19 +828,5 @@ class _VlogViewer extends StatelessWidget {
     );
   }
 
-  String _resolveHtmlImages(String html) {
-    try {
-      final base = ApiConfig.baseUrl;
-      return html.replaceAllMapped(
-        RegExp(r'(<img[^>]*\bsrc=")([^"]+)("[^>]*>)'),
-        (m) {
-          final src = m.group(2)!;
-          if (src.startsWith('http')) return m.group(0)!;
-          return '${m.group(1)}$base/$src${m.group(3)}';
-        },
-      );
-    } catch (_) {
-      return html;
-    }
-  }
+  String _resolveHtmlImages(String html) => _api.resolveHtmlImageUrls(html);
 }
