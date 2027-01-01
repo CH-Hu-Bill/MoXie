@@ -152,7 +152,9 @@ function perfRunLevel(string $base, string $cid, array $jars, int $concurrency, 
             $ms = (microtime(true) - $t0) * 1000.0;
             $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
             $body = (string)curl_multi_getcontent($ch);
-            if ($code !== 200) {
+            // 已登录访问 index.php 会 302 跳转到 main.php，属于正常响应
+            $okCode = ($code === 200) || ($name === 'index' && ($code === 302 || $code === 303));
+            if (!$okCode) {
                 $key = $name . ' HTTP ' . $code;
                 $errors[$key] = ($errors[$key] ?? 0) + 1;
             }
@@ -243,6 +245,9 @@ foreach ($report['levels'] as $lv) {
         "  concurrency=%-3d requests=%-4d qps=%-7.1f p50=%-7.1fms p95=%-7.1fms p99=%-7.1fms max=%-7.1fms errors=%d\n",
         $lv['concurrency'], $lv['requests'], $lv['qps'], $lv['p50_ms'], $lv['p95_ms'], $lv['p99_ms'], $lv['max_ms'], array_sum($lv['errors'])
     );
+    if (!empty($lv['errors'])) {
+        echo '    errors: ' . json_encode($lv['errors'], JSON_UNESCAPED_UNICODE) . "\n";
+    }
 }
 $last = end($report['levels']);
 if ($last && !empty($last['endpoints'])) {
