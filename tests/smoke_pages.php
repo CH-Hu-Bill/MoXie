@@ -38,6 +38,7 @@ $pages = [
     'help.php' => 200,
     'music.php' => 200,
     'export.php' => 200,
+    'download_app.php' => 200,
     'admin.php' => 200,
 ];
 
@@ -247,6 +248,11 @@ if ($adminPw !== '' && function_exists('curl_init')) {
             if (preg_match('/(?:<b>)?(Warning|Notice|Deprecated|Fatal error|Parse error)(?:<\/b>)?:\s/', $dash, $em)) {
                 $errors[] = 'admin.php(登录后): 页面包含 PHP 错误（' . $em[1] . '）';
             }
+            if (strpos($dash, 'apk-card') === false
+                || strpos($dash, 'data-abi="arm64-v8a"') === false
+                || strpos($dash, 'data-abi="armeabi-v7a"') === false) {
+                $errors[] = 'admin.php: 登录后的 APP 发布区缺少双架构安装包管理卡片';
+            }
             $checked++;
         }
     }
@@ -287,6 +293,77 @@ foreach ($compatCases as $name => $case) {
 if (galleryCompressProfile(88)['edge'] > 1920) {
     $errors[] = '最高画质档分辨率上限应 ≤1920（避免 1440p 硬解兼容问题）';
 }
+
+// 2.6.4：双架构 APP 安装包解析 / 旧版单文件迁移 / 缺失回退 GitHub（纯函数回归）
+require_once __DIR__ . '/../web/inc/app_apk.php';
+$apkTestWeb = sys_get_temp_dir() . '/lw-apk-smoke-' . getmypid();
+$apkTestDir = $apkTestWeb . '/apk';
+@mkdir($apkTestDir, 0777, true);
+@file_put_contents($apkTestDir . '/listenwrite-release.apk', 'PKlegacy');
+@file_put_contents($apkTestDir . '/listenwrite-arm64-v8a.apk', 'PKarm64');
+@file_put_contents($apkTestDir . '/listenwrite-armeabi-v7a.apk', 'PKarmeabi');
+$apkDefs = appApkAbis();
+if (count($apkDefs) !== 2 || !isset($apkDefs['arm64-v8a'], $apkDefs['armeabi-v7a'])) {
+    $errors[] = 'APP 安装包架构定义错误（应同时包含 arm64-v8a 与 armeabi-v7a）';
+}
+$apkSafeName = appApkSafeBasename('../evil.apk', 'fallback.apk');
+if ($apkSafeName === '' || strpos($apkSafeName, '/') !== false || strpos($apkSafeName, '\\') !== false) {
+    $errors[] = 'APK 文件名过滤未拦截目录穿越：' . $apkSafeName;
+}
+if (appApkSafeBasename('..', 'fallback.apk') !== 'fallback.apk') {
+    $errors[] = 'APK 文件名过滤应回退默认文件名';
+}
+// 旧版单文件：自动归入 arm64 槽位，armeabi 回退 GitHub
+$legacyApkData = [
+    'latest' => '2.5.3',
+    'history' => [['version' => '2.5.3', 'notes' => '旧版说明']],
+    'apk' => ['version' => '2.5.0', 'url' => 'apk/listenwrite-release.apk', 'size' => 8, 'uploaded_at' => '2026-01-01 10:00:00', 'notes' => '旧包'],
+];
+$legacyResolved = appApkResolve($legacyApkData, $apkTestDir);
+if (($legacyResolved['arm64-v8a']['source'] ?? '') !== 'local'
+    || empty($legacyResolved['arm64-v8a']['legacy'])
+    || ($legacyResolved['arm64-v8a']['file'] ?? '') !== 'listenwrite-release.apk') {
+    $errors[] = '旧版单文件未自动迁移到 arm64-v8a 槽位：' . json_encode($legacyResolved['arm64-v8a'] ?? [], JSON_UNESCAPED_UNICODE);
+}
+if (($legacyResolved['armeabi-v7a']['source'] ?? '') !== 'github'
+    || !str_ends_with((string)($legacyResolved['armeabi-v7a']['url'] ?? ''), '/app-armeabi-v7a-release.apk')) {
+    $errors[] = '未上传的 armeabi-v7a 应回退到 GitHub 最新包：' . json_encode($legacyResolved['armeabi-v7a'] ?? [], JSON_UNESCAPED_UNICODE);
+}
+// 双架构上传：优先本地新槽位（覆盖旧单文件），文件名/大小/下载名正确
+$dualApkData = [
+    'latest' => '2.5.4',
+    'history' => [['version' => '2.5.4', 'notes' => '新说明']],
+    'apk' => $legacyApkData['apk'],
+    'apk_variants' => [
+        'arm64-v8a' => ['file' => 'listenwrite-arm64-v8a.apk', 'original_name' => 'custom-arm64.apk', 'size' => 7, 'version' => '2.5.4', 'notes' => '新说明', 'uploaded_at' => '2027-01-01 12:00:00'],
+        'armeabi-v7a' => ['file' => 'listenwrite-armeabi-v7a.apk', 'original_name' => 'custom-armeabi.apk', 'size' => 9, 'version' => '2.5.4', 'notes' => '新说明', 'uploaded_at' => '2027-01-01 12:01:00'],
+    ],
+];
+$dualResolved = appApkResolve($dualApkData, $apkTestDir);
+if (($dualResolved['arm64-v8a']['source'] ?? '') !== 'local' || !empty($dualResolved['arm64-v8a']['legacy'])
+    || ($dualResolved['arm64-v8a']['url'] ?? '') !== 'apk/listenwrite-arm64-v8a.apk'
+    || ($dualResolved['arm64-v8a']['download_name'] ?? '') !== 'ListenWrite-v2.5.4-arm64-v8a.apk') {
+    $errors[] = 'arm64-v8a 本地上传槽位解析错误：' . json_encode($dualResolved['arm64-v8a'] ?? [], JSON_UNESCAPED_UNICODE);
+}
+if (($dualResolved['armeabi-v7a']['source'] ?? '') !== 'local'
+    || ($dualResolved['armeabi-v7a']['size'] ?? 0) !== 9
+    || ($dualResolved['armeabi-v7a']['url'] ?? '') !== 'apk/listenwrite-armeabi-v7a.apk') {
+    $errors[] = 'armeabi-v7a 本地上传槽位解析错误：' . json_encode($dualResolved['armeabi-v7a'] ?? [], JSON_UNESCAPED_UNICODE);
+}
+if (appApkLatestNotes($dualApkData) !== '新说明') {
+    $errors[] = '最新发布版本更新说明关联错误';
+}
+// 记录存在但文件丢失：回退 GitHub，避免死链
+$missingResolved = appApkResolve([
+    'latest' => '2.5.4',
+    'apk_variants' => ['armeabi-v7a' => ['file' => 'not-exists.apk']],
+], $apkTestDir);
+if (($missingResolved['armeabi-v7a']['source'] ?? '') !== 'github') {
+    $errors[] = '本地 APK 文件缺失时应回退 GitHub 最新包';
+}
+foreach (glob($apkTestDir . '/*') ?: [] as $f) @unlink($f);
+@rmdir($apkTestDir);
+@rmdir($apkTestWeb);
 
 // 性能基准（同机同环境测量，不阻断冒烟结论；LW_SKIP_PERF=1 可跳过）
 if (!$errors && function_exists('curl_multi_init') && is_file(__DIR__ . '/perf_benchmark.php') && getenv('LW_SKIP_PERF') !== '1') {

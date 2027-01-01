@@ -28,6 +28,7 @@ require_once 'inc/motion_photo.php';
 require_once 'inc/gallery_compress.php';
 require_once 'inc/version.php';
 require_once 'inc/upload_limits.php';
+require_once 'inc/app_apk.php';
 
 Database::migrateAppData();
 $lwUploadLimits = lwUploadLimits();
@@ -377,6 +378,22 @@ if ($action === 'check_version') {
     foreach (($versions['history'] ?? []) as $v) {
         if (($v['version'] ?? '') === $latest) { $notes = $v['notes'] ?? ''; break; }
     }
+    // 2.6.4：向后兼容新增下载页地址与双架构包信息（旧 APP 忽略未知字段即可）
+    $baseUrl = function_exists('lwBaseUrl') ? lwBaseUrl() : '';
+    $apkVariantInfo = [];
+    foreach (appApkResolve($versions, __DIR__ . '/apk') as $abi => $variant) {
+        $isLocal = ($variant['source'] ?? '') === 'local';
+        $apkVariantInfo[$abi] = [
+            'abi' => $abi,
+            'source' => $isLocal ? 'local' : 'github',
+            'version' => (string)($variant['version'] ?? ''),
+            'url' => $isLocal
+                ? (($baseUrl !== '' ? $baseUrl : '') . '/' . (string)$variant['url'])
+                : (string)$variant['url'],
+            'size' => (int)($variant['size'] ?? 0),
+            'uploaded_at' => (string)($variant['uploaded_at'] ?? ''),
+        ];
+    }
     appJson(['success' => true, 'data' => [
         'latest' => $latest,
         'has_update' => $gate['has_update'],
@@ -387,6 +404,8 @@ if ($action === 'check_version') {
         'server_too_old' => $gate['server_too_old'],
         'api_version' => LW_API_VERSION,
         'notes' => $notes,
+        'download_url' => ($baseUrl !== '' ? $baseUrl : '') . '/download_app.php',
+        'apk_variants' => $apkVariantInfo,
     ]]);
 }
 

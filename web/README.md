@@ -39,15 +39,15 @@
 | **小游戏** (`games.php` / `game.php`) | 内置 2048、别踩白块、拳皇（双人同屏触屏键）、人生重开模拟器、数独工坊；小游戏页顶部有**近 7 天游玩时长曲线**（SVG，班级维度）；班级统一每日时长，管理员在后台按班设置上限（0/空 = 不限时），每天 0 点重置；只托管内置 HTML 游戏，不接外站 iframe；数据存 `classes/{classId}/game_time.json` |
 | **设置** (`settings.php`) | 听写 / 朗读 / 跟读参数（跟读停顿 = 单词音频实际时长 + 缓冲时间，长词停得久、短词停得短；缓冲 **-0.5~5 秒**，负数让停顿比音频短、节奏更紧凑，实际停顿不低于 0）、图集公开 API 密钥保护、展示大屏 token、**英文字体切换（仅影响英文，可选 Andika 教学字体）**、**作文默写方式（思维导图 / 中文）**、**内网主网址展示**，均按班级隔离存储 |
 | **全球发音** (`pronunciation.php` + `app_api.php` + 单词库卡片) | 班级内真人发音共享：APP 端单词卡（单词库/错题本/搜索）地球按钮**长按录音（AAC/M4A ≤10s ≤2MB，`inc/audio_guard.php` 校验 magic bytes + mvhd 时长）**、松手上传，**短按播放列表**（选同学发音播放）；web 端单词库卡片地球按钮短按弹手绘风列表播放（只听不录）。数据：`data/classes/{cid}/pronunciations.json`（wordId→uid→{file,name,duration,size}）+ `pronunciations/{wordId}/{32hex}.m4a`；**每人每单词 1 条（重录覆盖）**；文件名随机不可枚举；2.5.0 起输出端点需班级登录态 / 媒体签名 / APP 令牌（同图集模式） |
-| **管理后台** (`admin.php`) | 班级删除（级联清理）、重置班级口令、APP 版本发布（含渠道/日志）、**APK 安装包上传**（只保留最新一版，自动关联最新发布版本的版本号与更新日志，写入 `app_versions.json` 的 `apk` 字段）、**全服公告管理**（内容/颜色/班级/平台/时间/可关闭，超级霸屏限 60 字、顶部横幅限 200 字，前端实时计数）。页面已加 no-store 防缓存 + 分区导航（班级/APP/公告/大屏） |
+| **管理后台** (`admin.php`) | 班级删除（级联清理）、重置班级口令、APP 版本发布（含渠道/日志）、**双架构 APK 安装包管理**（arm64-v8a / armeabi-v7a 两张卡片，各自支持点击/拖拽上传、替换与移除，自动关联最新发布版本的版本号与更新日志，写入 `app_versions.json` 的 `apk_variants` 字段；旧版 `apk` 单文件自动迁移为 arm64-v8a）、**全服公告管理**（内容/颜色/班级/平台/时间/可关闭，超级霸屏限 60 字、顶部横幅限 200 字，前端实时计数）。页面已加 no-store 防缓存 + 分区导航（班级/APP/公告/大屏） |
 | **全服公告** | 公告分两类：**顶部横幅**（状态栏跑马灯，可关闭）与**超级霸屏**（mode=fullscreen）。超级霸屏：仅站内点击跳转时触发（刷新/直达/系统返回不触发），新页面**首帧即渲染**（无内容闪现），页面加载完成后开始计时展示 1~5 秒、点击任意处跳过；霸屏层只占状态栏（横幅）**下方**区域，不遮挡顶部横幅。两类同时间段可共存、同类互斥。后台时间选择已预填服务器当前时间（默认立即生效），并醒目显示服务器时间 |
 | **APP 后端 API** (`app_api.php`) | 用户注册 / 登录 / token 鉴权、单词 / 任务 / 错题本 / 收藏、史记、图集、导出等完整接口 |
-| **下载 APP** (`download_app.php`) | 公开页面：展示最新版本号/上传时间/大小/更新说明 + 下载按钮 + 历史版本记录；APK 存 `apk/listenwrite-release.apk`（后台上传，只保留最新一版） |
+| **下载 APP** (`download_app.php`) | 公开页面：双架构卡片展示最新版本号/更新说明 + 每个架构的来源标签（管理员上传 / GitHub 最新）、版本号/大小/上传时间 + 下载按钮 + 历史版本记录；优先提供管理员上传的本地 APK（`apk/listenwrite-arm64-v8a.apk` / `apk/listenwrite-armeabi-v7a.apk`），未上传的架构自动回退到 GitHub `apk-latest` |
 
 > **APP 版本发布与 APK 上架流程**（管理后台 `/admin.php`）：
 > 1. 「APP 版本发布」：填版本号（如 `1.0.11`）+ 更新说明 → 写入 `data/app_versions.json`（`latest` / `history`），APP 端 `check_version` 据此弹更新提示。
-> 2. 「上传安装包」：只选 `.apk` 文件（一个按钮）→ **自动关联「发布新版本」中的最新版本号与更新日志**，无需重复填写；只保留最新一版（覆盖旧包）。
-> 3. 用户端：主页「下载 APP」→ `download_app.php` 展示版本号/大小/上传时间/更新说明 + 下载按钮；或 APP 内升级弹窗提示。
+> 2. 「安装包管理（双架构）」：按架构（arm64-v8a 推荐 / armeabi-v7a 兼容旧机）分别点击或拖入 `.apk` → **自动关联「发布新版本」中的最新版本号与更新日志**，两个架构可独立替换/移除；未上传的架构下载页回退到 GitHub `apk-latest`。
+> 3. 用户端：主页「下载 APP」→ `download_app.php` 展示版本号/更新说明 + 双架构下载卡片；或 APP 内升级弹窗提示。
 
 ---
 
@@ -61,7 +61,7 @@
 | 数据库 | 无，使用 JSON 文件存储（`inc/db.php` 封装，原子写入 + 文件锁） |
 | APP 运行环境 | Android 7.0（API 24）+ |
 | 最低兼容版本 | Web 要求 APP **2.0.0+**；APP 要求 Web **2.0.0+** |
-| 当前正式版本 | Web **2.6.3** / APP **2.5.3** |
+| 当前正式版本 | Web **2.6.4** / APP **2.5.3** |
 | 前端依赖 | 原生 HTML/CSS/JS；**Hand-Drawn 设计系统**（手绘风格，纸纹理背景，wobbly 不规则边框，硬阴影）；中文字体 [ZCOOL KuaiLe](https://fonts.google.com/specimen/ZCOOL+KuaiLe) + [Ma Shan Zheng](https://fonts.google.com/specimen/Ma+Shan+Zheng)（**自托管于 `web/fonts/`，无外部 CDN**）；可选英文字体 **Andika**（`web/fonts/Andika-*.ttf`，班级设置页切换）；富文本编辑器 [Quill 2.x](https://quilljs.com)（**本地 `web/lib/quill/`**）；手写板基于 **快捷白板 8.2.5 / ParkerStudio**（`web/lib/handwrite/`）；图标 **Font Awesome Free 6.5.0**（`web/lib/fontawesome/`）；内置 2048 来自 [gabrielecirulli/2048](https://github.com/gabrielecirulli/2048)（MIT，`web/games/2048/`）；数独工坊来自 [mini-browser-games](https://github.com/wangzifan396-wzf/mini-browser-games)（MIT，`web/games/mini/`）；别踩白块来自 [DontTapTheWhiteTile](https://github.com/zero-icespirit/DontTapTheWhiteTile)（MIT）；拳皇来自 [kaiyanWang/kof](https://github.com/kaiyanWang/kof)（原仓库未附许可证，含本地触屏改动）；人生重开模拟器来自 [AliyunWorkbench/lifeRestart](https://github.com/AliyunWorkbench/lifeRestart)（上游 [VickScarlet/lifeRestart](https://github.com/VickScarlet/lifeRestart)，MIT）；拳皇使用本地 `jquery-3.3.1.min.js` |
 | 外部服务 | [DeepSeek API](https://platform.deepseek.com)（AI 导入单词、名言翻译；可选，不配置则相关功能不可用） |
 | 视频首帧缩略图（可选） | **系统 ffmpeg 4.x**（`/usr/bin/ffmpeg` + `/usr/bin/ffprobe`）+ composer 包 [php-ffmpeg/php-ffmpeg](https://github.com/PHP-FFMpeg/PHP-FFMpeg) `^1.4`（`web/composer.json`）。用于 MP4 图集卡片/APP 端首帧预览图；**未安装时优雅降级**（视频卡片直接播放，不影响上传） |

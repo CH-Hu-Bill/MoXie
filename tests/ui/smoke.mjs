@@ -781,6 +781,177 @@ try {
     await page.click('#aiModal .adm-x');
     await page.waitForTimeout(100);
     check(await page.locator('#aiModal.active').count() === 0, 'AI 配置弹窗关闭按钮无效');
+
+    // ==================== 2.6.4：管理员双架构 APK 管理 + 下载页关联 ====================
+    const ensureAppSection = async () => {
+      await page.click('.admin-side a[href="#sec-app"]');
+      await page.waitForSelector('#sec-app .apk-grid', { state: 'visible', timeout: 10000 });
+      await page.waitForTimeout(150);
+    };
+    const readDownloadPage = async () => {
+      const dl = await context.newPage();
+      try {
+        await dl.goto(`${BASE}/download_app.php`, { waitUntil: 'load' });
+        return await dl.evaluate(() => {
+          const cards = Array.from(document.querySelectorAll('.dl-abi')).map((el) => {
+            const a = el.querySelector('a.btn');
+            return {
+              abi: el.dataset.abi || '',
+              source: el.dataset.source || '',
+              href: a ? a.getAttribute('href') || '' : '',
+              download: a ? a.getAttribute('download') || '' : '',
+              text: el.textContent || '',
+            };
+          });
+          return { count: cards.length, cards };
+        });
+      } finally {
+        await dl.close();
+      }
+    };
+    const removeCardApk = async (abi) => {
+      const btn = page.locator(`.apk-card[data-abi="${abi}"] button.btn-danger`);
+      if ((await btn.count()) === 0) return false;
+      await btn.click();
+      await page.waitForSelector('.lw-modal-overlay.show .lw-modal', { timeout: 5000 });
+      await Promise.all([
+        page.waitForNavigation({ waitUntil: 'load' }),
+        page.click('.lw-modal-overlay.show .lw-modal-actions .btn-danger'),
+      ]);
+      await ensureAppSection();
+      return true;
+    };
+    const uploadApk = async (abi, name, payload) => {
+      const buffer = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from(payload)]);
+      await page.setInputFiles(`#apkFile-${abi}`, {
+        name,
+        mimeType: 'application/vnd.android.package-archive',
+        buffer,
+      });
+      const hint = (await page.textContent(`#apkPick-${abi}`)) || '';
+      check(hint.includes(name), `选择 ${abi} APK 后上传区未显示文件名：${hint}`);
+      await Promise.all([
+        page.waitForNavigation({ waitUntil: 'load' }),
+        page.click(`.apk-submit[data-abi="${abi}"]`),
+      ]);
+      await ensureAppSection();
+    };
+
+    await ensureAppSection();
+    check(await page.locator('#sec-app .apk-card').count() === 2, '管理员 APP 发布区应显示两张架构卡片');
+    check(await page.locator('.apk-card[data-abi="arm64-v8a"] .apk-drop').count() === 1, '缺少 arm64-v8a 上传拖拽区');
+    check(await page.locator('.apk-card[data-abi="armeabi-v7a"] .apk-drop').count() === 1, '缺少 armeabi-v7a 上传拖拽区');
+    check((await page.textContent('.apk-card[data-abi="arm64-v8a"]'))?.includes('推荐'), 'arm64-v8a 卡片缺少「推荐」标识');
+
+    // 清掉可能残留的本地上传包（保证测试可重复），初始应为 GitHub 回退
+    for (const abi of ['arm64-v8a', 'armeabi-v7a']) {
+      if (await page.locator(`.apk-card[data-abi="${abi}"] button.btn-danger`).count()) {
+        await removeCardApk(abi);
+      }
+    }
+    // 未发布过任何版本时，上传会按规则要求先「发布新版本」；这里先走一遍发布流程
+    const mgrSubText = (await page.textContent('.apk-manager-sub')) || '';
+    if (mgrSubText.includes('v未发布')) {
+      const pubForm = page.locator('#sec-app form:has(input[name="action"][value="publish_version"])');
+      await pubForm.locator('input[name="version"]').fill('2.5.4');
+      await pubForm.locator('input[name="notes"]').fill('端到端 APK 上传测试');
+      await Promise.all([
+        page.waitForNavigation({ waitUntil: 'load' }),
+        pubForm.locator('button[type="submit"]').click(),
+      ]);
+      await ensureAppSection();
+    }
+    let dlInfo = await readDownloadPage();
+    check(dlInfo.count === 2, `下载页应显示两张架构卡片：${JSON.stringify(dlInfo)}`);
+    check(
+      dlInfo.cards.every((c) => c.source === 'github' && c.href.includes('github.com/CH-Hu-Bill/MoXie/releases/download/apk-latest/')),
+      `未上传时下载页应回退到 GitHub 最新包：${JSON.stringify(dlInfo.cards)}`
+    );
+
+    // 上传 arm64：下载页应立即改用本地文件
+    await uploadApk('arm64-v8a', 'custom-arm64.apk', 'arm64-payload');
+    let arm64Card = (await page.textContent('.apk-card[data-abi="arm64-v8a"]')) || '';
+    check(arm64Card.includes('管理员上传') && arm64Card.includes('custom-arm64.apk'), `上传后 arm64 卡片状态错误：${arm64Card}`);
+    check(await page.locator('.apk-card[data-abi="arm64-v8a"] button:has-text("移除安装包")').count() === 1, '上传后未出现移除按钮');
+    dlInfo = await readDownloadPage();
+    let arm64Dl = dlInfo.cards.find((c) => c.abi === 'arm64-v8a');
+    let armDl = dlInfo.cards.find((c) => c.abi === 'armeabi-v7a');
+    check(
+      arm64Dl && arm64Dl.source === 'local' && arm64Dl.href === 'apk/listenwrite-arm64-v8a.apk'
+        && arm64Dl.download.startsWith('ListenWrite-v') && arm64Dl.download.endsWith('-arm64-v8a.apk'),
+      `下载页 arm64 未指向管理员上传包：${JSON.stringify(arm64Dl)}`
+    );
+    check(armDl && armDl.source === 'github' && armDl.href.includes('app-armeabi-v7a-release.apk'), `未上传的 armeabi 架构应继续回退 GitHub：${JSON.stringify(armDl)}`);
+    const localRes = await fetch(`${BASE}/apk/listenwrite-arm64-v8a.apk`);
+    const localBuf = Buffer.from(await localRes.arrayBuffer());
+    check(localRes.status === 200 && localBuf.length > 4 && localBuf[0] === 0x50 && localBuf[1] === 0x4b, `下载页本地 APK 文件不可访问：status=${localRes.status} len=${localBuf.length}`);
+
+    // 拖拽 armeabi：经过卡片高亮，放下后选中文件并上传
+    const dropRes = await page.evaluate(() => {
+      const card = document.querySelector('.apk-card[data-abi="armeabi-v7a"]');
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 97, 114, 109])], 'custom-armeabi.apk', { type: 'application/vnd.android.package-archive' }));
+      card.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      const highlighted = !!card.querySelector('.apk-drop.is-drag');
+      card.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      const cleared = !card.querySelector('.apk-drop.is-drag');
+      card.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      card.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      const input = document.getElementById('apkFile-armeabi-v7a');
+      const hint = document.getElementById('apkPick-armeabi-v7a');
+      return {
+        highlighted,
+        cleared,
+        files: input.files ? input.files.length : 0,
+        name: input.files && input.files[0] ? input.files[0].name : '',
+        hint: hint ? hint.textContent : '',
+      };
+    });
+    check(dropRes.highlighted && dropRes.cleared, `拖拽经过/离开卡片时高亮状态异常：${JSON.stringify(dropRes)}`);
+    check(dropRes.files === 1 && dropRes.name === 'custom-armeabi.apk' && dropRes.hint.includes('custom-armeabi.apk'), `拖拽 APK 到卡片未正确选中：${JSON.stringify(dropRes)}`);
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: 'load' }),
+      page.click('.apk-submit[data-abi="armeabi-v7a"]'),
+    ]);
+    await ensureAppSection();
+    let armeabiCard = (await page.textContent('.apk-card[data-abi="armeabi-v7a"]')) || '';
+    check(armeabiCard.includes('管理员上传') && armeabiCard.includes('custom-armeabi.apk'), `拖拽上传后 armeabi 卡片状态错误：${armeabiCard}`);
+    dlInfo = await readDownloadPage();
+    check(
+      dlInfo.cards.every((c) => c.source === 'local' && c.href.startsWith('apk/listenwrite-')),
+      `双架构都上传后下载页应全部使用本地包：${JSON.stringify(dlInfo.cards)}`
+    );
+
+    // 替换 arm64：需要自定义确认框确认，确认后下载页文件内容更新
+    const newArm64 = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('arm64-v2-payload')]);
+    await page.setInputFiles('#apkFile-arm64-v8a', { name: 'custom-arm64-v2.apk', mimeType: 'application/vnd.android.package-archive', buffer: newArm64 });
+    await page.click('.apk-submit[data-abi="arm64-v8a"]');
+    await page.waitForSelector('.lw-modal-overlay.show .lw-modal', { timeout: 5000 });
+    check((await page.textContent('.lw-modal-overlay.show .lw-modal-title'))?.includes('替换安装包'), '替换 APK 未弹出确认框');
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: 'load' }),
+      page.click('.lw-modal-overlay.show .lw-modal-actions .btn-primary'),
+    ]);
+    await ensureAppSection();
+    arm64Card = (await page.textContent('.apk-card[data-abi="arm64-v8a"]')) || '';
+    check(arm64Card.includes('custom-arm64-v2.apk'), `替换后 arm64 卡片未显示新文件名：${arm64Card}`);
+    const localRes2 = await fetch(`${BASE}/apk/listenwrite-arm64-v8a.apk`);
+    const localBuf2 = Buffer.from(await localRes2.arrayBuffer());
+    check(localRes2.status === 200 && localBuf2.length === newArm64.length, `替换后本地 APK 文件未更新：len=${localBuf2.length}/${newArm64.length}`);
+
+    // 移除 armeabi：确认后该架构回退 GitHub，arm64 不受影响
+    check(await removeCardApk('armeabi-v7a'), '未能移除 armeabi-v7a 安装包');
+    armeabiCard = (await page.textContent('.apk-card[data-abi="armeabi-v7a"]')) || '';
+    check(armeabiCard.includes('GitHub 最新') && armeabiCard.includes('尚未上传'), `移除后 armeabi 卡片未回退 GitHub：${armeabiCard}`);
+    dlInfo = await readDownloadPage();
+    armDl = dlInfo.cards.find((c) => c.abi === 'armeabi-v7a');
+    arm64Dl = dlInfo.cards.find((c) => c.abi === 'arm64-v8a');
+    check(armDl && armDl.source === 'github' && arm64Dl && arm64Dl.source === 'local', `移除 armeabi 后下载页来源状态错误：${JSON.stringify(dlInfo.cards)}`);
+
+    // 清理 arm64，恢复初始状态
+    check(await removeCardApk('arm64-v8a'), '未能移除 arm64-v8a 安装包');
+    dlInfo = await readDownloadPage();
+    check(dlInfo.cards.every((c) => c.source === 'github'), `清理后下载页应恢复 GitHub 回退：${JSON.stringify(dlInfo.cards)}`);
     assertNoConsoleErrors('管理员页面');
   }
 

@@ -11,6 +11,8 @@ require_once 'inc/gallery_trash.php';
 require_once 'inc/gallery_compress.php'; // 2.2.x：后台展示 ffmpeg/编码器能力
 require_once 'inc/ratelimit.php';
 require_once 'inc/api.php';
+require_once 'inc/app_apk.php';
+require_once 'inc/upload_limits.php';
 // 后台页面一律禁止缓存：删除公告等操作后刷新必须拿到最新数据，
 // 避免浏览器缓存导致"删了还在/改了没变"的错觉。
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
@@ -148,6 +150,10 @@ if ($isAuthed && ($_POST['action'] ?? '') === 'exit_maintenance') {
 
 $msg = '';
 if ($isAuthed) {
+    // 上传 APK 超过 post_max_size 时 PHP 会清空 $_POST/$_FILES，action 根本不会被识别
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && empty($_POST) && lwPostBodyTooLarge()) {
+        $msg = lwPostTooLargeMessage();
+    }
     $classes = Database::getClasses();
 
     // ===== 2.5.0：AI 配置（管理员按班级统一管理，班级设置页不再暴露密钥） =====
@@ -436,61 +442,146 @@ if ($isAuthed) {
     }
 
     if (isset($_POST['action']) && $_POST['action'] === 'upload_apk') {
-        // 上传最新 APK：版本号/更新日志自动从「最新发布版本」读取，无需重复填写。
-        // 只保留最新一版（覆盖旧文件），并记录大小/时间到 app_versions.json 的 apk 字段。
-        if (!isset($_FILES['apk_file']) || !is_uploaded_file($_FILES['apk_file']['tmp_name'] ?? '')) {
+        // 2.6.4：按 ABI 分槽位上传（arm64-v8a / armeabi-v7a），互不影响；
+        // 版本号/更新说明自动从「最新发布版本」读取，无需重复填写。
+        $abi = trim((string)reqPost('abi'));
+        $apkDefs = appApkAbis();
+        $file = $_FILES['apk_file'] ?? null;
+        if (!isset($apkDefs[$abi])) {
+            $msg = '安装包架构无效，请刷新页面后重试';
+        } elseif (!is_array($file)) {
             $msg = '请选择要上传的 APK 文件';
         } else {
-            $tmp = $_FILES['apk_file']['tmp_name'];
-            $err = (int)($_FILES['apk_file']['error'] ?? UPLOAD_ERR_OK);
-            $size = (int)($_FILES['apk_file']['size'] ?? 0);
-            $ext = strtolower(pathinfo((string)($_FILES['apk_file']['name'] ?? ''), PATHINFO_EXTENSION));
-            if ($err !== UPLOAD_ERR_OK) {
+            $err = (int)($file['error'] ?? UPLOAD_ERR_NO_FILE);
+            $size = (int)($file['size'] ?? 0);
+            $origNameRaw = trim((string)($file['name'] ?? ''));
+            $tmp = (string)($file['tmp_name'] ?? '');
+            $ext = strtolower(pathinfo($origNameRaw, PATHINFO_EXTENSION));
+            if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE) {
+                $msg = 'APK 超过服务器上传限制（upload_max_filesize=' . (string)ini_get('upload_max_filesize')
+                    . ' / post_max_size=' . (string)ini_get('post_max_size') . '），请调大 php.ini 后重试';
+            } elseif ($err === UPLOAD_ERR_NO_FILE) {
+                $msg = '请选择要上传的 APK 文件';
+            } elseif ($err !== UPLOAD_ERR_OK) {
                 $msg = 'APK 上传失败（错误码 ' . $err . '）';
             } elseif ($size <= 0) {
                 $msg = 'APK 文件为空';
             } elseif ($ext !== 'apk') {
                 $msg = '只允许上传 .apk 文件';
+            } elseif ($tmp === '' || !is_uploaded_file($tmp)) {
+                $msg = 'APK 上传失败：临时文件无效';
             } else {
-                $apkDir = __DIR__ . '/apk';
-                if (!is_dir($apkDir) && !mkdir($apkDir, 0775, true)) {
-                    $msg = '无法创建 apk 目录，请检查权限';
+                // APK 必须是 ZIP 归档，避免把改后缀的无效文件当成安装包上架
+                $fh = @fopen($tmp, 'rb');
+                $magic = $fh ? (string)fread($fh, 2) : '';
+                if ($fh) fclose($fh);
+                if ($magic !== 'PK') {
+                    $msg = '文件不是有效的 APK（不是 ZIP 归档）';
                 } else {
                     // 读取当前最新发布版本；未发布版本则提示先去「发布新版本」
                     $verData = Database::read('app_versions.json');
                     if (!is_array($verData)) $verData = ['latest' => '1.0', 'history' => []];
-                    $latestVer = (string)($verData['latest'] ?? '');
+                    $latestVer = trim((string)($verData['latest'] ?? ''));
                     if ($latestVer === '') {
                         $msg = '请先在「发布新版本」中发布版本，再上传 APK（上传会自动关联该版本的更新日志）';
                     } else {
-                        $dest = $apkDir . '/listenwrite-release.apk';
-                        if (move_uploaded_file($tmp, $dest)) {
-                            @chmod($dest, 0644);
-                            $uploadedAt = date('Y-m-d H:i:s');
-                            // 自动关联最新发布版本的更新日志
-                            $latestNotes = '';
-                            foreach (($verData['history'] ?? []) as $v) {
-                                if (($v['version'] ?? '') === $latestVer) { $latestNotes = (string)($v['notes'] ?? ''); break; }
-                            }
-                            Database::update('app_versions.json', function($d) use ($latestVer, $latestNotes, $uploadedAt, $size) {
-                                if (!is_array($d)) $d = ['latest' => '1.0', 'history' => []];
-                                $d['latest'] = $latestVer;
-                                $d['apk'] = [
-                                    'version' => $latestVer,
-                                    'url' => 'apk/listenwrite-release.apk',
-                                    'size' => $size,
-                                    'size_human' => self_FormatBytes($size),
-                                    'notes' => $latestNotes,
-                                    'uploaded_at' => $uploadedAt,
-                                ];
-                                return $d;
-                            });
-                            $msg = "APK 已上传：v{$latestVer}（" . self_FormatBytes($size) . "），已自动关联该版本更新日志";
+                        $apkDir = __DIR__ . '/apk';
+                        if (!is_dir($apkDir) && !@mkdir($apkDir, 0775, true) && !is_dir($apkDir)) {
+                            $msg = '无法创建 apk 目录，请检查权限';
                         } else {
-                            $msg = 'APK 保存失败，请检查目录权限';
+                            $destName = (string)$apkDefs[$abi]['file'];
+                            $dest = $apkDir . '/' . $destName;
+                            $tmpDest = $apkDir . '/.upload-' . bin2hex(random_bytes(6)) . '.tmp';
+                            $saved = false;
+                            if (@move_uploaded_file($tmp, $tmpDest)) {
+                                if (@rename($tmpDest, $dest)) {
+                                    $saved = true;
+                                } elseif (@unlink($dest) && @rename($tmpDest, $dest)) {
+                                    // Windows 上 rename 可能无法直接覆盖已存在文件
+                                    $saved = true;
+                                } elseif (@copy($tmpDest, $dest)) {
+                                    $saved = true;
+                                    @unlink($tmpDest);
+                                } else {
+                                    @unlink($tmpDest);
+                                }
+                            }
+                            $actualSize = is_file($dest) ? (int)@filesize($dest) : 0;
+                            if (!$saved || !is_file($dest) || $actualSize <= 0) {
+                                $msg = 'APK 保存失败，请检查目录权限与磁盘空间';
+                            } else {
+                                @chmod($dest, 0644);
+                                $sha256 = (string)@hash_file('sha256', $dest);
+                                $uploadedAt = date('Y-m-d H:i:s');
+                                $latestNotes = appApkLatestNotes($verData);
+                                $origName = mb_substr(
+                                    (string)preg_replace('/[\x00-\x1F\x7F]+/', '', str_replace(['\\', '/'], '_', $origNameRaw)),
+                                    0, 160
+                                );
+                                if ($origName === '') $origName = $destName;
+                                try {
+                                    Database::update('app_versions.json', function($d) use ($abi, $destName, $origName, $actualSize, $sha256, $latestVer, $latestNotes, $uploadedAt) {
+                                        if (!is_array($d)) $d = ['latest' => '1.0', 'history' => []];
+                                        if (!isset($d['apk_variants']) || !is_array($d['apk_variants'])) $d['apk_variants'] = [];
+                                        $d['apk_variants'][$abi] = [
+                                            'abi' => $abi,
+                                            'file' => $destName,
+                                            'original_name' => $origName,
+                                            'url' => 'apk/' . $destName,
+                                            'size' => $actualSize,
+                                            'size_human' => self_FormatBytes($actualSize),
+                                            'sha256' => $sha256,
+                                            'version' => $latestVer,
+                                            'notes' => $latestNotes,
+                                            'uploaded_at' => $uploadedAt,
+                                        ];
+                                        // 上传 arm64 新包后不再回退到旧版单文件记录
+                                        if ($abi === 'arm64-v8a') unset($d['apk']);
+                                        return $d;
+                                    });
+                                    $msg = $apkDefs[$abi]['title'] . ' 安装包已上传：v' . $latestVer
+                                        . '（' . self_FormatBytes($actualSize) . '），已自动关联该版本更新说明';
+                                } catch (Throwable $e) {
+                                    $msg = 'APK 已保存但版本信息写入失败，请检查 data 目录权限';
+                                }
+                            }
                         }
                     }
                 }
+            }
+        }
+    }
+
+    if (isset($_POST['action']) && $_POST['action'] === 'delete_apk') {
+        $abi = trim((string)reqPost('abi'));
+        $apkDefs = appApkAbis();
+        if (!isset($apkDefs[$abi])) {
+            $msg = '安装包架构无效';
+        } else {
+            $verData = Database::read('app_versions.json');
+            if (!is_array($verData)) $verData = ['latest' => '1.0', 'history' => []];
+            $before = appApkResolve($verData, __DIR__ . '/apk');
+            $removeFile = '';
+            if (($before[$abi]['source'] ?? '') === 'local') {
+                $removeFile = appApkSafeBasename((string)($before[$abi]['file'] ?? ''), '');
+            }
+            try {
+                Database::update('app_versions.json', function($d) use ($abi) {
+                    if (!is_array($d)) $d = ['latest' => '1.0', 'history' => []];
+                    if (isset($d['apk_variants']) && is_array($d['apk_variants'])) {
+                        unset($d['apk_variants'][$abi]);
+                        if (empty($d['apk_variants'])) unset($d['apk_variants']);
+                    }
+                    if ($abi === 'arm64-v8a') unset($d['apk']);
+                    return $d;
+                });
+                if ($removeFile !== '') {
+                    $path = __DIR__ . '/apk/' . $removeFile;
+                    if (is_file($path)) @unlink($path);
+                }
+                $msg = '已移除 ' . $apkDefs[$abi]['title'] . ' 安装包；下载页该架构将回退到 GitHub 最新包';
+            } catch (Throwable $e) {
+                $msg = '移除失败：数据目录不可写';
             }
         }
     }
@@ -1105,33 +1196,102 @@ async function exitMaintenance() {
         <p style="margin-top:10px;font-size:14px;color:var(--pencil);opacity:0.7;line-height:1.5;">发布后 APP 端 <code style="background:var(--old-paper);padding:1px 6px;border-radius:var(--wobbly-sm);">check_version</code> 将与当前客户端版本比较；用户可稍后更新（非强更）。</p>
     </form>
 
-    <?php $apkInfo = $versionData['apk'] ?? null; ?>
-    <div style="margin-top:14px;padding:12px;background:var(--post-it);border:2px solid var(--pencil);border-radius:var(--wobbly-sm);">
-        <div style="font-family:var(--font-heading);font-size:16px;margin-bottom:8px;"><?php echo lwIcon('download', 18); ?> 上传安装包（只保留最新一版）</div>
-        <?php if ($apkInfo): ?>
-        <div style="font-size:14px;color:var(--pencil);line-height:1.8;margin-bottom:8px;">
-            <b>当前已上架：</b>v<?php echo htmlspecialchars((string)($apkInfo['version'] ?? '')); ?>
-            · <?php echo htmlspecialchars((string)($apkInfo['size_human'] ?? '?')); ?>
-            · <?php echo htmlspecialchars((string)($apkInfo['uploaded_at'] ?? '')); ?>
-            <?php if (!empty($apkInfo['notes'])): ?><br><span style="opacity:0.7;">更新说明：<?php echo htmlspecialchars((string)$apkInfo['notes']); ?></span><?php endif; ?>
-        </div>
-        <?php else: ?>
-        <div style="font-size:14px;color:var(--pencil);opacity:0.6;margin-bottom:8px;">尚未上传过安装包。上传后自动关联「最新发布版本」的版本号与更新日志，生成「下载 APP」页面。</div>
-        <?php endif; ?>
-        <form method="post" enctype="multipart/form-data">
-            <input type="hidden" name="action" value="upload_apk">
-            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                <div style="flex:1;min-width:200px">
-                    <label style="font-size:14px;color:var(--pencil);display:block;margin-bottom:2px;font-family:var(--font-heading);">APK 文件 *（.apk，仅保留最新一版）</label>
-                    <input type="file" name="apk_file" accept=".apk" required style="font-size:14px;">
+    <?php
+    $apkDefs = appApkAbis();
+    $apkResolved = appApkResolve($versionData, __DIR__ . '/apk');
+    $apkLatest = trim((string)($versionData['latest'] ?? ''));
+    if ($apkLatest === '') $apkLatest = '未发布';
+    $apkUploadMaxLabel = trim((string)ini_get('upload_max_filesize'));
+    if ($apkUploadMaxLabel === '') $apkUploadMaxLabel = '未知';
+    ?>
+    <div class="apk-manager">
+        <div class="apk-manager-head">
+            <div>
+                <div class="apk-manager-title"><?php echo lwIcon('download', 18); ?> 安装包管理（双架构）</div>
+                <div class="apk-manager-sub">
+                    两个架构各自独立上传、替换与移除；下载页优先提供这里上传的本地包，未上传的架构自动回退到 GitHub 最新包。<br>
+                    上传后自动关联「发布新版本」中的最新版本号（<b>v<?php echo htmlspecialchars($apkLatest); ?></b>）与其更新说明，无需重复填写；单个 APK 上限 <?php echo htmlspecialchars($apkUploadMaxLabel); ?>。
                 </div>
-                <button type="submit" class="btn btn-primary" style="white-space:nowrap;">上传</button>
             </div>
-            <div style="margin-top:6px;font-size:14px;color:var(--pencil);opacity:0.7;">
-                将自动关联「发布新版本」中的最新版本号（<?php echo htmlspecialchars((string)($versionData['latest'] ?? '未发布')); ?>）与其更新日志，无需重复填写。
+            <a class="btn btn-sm" href="download_app.php" target="_blank" rel="noopener" style="text-decoration:none;white-space:nowrap;margin-left:auto;">查看下载页</a>
+        </div>
+        <div class="apk-grid">
+            <?php foreach ($apkDefs as $abi => $def):
+                $v = $apkResolved[$abi] ?? null;
+                if (!is_array($v)) continue;
+                $isLocal = ($v['source'] ?? '') === 'local';
+                $isLegacy = $isLocal && !empty($v['legacy']);
+                $sourceLabel = $isLocal ? ($isLegacy ? '管理员上传 · 旧版迁移' : '管理员上传') : 'GitHub 最新';
+                $fileInputId = 'apkFile-' . $abi;
+                $pickId = 'apkPick-' . $abi;
+                $replaceConfirm = json_encode('确认用新选择的文件替换「' . $def['title'] . '」当前安装包？', JSON_UNESCAPED_UNICODE);
+            ?>
+            <div class="apk-card" data-abi="<?php echo htmlspecialchars($abi, ENT_QUOTES, 'UTF-8'); ?>">
+                <div class="apk-card-head">
+                    <div>
+                        <div class="apk-title">
+                            <?php echo lwIcon('phone', 17); ?> <?php echo htmlspecialchars($def['title']); ?>
+                            <span class="apk-badge <?php echo htmlspecialchars($def['badge_class']); ?>"><?php echo htmlspecialchars($def['badge']); ?></span>
+                        </div>
+                        <div class="apk-sub"><code><?php echo htmlspecialchars($abi); ?></code> · <?php echo htmlspecialchars($def['desc']); ?></div>
+                    </div>
+                    <span class="apk-source <?php echo $isLocal ? 'is-local' : 'is-github'; ?>"><?php echo htmlspecialchars($sourceLabel); ?></span>
+                </div>
+
+                <?php if ($isLocal): ?>
+                <div class="apk-meta">
+                    <div><b>已上架：</b>v<?php echo htmlspecialchars((string)$v['version']); ?> · <?php echo htmlspecialchars((string)$v['size_human']); ?></div>
+                    <div>上传时间：<?php echo htmlspecialchars((string)$v['uploaded_at']); ?></div>
+                    <div>文件：<?php echo htmlspecialchars((string)$v['original_name']); ?></div>
+                    <?php if (!empty($v['notes'])): ?>
+                    <div class="apk-notes">更新说明：<?php echo htmlspecialchars((string)$v['notes']); ?></div>
+                    <?php endif; ?>
+                    <?php if ($isLegacy): ?>
+                    <div class="apk-tip">这是旧版单文件上传自动归入 arm64-v8a 的安装包；建议重新上传确认，也可随时替换或移除。</div>
+                    <?php endif; ?>
+                </div>
+                <?php else: ?>
+                <div class="apk-meta is-empty">
+                    <div><b>尚未上传此架构安装包</b>，下载页当前回退到 GitHub 最新包。</div>
+                    <div>上传后下载页会立即改用你上传的 APK，并自动关联当前最新版本 v<?php echo htmlspecialchars($apkLatest); ?> 与更新说明。</div>
+                </div>
+                <?php endif; ?>
+
+                <form method="post" enctype="multipart/form-data" class="apk-upload-form"
+                      <?php if ($isLocal): ?>onsubmit="return lwConfirmSubmit(this, <?php echo htmlspecialchars($replaceConfirm, ENT_QUOTES, 'UTF-8'); ?>, { title: '替换安装包', okText: '替换' });"<?php endif; ?>>
+                    <input type="hidden" name="action" value="upload_apk">
+                    <input type="hidden" name="abi" value="<?php echo htmlspecialchars($abi, ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="file" id="<?php echo htmlspecialchars($fileInputId, ENT_QUOTES, 'UTF-8'); ?>" name="apk_file"
+                           accept=".apk,application/vnd.android.package-archive" required style="display:none"
+                           onchange="apkPick(this, '<?php echo htmlspecialchars($abi, ENT_QUOTES, 'UTF-8'); ?>')">
+                    <label class="apk-drop" for="<?php echo htmlspecialchars($fileInputId, ENT_QUOTES, 'UTF-8'); ?>" data-abi="<?php echo htmlspecialchars($abi, ENT_QUOTES, 'UTF-8'); ?>">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/><path d="M4 21h16"/></svg>
+                        <span class="apk-drop-main">点击选择 APK，或把 .apk 拖到这里</span>
+                        <span class="apk-drop-sub" id="<?php echo htmlspecialchars($pickId, ENT_QUOTES, 'UTF-8'); ?>">支持 .apk · 单文件上限 <?php echo htmlspecialchars($apkUploadMaxLabel); ?> · 自动关联 v<?php echo htmlspecialchars($apkLatest); ?></span>
+                    </label>
+                    <div class="apk-actions" style="margin-top:8px;">
+                        <button type="submit" class="btn btn-primary btn-sm apk-submit" data-abi="<?php echo htmlspecialchars($abi, ENT_QUOTES, 'UTF-8'); ?>" data-replace="<?php echo $isLocal ? '1' : '0'; ?>">
+                            <?php echo $isLocal ? '替换安装包' : '上传安装包'; ?>
+                        </button>
+                        <?php if ($isLocal): ?>
+                        <span style="font-size:12.5px;color:#8a8378;">替换后下载页立即生效</span>
+                        <?php endif; ?>
+                    </div>
+                </form>
+
+                <?php if ($isLocal): ?>
+                <form method="post" style="margin:0;"
+                      onsubmit="return lwConfirmSubmit(this, <?php echo htmlspecialchars(json_encode('确认移除「' . $def['title'] . '」安装包？移除后下载页该架构将回退到 GitHub 最新包。', JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8'); ?>, { title: '移除安装包', okText: '移除', danger: true });">
+                    <input type="hidden" name="action" value="delete_apk">
+                    <input type="hidden" name="abi" value="<?php echo htmlspecialchars($abi, ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+                    <button type="submit" class="btn btn-danger btn-sm" style="width:100%;">移除安装包</button>
+                </form>
+                <?php endif; ?>
             </div>
-        </form>
+            <?php endforeach; ?>
+        </div>
     </div>
 
     <h3 style="font-family:var(--font-heading);font-size:17px;margin:18px 0 10px;color:var(--pencil);">发布日志</h3>
@@ -1688,6 +1848,38 @@ foreach ($classes as $cid => $c) {
 .adm-ai-table tr:last-child td { border-bottom:none; }
 .adm-empty { text-align:center; padding:26px 16px; border:2px dashed var(--old-paper); border-radius:var(--wobbly-sm); color:#9a948c; font-size:15px; }
 @media (max-width: 600px) { .adm-modal { padding:14px; } .adm-item { padding:10px; } }
+
+/* 2.6.4：APP 双架构安装包管理卡片 */
+.apk-manager { margin-top:14px; padding:14px; background:var(--post-it); border:2px solid var(--pencil); border-radius:var(--wobbly-sm); }
+.apk-manager-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+.apk-manager-title { font-family:var(--font-heading); font-size:17px; color:var(--pencil); display:flex; align-items:center; gap:6px; }
+.apk-manager-sub { font-size:13px; color:#7d766c; line-height:1.7; margin-top:4px; }
+.apk-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; }
+@media (max-width: 760px) { .apk-grid { grid-template-columns:1fr; } }
+.apk-card { display:flex; flex-direction:column; gap:10px; border:2px solid var(--pencil); border-radius:var(--wobbly-sm); background:var(--white); padding:14px; box-shadow:var(--shadow-sm); min-width:0; }
+.apk-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.apk-title { font-family:var(--font-heading); font-size:17px; color:var(--pencil); display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.apk-sub { font-size:13px; color:#8a8378; margin-top:3px; line-height:1.5; }
+.apk-badge { font-size:12px; padding:1px 7px; border-radius:999px; border:1.5px solid var(--pencil); background:var(--paper); color:var(--pencil); font-family:var(--font-body); white-space:nowrap; }
+.apk-badge.is-rec { background:#e8f6ea; border-color:#2d7a46; color:#256b3c; font-weight:700; }
+.apk-badge.is-old { background:#fff6d8; border-color:#b8860b; color:#8a6508; }
+.apk-source { font-size:12px; padding:2px 8px; border-radius:999px; border:1.5px solid var(--old-paper); background:var(--paper); color:#8a8378; white-space:nowrap; }
+.apk-source.is-local { background:#e8f6ea; border-color:#2d7a46; color:#256b3c; font-weight:700; }
+.apk-source.is-github { background:#f2ede7; color:#7d766c; }
+.apk-meta { font-size:13px; line-height:1.75; color:var(--pencil); background:var(--paper); border:1.5px dashed var(--old-paper); border-radius:var(--wobbly-sm); padding:8px 10px; word-break:break-word; }
+.apk-meta.is-empty { color:#8a8378; }
+.apk-meta .apk-notes { opacity:.8; margin-top:2px; }
+.apk-tip { margin-top:4px; color:#8a6508; font-size:12.5px; line-height:1.6; }
+.apk-drop { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; text-align:center; padding:14px 10px; border:2px dashed var(--pencil); border-radius:var(--wobbly-sm); background:var(--paper); color:var(--pencil); cursor:pointer; transition:background .12s, border-color .12s, box-shadow .12s; }
+.apk-drop:hover { background:var(--post-it); }
+.apk-drop.is-drag { border-color:var(--blue); background:rgba(45,93,161,.08); box-shadow:0 0 0 3px rgba(45,93,161,.15); }
+.apk-drop.has-file { border-style:solid; background:var(--post-it); }
+.apk-drop-main { font-family:var(--font-heading); font-size:15px; }
+.apk-drop-sub { font-size:12.5px; color:#8a8378; line-height:1.55; word-break:break-word; }
+.apk-drop-sub.is-err { color:var(--red); }
+.apk-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.apk-actions form { margin:0; }
+.apk-actions .btn { white-space:nowrap; }
 </style>
 
 <div class="card" id="sec-announce" style="margin-bottom:16px;scroll-margin-top:60px;">
@@ -2239,6 +2431,89 @@ foreach ($classes as $cid => $c) {
 </div>
 
 <script>
+/* 2.6.4：APP 安装包双架构上传 —— 点击选择 / 拖拽到对应卡片 / 选中后提示 */
+function apkPick(input, abi) {
+    var file = input && input.files && input.files[0];
+    var sub = document.getElementById('apkPick-' + abi);
+    var drop = document.querySelector('.apk-drop[data-abi="' + abi + '"]');
+    var btn = document.querySelector('.apk-submit[data-abi="' + abi + '"]');
+    if (!sub || !drop || !btn) return;
+    if (!sub.dataset.defaultText) sub.dataset.defaultText = sub.textContent;
+    var isReplace = btn.dataset.replace === '1';
+    if (!file) {
+        sub.classList.remove('is-err');
+        drop.classList.remove('has-file');
+        sub.textContent = sub.dataset.defaultText;
+        btn.textContent = isReplace ? '替换安装包' : '上传安装包';
+        return;
+    }
+    if (!/\.apk$/i.test(file.name)) {
+        input.value = '';
+        drop.classList.remove('has-file');
+        sub.classList.add('is-err');
+        sub.textContent = '只支持 .apk 文件，请重新选择';
+        btn.textContent = isReplace ? '替换安装包' : '上传安装包';
+        return;
+    }
+    sub.classList.remove('is-err');
+    drop.classList.add('has-file');
+    var mb = file.size / 1048576;
+    var sizeTxt = mb >= 1 ? mb.toFixed(1) + ' MB' : Math.max(1, Math.round(file.size / 1024)) + ' KB';
+    sub.textContent = '已选择：' + file.name + ' · ' + sizeTxt + '（点击可重新选择）';
+    btn.textContent = isReplace ? '确认替换' : '上传所选文件';
+}
+function apkDropFile(input, abi, file) {
+    if (!file) return;
+    var sub = document.getElementById('apkPick-' + abi);
+    var drop = document.querySelector('.apk-drop[data-abi="' + abi + '"]');
+    if (sub && !sub.dataset.defaultText) sub.dataset.defaultText = sub.textContent;
+    if (!/\.apk$/i.test(file.name)) {
+        if (drop) drop.classList.remove('has-file');
+        if (sub) {
+            sub.classList.add('is-err');
+            sub.textContent = '只支持 .apk 文件，请拖入 APK 安装包';
+        }
+        return;
+    }
+    try {
+        var dt = new DataTransfer();
+        dt.items.add(file);
+        input.files = dt.files;
+    } catch (e) {
+        if (typeof showToast === 'function') showToast('当前浏览器不支持拖拽赋值，请点击选择文件', 'error');
+        return;
+    }
+    apkPick(input, abi);
+}
+document.querySelectorAll('.apk-card').forEach(function (card) {
+    var abi = card.dataset.abi || '';
+    var drop = card.querySelector('.apk-drop');
+    var input = document.getElementById('apkFile-' + abi);
+    if (!drop || !input) return;
+    ['dragenter', 'dragover'].forEach(function (evt) {
+        card.addEventListener(evt, function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.dataTransfer) { try { e.dataTransfer.dropEffect = 'copy'; } catch (err) {} }
+            drop.classList.add('is-drag');
+        });
+    });
+    ['dragleave', 'dragend'].forEach(function (evt) {
+        card.addEventListener(evt, function (e) {
+            if (evt === 'dragleave' && e.relatedTarget && card.contains(e.relatedTarget)) return;
+            drop.classList.remove('is-drag');
+        });
+    });
+    card.addEventListener('drop', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        drop.classList.remove('is-drag');
+        var files = e.dataTransfer && e.dataTransfer.files;
+        if (!files || !files.length) return;
+        apkDropFile(input, abi, files[0]);
+    });
+});
+
 function showDelete(id, name) {
     document.getElementById('deleteClassId').value = id;
     document.getElementById('deleteClassName').textContent = name;
