@@ -185,8 +185,9 @@ class Database {
         if ($json === false) return false;
         // 原子写入: 临时文件 + 排他锁 + rename
         $tmp = $file . '.' . uniqid('', true) . '.tmp';
-        if (file_put_contents($tmp, $json, LOCK_EX) === false) return false;
-        if (!rename($tmp, $file)) { @unlink($tmp); return false; }
+        // 临时文件名唯一，写入无需文件锁；部分文件系统（Android FUSE / 网络盘）不支持 LOCK_EX
+        if (@file_put_contents($tmp, $json) === false) { @unlink($tmp); return false; }
+        if (!@rename($tmp, $file)) { @unlink($tmp); return false; }
         self::$readCache[$filename] = $data;
         return true;
     }
@@ -201,11 +202,11 @@ class Database {
         if (!is_dir($dir)) {
             mkdir($dir, 0777, true);
         }
-        $lock = fopen($file . '.lock', 'c');
-        if ($lock === false || !flock($lock, LOCK_EX)) {
-            if ($lock !== false) fclose($lock);
-            return false;
-        }
+        $lock = @fopen($file . '.lock', 'c');
+        $locked = false;
+        if ($lock !== false) $locked = @flock($lock, LOCK_EX);
+        // flock 在 Android FUSE / 部分网络盘上不可用：降级为无锁读改写
+        // （write() 仍是唯一临时文件 + rename 原子替换，不会出现半写 JSON）
         try {
             // 锁内必须重新读盘，避免使用请求内缓存覆盖其它并发写入
             unset(self::$readCache[$filename]);
@@ -220,8 +221,10 @@ class Database {
             }
             return $updated;
         } finally {
-            flock($lock, LOCK_UN);
-            fclose($lock);
+            if ($lock !== false) {
+                if ($locked) @flock($lock, LOCK_UN);
+                @fclose($lock);
+            }
         }
     }
 
@@ -408,7 +411,7 @@ class Database {
         $file = self::getUsersDir() . '/' . $uid . '.json';
         $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
         $tmp = $file . '.' . uniqid('', true) . '.tmp';
-        if (file_put_contents($tmp, $json, LOCK_EX) === false) return false;
+        if (@file_put_contents($tmp, $json) === false) { @unlink($tmp); return false; }
         if (!rename($tmp, $file)) { @unlink($tmp); return false; }
         return true;
     }
@@ -423,11 +426,9 @@ class Database {
         $file = self::getUsersDir() . '/' . self::validateUserId($uid) . '.json';
         $dir = dirname($file);
         if (!is_dir($dir)) @mkdir($dir, 0750, true);
-        $lock = fopen($file . '.lock', 'c');
-        if ($lock === false || !flock($lock, LOCK_EX)) {
-            if ($lock !== false) fclose($lock);
-            return false;
-        }
+        $lock = @fopen($file . '.lock', 'c');
+        $locked = false;
+        if ($lock !== false) $locked = @flock($lock, LOCK_EX);
         try {
             $data = self::getUser($uid) ?: [];
             $updated = $callback($data);
@@ -436,8 +437,10 @@ class Database {
             if (!self::saveUser($uid, $updated)) throw new RuntimeException('Unable to write user file');
             return $updated;
         } finally {
-            flock($lock, LOCK_UN);
-            fclose($lock);
+            if ($lock !== false) {
+                if ($locked) @flock($lock, LOCK_UN);
+                @fclose($lock);
+            }
         }
     }
 
@@ -503,7 +506,7 @@ class Database {
         $file = self::getUsersDir() . '/tokens.json';
         $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
         $tmp = $file . '.' . uniqid('', true) . '.tmp';
-        if (file_put_contents($tmp, $json, LOCK_EX) === false) return false;
+        if (@file_put_contents($tmp, $json) === false) { @unlink($tmp); return false; }
         if (!rename($tmp, $file)) { @unlink($tmp); return false; }
         return true;
     }
@@ -517,11 +520,9 @@ class Database {
         $file = self::getUsersDir() . '/tokens.json';
         $dir = dirname($file);
         if (!is_dir($dir)) @mkdir($dir, 0750, true);
-        $lock = fopen($file . '.lock', 'c');
-        if ($lock === false || !flock($lock, LOCK_EX)) {
-            if ($lock !== false) fclose($lock);
-            return false;
-        }
+        $lock = @fopen($file . '.lock', 'c');
+        $locked = false;
+        if ($lock !== false) $locked = @flock($lock, LOCK_EX);
         try {
             $data = self::getTokens();
             $updated = $callback($data);
@@ -530,8 +531,10 @@ class Database {
             if (!self::saveTokens($updated)) throw new RuntimeException('Unable to write tokens file');
             return $updated;
         } finally {
-            flock($lock, LOCK_UN);
-            fclose($lock);
+            if ($lock !== false) {
+                if ($locked) @flock($lock, LOCK_UN);
+                @fclose($lock);
+            }
         }
     }
 
@@ -552,7 +555,7 @@ class Database {
             foreach ($data['users'] as $uid => $userData) {
                 $userFile = $usersDir . '/' . $uid . '.json';
                 if (!file_exists($userFile)) {
-                    @file_put_contents($userFile, json_encode($userData, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), LOCK_EX);
+                    @file_put_contents($userFile, json_encode($userData, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
                     $changed = true;
                 }
             }
@@ -562,7 +565,7 @@ class Database {
             $tokensData = [];
             if (isset($data['tokens'])) $tokensData['tokens'] = $data['tokens'];
             if (isset($data['next_uid'])) $tokensData['next_uid'] = $data['next_uid'];
-            @file_put_contents($tokensFile, json_encode($tokensData, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), LOCK_EX);
+            @file_put_contents($tokensFile, json_encode($tokensData, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
             $changed = true;
         }
         if ($changed) {

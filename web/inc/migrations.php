@@ -50,7 +50,7 @@ function lwRunMigrations(string $dataDir): array {
             'applied_at' => date('Y-m-d H:i:s'),
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
         $tmp = $file . '.tmp.' . bin2hex(random_bytes(4));
-        if (file_put_contents($tmp, $payload, LOCK_EX) === false || !@rename($tmp, $file)) {
+        if (@file_put_contents($tmp, $payload) === false || !@rename($tmp, $file)) {
             @unlink($tmp);
             throw new RuntimeException('无法写入 schema.json');
         }

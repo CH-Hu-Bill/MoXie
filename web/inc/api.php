@@ -228,20 +228,48 @@ class AIClient
         return $handles;
     }
 
+    /** 探测当前文件系统是否支持 flock（Android FUSE / 部分网络盘不支持） */
+    private static function aiSlotFlockSupported(string $dir): bool
+    {
+        static $supported = null;
+        if ($supported !== null) return $supported;
+        if (!is_dir($dir)) @mkdir($dir, 0750, true);
+        $fh = @fopen($dir . '/.probe.lock', 'c');
+        if ($fh === false) return $supported = false;
+        $ok = @flock($fh, LOCK_EX | LOCK_NB);
+        if ($ok) @flock($fh, LOCK_UN);
+        @fclose($fh);
+        return $supported = (bool)$ok;
+    }
+
     private static function tryAcquireAiSlot(array &$handles, int $maxSlots = 2, int $waitSec = 30): bool
     {
         $dir = dirname(Database::getFilePath('settings.json')) . '/.ai-slots';
         if (!is_dir($dir)) @mkdir($dir, 0750, true);
+        $useFlock = self::aiSlotFlockSupported($dir);
         $deadline = microtime(true) + $waitSec;
         while (true) {
             for ($i = 0; $i < $maxSlots; $i++) {
-                $fh = @fopen($dir . '/slot' . $i . '.lock', 'c');
-                if ($fh === false) continue;
-                if (@flock($fh, LOCK_EX | LOCK_NB)) {
-                    $handles[$i] = $fh;
-                    return true;
+                if ($useFlock) {
+                    $fh = @fopen($dir . '/slot' . $i . '.lock', 'c');
+                    if ($fh === false) continue;
+                    if (@flock($fh, LOCK_EX | LOCK_NB)) {
+                        $handles[$i] = $fh;
+                        return true;
+                    }
+                    @fclose($fh);
+                } else {
+                    // 降级：mkdir 原子性占槽（崩溃遗留的槽超过 2 分钟自动清理）
+                    $slotDir = $dir . '/slot' . $i . '.d';
+                    if (@mkdir($slotDir, 0700)) {
+                        $handles[$i] = $slotDir;
+                        return true;
+                    }
+                    if (is_dir($slotDir) && @filemtime($slotDir) < time() - 120) {
+                        @rmdir($slotDir);
+                        if (@mkdir($slotDir, 0700)) { $handles[$i] = $slotDir; return true; }
+                    }
                 }
-                @fclose($fh);
             }
             if (microtime(true) >= $deadline) return false;
             usleep(200000);
@@ -252,6 +280,7 @@ class AIClient
     {
         foreach ($handles as $fh) {
             if (is_resource($fh)) { @flock($fh, LOCK_UN); @fclose($fh); }
+            elseif (is_string($fh) && is_dir($fh)) @rmdir($fh);
         }
         $handles = [];
     }

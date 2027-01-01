@@ -771,7 +771,7 @@ switch ($action) {
         $token = bin2hex(random_bytes(32));
         $storedName = bin2hex(random_bytes(24)) . '.html';
         $safeName = historyExportSafeFilename('单词表-' . ($tasks[$taskId]['date'] ?? '') . '.html');
-        if (file_put_contents($directory . '/' . $storedName, $html, LOCK_EX) === false) appError('导出文件保存失败', 'IO_ERROR', 500);
+        if (@file_put_contents($directory . '/' . $storedName, $html) === false) appError('导出文件保存失败', 'IO_ERROR', 500);
         $expires = time() + 600;
         $hash = hash('sha256', $token);
         try {
@@ -801,7 +801,7 @@ switch ($action) {
         $token = bin2hex(random_bytes(32));
         $storedName = bin2hex(random_bytes(24)) . '.html';
         $safeName = historyExportSafeFilename('个人列传.html');
-        if (file_put_contents($directory . '/' . $storedName, $html, LOCK_EX) === false) appError('导出文件保存失败', 'IO_ERROR', 500);
+        if (@file_put_contents($directory . '/' . $storedName, $html) === false) appError('导出文件保存失败', 'IO_ERROR', 500);
         $expires = time() + 600;
         $hash = hash('sha256', $token);
         try {
@@ -1184,7 +1184,7 @@ switch ($action) {
             $token = bin2hex(random_bytes(32));
             $storedName = bin2hex(random_bytes(24)) . '.csv';
             $safeName = $classId . '-' . ($tasks[$taskId]['label'] ?? 'task') . '.csv';
-            if (file_put_contents($directory . '/' . $storedName, $csv, LOCK_EX) === false) appError('导出文件保存失败', 'IO_ERROR', 500);
+            if (@file_put_contents($directory . '/' . $storedName, $csv) === false) appError('导出文件保存失败', 'IO_ERROR', 500);
             $expires = time() + 600;
             $hash = hash('sha256', $token);
             Database::update('exports.json', function($exports) use ($hash, $userId, $classId, $expires, $storedName, $safeName) {
@@ -1218,7 +1218,7 @@ switch ($action) {
             $token = bin2hex(random_bytes(32));
             $storedName = bin2hex(random_bytes(24)) . '.csv';
             $safeName = $classId . '-错题本-' . date('Ymd') . '.csv';
-            if (file_put_contents($directory . '/' . $storedName, $csv, LOCK_EX) === false) appError('导出文件保存失败', 'IO_ERROR', 500);
+            if (@file_put_contents($directory . '/' . $storedName, $csv) === false) appError('导出文件保存失败', 'IO_ERROR', 500);
             $expires = time() + 600;
             $hash = hash('sha256', $token);
             Database::update('exports.json', function($exports) use ($hash, $userId, $classId, $expires, $storedName, $safeName) {

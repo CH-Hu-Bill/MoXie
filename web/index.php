@@ -29,7 +29,9 @@ if (isset($_POST['action']) && $_POST['action'] === 'verify_class_password') {
     $pw = (string)reqPost('password');
     if (!preg_match('/\A[A-Za-z0-9_-]{1,80}\z/D', $cid) || !isset($classes[$cid])) { echo json_encode(['success' => false, 'error' => '班级不存在']); exit; }
     $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
-    list($allow, $retry) = RateLimiter::check('class_pw:' . $cid, $ip, 12, 300);
+    $bucket = 'class_pw:' . $cid;
+    // 只读检查是否已被限流；正确口令不消耗次数，只有口令错误才计数（避免全班共用一个出口 IP 时被误锁）
+    list($allow, $retry) = RateLimiter::peek($bucket, $ip, 12, 300);
     if (!$allow) {
         echo json_encode(['success' => false, 'error' => '口令尝试过于频繁，请 ' . max(1, (int)$retry) . ' 秒后再试']);
         exit;
@@ -41,6 +43,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'verify_class_password') {
     } elseif ($hash === '') {
         echo json_encode(['success' => false, 'error' => '该班级尚未设置口令，请联系管理员重置口令后再登录']);
     } else {
+        RateLimiter::hit($bucket, $ip, 300);
         echo json_encode(['success' => false, 'error' => '口令错误']);
     }
     exit;

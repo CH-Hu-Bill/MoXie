@@ -29,7 +29,7 @@ function lwSetMaintenance(bool $on, string $message = '', string $dataDir = ''):
     @file_put_contents($file, json_encode([
         'since' => date('Y-m-d H:i:s'),
         'message' => $message,
-    ], JSON_UNESCAPED_UNICODE), LOCK_EX);
+    ], JSON_UNESCAPED_UNICODE));
 }
 
 function lwUpdateStatusFile(string $dataDir = ''): string {
@@ -42,7 +42,7 @@ function lwWriteUpdateStatus(array $data, string $dataDir = ''): void {
     if (!is_dir($dir)) @mkdir($dir, 0750, true);
     $payload = array_merge(['updated_at' => date('Y-m-d H:i:s')], $data);
     $tmp = $file . '.tmp.' . bin2hex(random_bytes(4));
-    if (@file_put_contents($tmp, json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), LOCK_EX) !== false) {
+    if (@file_put_contents($tmp, json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)) !== false) {
         @rename($tmp, $file);
     } else {
         @unlink($tmp);

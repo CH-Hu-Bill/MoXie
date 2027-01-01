@@ -22,7 +22,7 @@ function lwPersistAppSecret(string $newSecret): bool {
 return " . var_export($raw, true) . ";
 ";
     $tmp = $file . '.tmp' . bin2hex(random_bytes(4));
-    if (@file_put_contents($tmp, $php, LOCK_EX) === false) return false;
+    if (@file_put_contents($tmp, $php) === false) { @unlink($tmp); return false; }
     @chmod($tmp, 0640);
     if (!@rename($tmp, $file)) { @unlink($tmp); return false; }
     if (function_exists('opcache_invalidate')) { @opcache_invalidate($file, true); }
@@ -50,7 +50,7 @@ function appSecret() {
     $dataDir = dirname(__DIR__) . '/data';
     if (!is_dir($dataDir)) @mkdir($dataDir, 0750, true);
     $fp = @fopen($dataDir . '/.app_secret.lock', 'c');
-    if ($fp) flock($fp, LOCK_EX);
+    if ($fp) @flock($fp, LOCK_EX);
     $latest = @include __DIR__ . '/config.php';
     $cur = is_array($latest) ? (string)($latest['app_secret'] ?? '') : '';
     if (!lwAppSecretWeak($cur)) {
@@ -60,11 +60,11 @@ function appSecret() {
         if (lwPersistAppSecret($fresh)) {
             $secret = $fresh;
         } else {
-            if ($fp) { flock($fp, LOCK_UN); fclose($fp); }
+            if ($fp) { @flock($fp, LOCK_UN); @fclose($fp); }
             throw new RuntimeException('会话密钥未配置或过弱，且 config.php 不可写：请手动设置至少 32 位随机 app_secret。');
         }
     }
-    if ($fp) { flock($fp, LOCK_UN); fclose($fp); }
+    if ($fp) { @flock($fp, LOCK_UN); @fclose($fp); }
     return $secret;
 }
 
