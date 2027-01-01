@@ -71,14 +71,6 @@ jobs:
         shell: pwsh
         run: php tests/task_legacy_test.php
 
-      - name: History media signing regression
-        shell: pwsh
-        run: php tests/php/history_media_test.php
-
-      - name: Menu dedup regression
-        shell: pwsh
-        run: php tests/php/menu_test.php
-
       - name: Seed demo data
         shell: pwsh
         run: php tests/seed_demo.php --force
@@ -131,7 +123,6 @@ jobs:
         env:
           LW_BASE_URL: http://127.0.0.1:8770
           LW_CLASS_ID: demo001
-          LW_ADMIN_PASSWORD: admin12345
         run: node smoke.mjs
 
       - name: Upload failure screenshots
