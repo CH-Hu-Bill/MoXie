@@ -585,7 +585,8 @@ try {
   assertNoConsoleErrors('展示大屏');
 
   // ==================== 管理员后台（登录 + AI 配置输入 + 布局不截断） ====================
-  const adminPw = process.env.LW_ADMIN_PASSWORD || '';
+  // 演示种子（seed_demo.php）固定使用 admin12345；CI 未显式传 LW_ADMIN_PASSWORD 时也能覆盖管理员页回归
+  const adminPw = process.env.LW_ADMIN_PASSWORD || (CID === 'demo001' ? 'admin12345' : '');
   if (adminPw) {
     await page.goto(`${BASE}/admin.php`, { waitUntil: 'load' });
     await page.fill('input[name="password"]', adminPw);

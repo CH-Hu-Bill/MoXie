@@ -127,6 +127,7 @@ function perfRunLevel(string $base, string $cid, array $jars, int $concurrency, 
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_COOKIEFILE => $jar[$worker],
+            CURLOPT_COOKIEJAR => $jar[$worker],
             CURLOPT_TIMEOUT => 30,
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_USERAGENT => 'ListenWrite-Perf/1.0',
@@ -195,8 +196,23 @@ function perfRunLevel(string $base, string $cid, array $jars, int $concurrency, 
 
 $t0 = microtime(true);
 $maxC = max($concurrencyList);
+// 只登录一次（避免触发班级口令登录频率限制），再为每台“设备”复制不含 PHPSESSID 的 Cookie，
+// 首个请求由服务端各自分配独立会话，后续请求复用（等价于多台设备各自登录后的状态）。
+$baseJar = perfLogin($base, $cid, $pass);
+$jarLines = array_values(array_filter(file($baseJar, FILE_IGNORE_NEW_LINES) ?: [], function ($line) {
+    if ($line === '') return false;
+    if ($line[0] === '#' && strncmp($line, '#HttpOnly_', 10) !== 0) return true; // 保留文件头注释
+    $raw = strncmp($line, '#HttpOnly_', 10) === 0 ? substr($line, 10) : $line;
+    $cols = explode("\t", $raw);
+    return !(isset($cols[5]) && $cols[5] === 'PHPSESSID');
+}));
 $jars = [];
-for ($i = 0; $i < $maxC; $i++) $jars[] = perfLogin($base, $cid, $pass);
+for ($i = 0; $i < $maxC; $i++) {
+    $workerJar = tempnam(sys_get_temp_dir(), 'lwperf_w_');
+    file_put_contents($workerJar, implode("\n", $jarLines) . "\n");
+    $jars[] = $workerJar;
+}
+@unlink($baseJar);
 $endpoints = perfEndpoints($base, $cid);
 
 $report = [

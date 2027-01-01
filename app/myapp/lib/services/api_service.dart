@@ -301,7 +301,7 @@ class ApiService {
             caseSensitive: false),
         (m) {
           final quote = m.group(2)!;
-          return '${m.group(1)}$quote${resolveImageUrl(m.group(3)!)}';
+          return '${m.group(1)}$quote${resolveImageUrl(m.group(3)!)}$quote';
         },
       );
     } catch (_) {
