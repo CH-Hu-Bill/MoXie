@@ -13,6 +13,9 @@
  *
  * 字段：compressed_image / compression_status(done|pending|processing|failed)
  *      compression_quality / compressed_size / compressed_at / compression_error
+ * 2.6.3：兼容性加固——强制输出 8-bit H.264（High Profile, yuv420p）、
+ *      最长边 ≤1080p、高帧率（>30fps）降到 30fps，避免 10-bit High 10 等
+ *      「能解码但手机/浏览器播不了」的产物；同时记录 video_profile/video_pix_fmt/video_fps。
  */
 
 require_once __DIR__ . '/db.php';
@@ -35,7 +38,8 @@ function galleryCompressQuality($value): int
  */
 function galleryCompressProfile(int $quality): array
 {
-    if ($quality >= 88) return ['crf' => 20, 'edge' => 2560, 'abr' => '160k'];
+    // 最高档也限制在 1080p：手机/中低端设备硬解 1440p H.264 兼容性差
+    if ($quality >= 88) return ['crf' => 20, 'edge' => 1920, 'abr' => '160k'];
     if ($quality >= 78) return ['crf' => 26, 'edge' => 1920, 'abr' => '128k'];
     return ['crf' => 32, 'edge' => 1280, 'abr' => '96k'];
 }
@@ -205,19 +209,32 @@ function galleryCompressVideo(string $classId, array $item, int $quality, int $t
     $outName = bin2hex(random_bytes(16)) . '.mp4';
     $outPath = $dir . DIRECTORY_SEPARATOR . $outName;
     $profile = galleryCompressProfile(galleryCompressQuality($quality));
-    $vf = "scale='min({$profile['edge']},iw)':-2";
+
+    // 先探测源视频：高帧率（如 iPhone 59.94fps）统一降到 30fps，输出 H.264 High@4.0 8-bit
+    $srcInfo = galleryCompressProbeVideo($source);
+    $srcFps = (float)($srcInfo['fps'] ?? 0);
+    $vfParts = [];
+    if ($srcFps > 30.5) $vfParts[] = 'fps=30';
+    $vfParts[] = "scale='min({$profile['edge']},iw)':-2";
+    $vf = implode(',', $vfParts);
+
     // 编码器按本机可得性自动选择（libx264 优先，缺失时降级 libopenh264/mpeg4）
     $codec = galleryFfmpegVideoCodec();
     $videoArgs = $codec['name'];
     if ($codec['mode'] === 'crf') {
-        $videoArgs .= ' -preset veryfast -crf ' . (int)$profile['crf'];
+        // 强制 8-bit 4:2:0 + High Profile + Level 4.0：
+        // 不指定 -pix_fmt 时，10-bit 手机素材会被 libx264 编成 High 10（avc1 profile 110），
+        // 大多数手机/浏览器硬解直接判格式不支持。
+        $videoArgs .= ' -preset veryfast -crf ' . (int)$profile['crf']
+            . ' -profile:v high -level:v 4.0 -pix_fmt yuv420p';
     } else {
         // 无 CRF 支持时用码率近似：按输出分辨率估目标码率
         $kbps = $profile['edge'] >= 2560 ? 4500 : ($profile['edge'] >= 1920 ? 2500 : 1200);
-        $videoArgs .= ' -b:v ' . $kbps . 'k';
+        $videoArgs .= ' -b:v ' . $kbps . 'k -pix_fmt yuv420p';
     }
     $cmd = escapeshellarg($ffmpeg)
         . ' -y -i ' . escapeshellarg($source)
+        . ' -map 0:v:0 -map 0:a:0? -sn -dn'
         . ' -c:v ' . $videoArgs
         . ' -vf ' . escapeshellarg($vf)
         . ' -c:a aac -b:a ' . $profile['abr']
@@ -239,10 +256,12 @@ function galleryCompressVideo(string $classId, array $item, int $quality, int $t
     }
     @chmod($outPath, 0640);
     // 无收益（压完反而更大）：丢弃压缩件，继续用原视频，避免白占空间
-    // 例外：自动兼容转码（HEVC 等浏览器不支持的编码）即使体积略增也必须替换为 H.264
+    // 例外：自动兼容转码或原片本身不兼容（如 High 10 / HEVC）时，即使体积略增也必须替换
     $srcSize = (int)@filesize($source);
     $isAutoCompat = ((string)($item['compression_auto'] ?? '') === '1');
-    if (!$isAutoCompat && $srcSize > 0 && filesize($outPath) >= $srcSize * 0.98) {
+    $srcCompat = galleryVideoCompatibility($srcInfo);
+    $mustReplace = $isAutoCompat || ($srcCompat['known'] && !$srcCompat['compatible']);
+    if (!$mustReplace && $srcSize > 0 && filesize($outPath) >= $srcSize * 0.98) {
         @unlink($outPath);
         return [
             'compression_started_at' => '',
@@ -252,21 +271,30 @@ function galleryCompressVideo(string $classId, array $item, int $quality, int $t
             'compressed_size' => 0,
             'compressed_at' => date('Y-m-d H:i:s'),
             'compression_error' => '',
+            'compression_note' => '',
         ];
     }
     // 2.4.0：服务器只保留压缩后的版本——压缩件直接成为正式文件（image），
     // 调用方落库成功后删除原视频与原缩略图；不再保留 compressed_image 供图集内对比。
+    $outInfo = galleryCompressProbeVideo($outPath);
+    $outCodec = (string)($outInfo['codec'] ?? ($codec['name'] === 'mpeg4' ? 'mpeg4' : 'h264'));
+    $outFps = (float)($outInfo['fps'] ?? ($srcFps > 30.5 ? 30.0 : $srcFps));
     return [
         'compression_started_at' => '', // 结束即清空，供僵尸回收判断
         'image' => $outName,
         'compressed_image' => '',
-        'video_codec' => 'h264',
+        'video_codec' => $outCodec,
+        'video_profile' => (string)($outInfo['profile'] ?? ($codec['name'] === 'libx264' ? 'High' : '')),
+        'video_pix_fmt' => (string)($outInfo['pix_fmt'] ?? 'yuv420p'),
+        'video_fps' => $outFps,
+        'video_compat_ver' => '2', // 已按 2.6.3 兼容规则输出，存量扫描不再重复排队
         'original_size' => $srcSize,
         'compression_status' => 'done',
         'compression_quality' => galleryCompressQuality($quality),
         'compressed_size' => (int)filesize($outPath),
         'compressed_at' => date('Y-m-d H:i:s'),
         'compression_error' => '',
+        'compression_note' => '',
         '_old_image' => $sourceName, // 调用方成功写库后删除，不写入 gallery.json
     ];
 }
@@ -341,12 +369,14 @@ function galleryCompressKick(string $classId): bool
 }
 
 /**
- * 探测视频编码（h264/hevc/...）；无 ffprobe 或失败返回 ''。
- * 2.6.0：用于识别 HEVC/H.265 等浏览器不兼容视频并自动转 H.264。
+ * 定位 ffprobe 可执行文件（Windows 一键包与 ffmpeg.exe 同目录）。
+ * 失败返回 null（此时兼容性检测退化为“不处理”，视频仍按原样保存）。
  */
-function galleryCompressProbeCodec(string $path): string
+function galleryFfprobeBinary(): ?string
 {
-    if ($path === '' || !is_file($path)) return '';
+    static $cached = false, $bin = null;
+    if ($cached) return $bin;
+    $cached = true;
     $isWin = DIRECTORY_SEPARATOR === '\\';
     $probeName = $isWin ? 'ffprobe.exe' : 'ffprobe';
     $candidates = [];
@@ -354,43 +384,159 @@ function galleryCompressProbeCodec(string $path): string
     if ($ffmpeg !== null && $ffmpeg !== '') {
         $candidates[] = dirname($ffmpeg) . DIRECTORY_SEPARATOR . $probeName;
     }
-    $candidates[] = __DIR__ . '/../bin/' . $probeName;
-    $candidates[] = ($isWin ? 'ffprobe' : '/usr/bin/ffprobe');
-    $candidates[] = '/usr/local/bin/ffprobe';
-    foreach ($candidates as $probe) {
-        if ($probe === '' || (!is_file($probe) && str_contains($probe, DIRECTORY_SEPARATOR))) continue;
-        if (is_file($probe) && !$isWin && !@is_executable($probe)) @chmod($probe, 0755);
-        $cmd = escapeshellarg($probe) . ' -v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 ' . escapeshellarg($path) . ' 2>&1';
-        [$ok, $out] = galleryRunCommand($cmd, 15);
-        if (!$ok) continue;
-        foreach (preg_split('/\R/', trim((string)$out)) ?: [] as $line) {
-            $line = strtolower(trim($line));
-            if ($line !== '' && preg_match('/\A[a-z0-9_.-]+\z/', $line)) return $line;
-        }
+    if ($isWin) {
+        $root = dirname(__DIR__, 2);
+        $candidates[] = $root . DIRECTORY_SEPARATOR . 'runtime' . DIRECTORY_SEPARATOR . 'ffmpeg' . DIRECTORY_SEPARATOR . 'bin' . DIRECTORY_SEPARATOR . $probeName;
+        $candidates[] = 'ffprobe';
+    } else {
+        $candidates[] = __DIR__ . '/../bin/' . $probeName;
+        $candidates[] = '/usr/bin/' . $probeName;
+        $candidates[] = '/usr/local/bin/' . $probeName;
     }
-    return '';
+    $seen = [];
+    foreach ($candidates as $probe) {
+        if ($probe === '' || isset($seen[$probe])) continue;
+        $seen[$probe] = true;
+        $isBare = ($probe === 'ffprobe' || $probe === 'ffprobe.exe');
+        if (!$isBare) {
+            if (!is_file($probe)) continue;
+            if (!$isWin && !@is_executable($probe)) @chmod($probe, 0755);
+        }
+        [$ok] = galleryRunCommand(escapeshellarg($probe) . ' -version 2>&1', 5);
+        if ($ok) return $bin = $probe;
+    }
+    return $bin = null;
 }
 
 /**
- * 上传后自动兼容检测：非 H.264 视频（如手机 HEVC/H.265）自动排队转 H.264。
- * 返回要合并进 gallery item 的字段；无需转码返回 []。
+ * 探测视频流关键参数（2.6.3）：codec/profile/pix_fmt/尺寸/帧率/level。
+ * 无 ffprobe 或失败返回 []。
+ *
+ * @return array{codec:string,profile:string,pix_fmt:string,width:int,height:int,fps:float,level:int}|array{}
+ */
+function galleryCompressProbeVideo(string $path): array
+{
+    if ($path === '' || !is_file($path)) return [];
+    $probe = galleryFfprobeBinary();
+    if ($probe === null) return [];
+    $cmd = escapeshellarg($probe)
+        . ' -v error -select_streams v:0 -show_entries stream=codec_name,profile,pix_fmt,width,height,avg_frame_rate,r_frame_rate,level'
+        . ' -of default=noprint_wrappers=1 ' . escapeshellarg($path) . ' 2>&1';
+    [$ok, $out] = galleryRunCommand($cmd, 8);
+    if (!$ok) return [];
+    $map = [];
+    foreach (preg_split('/\R/', trim((string)$out)) ?: [] as $line) {
+        $pos = strpos($line, '=');
+        if ($pos === false) continue;
+        $k = strtolower(trim(substr($line, 0, $pos)));
+        $v = trim(substr($line, $pos + 1));
+        if ($k !== '') $map[$k] = $v;
+    }
+    if (empty($map['codec_name'])) return [];
+    $fps = 0.0;
+    foreach (['avg_frame_rate', 'r_frame_rate'] as $k) {
+        if (empty($map[$k]) || $map[$k] === '0/0') continue;
+        $parts = explode('/', $map[$k]);
+        if (count($parts) === 2 && (float)$parts[1] > 0) {
+            $fps = ((float)$parts[0]) / ((float)$parts[1]);
+            if ($fps > 0) break;
+        } elseif (is_numeric($map[$k])) {
+            $fps = (float)$map[$k];
+            if ($fps > 0) break;
+        }
+    }
+    return [
+        'codec' => strtolower($map['codec_name']),
+        'profile' => (string)($map['profile'] ?? ''),
+        'pix_fmt' => strtolower((string)($map['pix_fmt'] ?? '')),
+        'width' => (int)($map['width'] ?? 0),
+        'height' => (int)($map['height'] ?? 0),
+        'fps' => round($fps, 3),
+        'level' => (int)($map['level'] ?? 0),
+    ];
+}
+
+/**
+ * 判断探测到的视频参数是否属于「手机/浏览器硬解兼容」范围：
+ *   - H.264，High/Main/Baseline（排除 High 10 / 4:2:2 / 4:4:4）
+ *   - 8-bit 4:2:0（yuv420p / yuvj420p）
+ *   - 最长边 ≤ 1920，帧率 ≤ 30.5fps
+ * 不兼容时 reason 给出可读原因（也会展示在压缩队列说明里）。
+ *
+ * @return array{known:bool,compatible:bool,reason:string}
+ */
+function galleryVideoCompatibility(array $info): array
+{
+    if (!$info || empty($info['codec'])) {
+        return ['known' => false, 'compatible' => true, 'reason' => ''];
+    }
+    $codec = strtolower((string)$info['codec']);
+    if ($codec !== 'h264') {
+        return ['known' => true, 'compatible' => false, 'reason' => '视频编码为 ' . strtoupper($codec) . '（需转为 H.264）'];
+    }
+    $profileRaw = trim((string)($info['profile'] ?? ''));
+    $profile = strtolower($profileRaw);
+    $okProfiles = ['', 'constrained baseline', 'baseline', 'main', 'high'];
+    if (!in_array($profile, $okProfiles, true)) {
+        return ['known' => true, 'compatible' => false, 'reason' => 'H.264 配置档为 ' . ($profileRaw !== '' ? $profileRaw : '未知') . '（需 8-bit High/Main/Baseline）'];
+    }
+    $pix = strtolower(trim((string)($info['pix_fmt'] ?? '')));
+    if ($pix !== '' && !in_array($pix, ['yuv420p', 'yuvj420p'], true)) {
+        return ['known' => true, 'compatible' => false, 'reason' => 'H.264 像素格式为 ' . $pix . '（需 8-bit yuv420p）'];
+    }
+    $width = (int)($info['width'] ?? 0);
+    $height = (int)($info['height'] ?? 0);
+    if ($width > 1920 || $height > 1920) {
+        return ['known' => true, 'compatible' => false, 'reason' => '分辨率过高（' . $width . '×' . $height . '，需 ≤1920）'];
+    }
+    $fps = (float)($info['fps'] ?? 0);
+    if ($fps > 30.5) {
+        return ['known' => true, 'compatible' => false, 'reason' => '帧率过高（' . round($fps) . 'fps，需 ≤30fps）'];
+    }
+    return ['known' => true, 'compatible' => true, 'reason' => ''];
+}
+
+/**
+ * 探测视频编码（h264/hevc/...）；无 ffprobe 或失败返回 ''。
+ * 2.6.0：用于识别 HEVC/H.265 等浏览器不兼容视频并自动转 H.264。
+ */
+function galleryCompressProbeCodec(string $path): string
+{
+    $info = galleryCompressProbeVideo($path);
+    return (string)($info['codec'] ?? '');
+}
+
+/**
+ * 上传后自动兼容检测：非 H.264、H.264 High10/4:2:2/4:2:0 10-bit、
+ * 超高分辨率或 >30fps 等兼容性差的视频自动排队转 8-bit H.264 High@4.0 / ≤1080p / ≤30fps。
+ * 返回要合并进 gallery item 的字段；无 ffprobe 无法探测时返回 []。
  */
 function galleryCompatAfterUpload(string $classId, string $fileName, string $alreadyQueued = ''): array
 {
     if ($alreadyQueued === 'pending') return [];
     $path = Database::getUploadedImagePath($classId, $fileName);
     if ($path === null) return [];
-    $codec = galleryCompressProbeCodec($path);
-    if ($codec === '') return [];
-    if ($codec === 'h264') return ['video_codec' => 'h264'];
+    $info = galleryCompressProbeVideo($path);
+    if (!$info || empty($info['codec'])) return [];
+    $compat = galleryVideoCompatibility($info);
+    $meta = [
+        'video_codec' => (string)$info['codec'],
+        'video_profile' => (string)($info['profile'] ?? ''),
+        'video_pix_fmt' => (string)($info['pix_fmt'] ?? ''),
+        'video_fps' => (float)($info['fps'] ?? 0),
+    ];
+    if ($compat['known'] && $compat['compatible']) {
+        $meta['video_compat_ver'] = '2';
+        return $meta;
+    }
     // 自动兼容优先保留画质（quality 88 -> 最高档 profile），成功后替换原片
     galleryCompressKick($classId);
-    return [
-        'video_codec' => $codec,
+    return array_merge($meta, [
         'compression_status' => 'pending',
         'compression_quality' => 88,
         'compression_auto' => '1',
-    ];
+        'compression_note' => $compat['reason'],
+    ]);
 }
 
 /**

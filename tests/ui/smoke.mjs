@@ -515,6 +515,44 @@ try {
   await page.click('.cmp-card .cmp-remove');
   check(await page.locator('.cmp-card').count() === 0, '点击卡片移除按钮后没有从上传列表删除');
   await page.click('#uploadCancelBtn');
+
+  // 2.6.3：拖拽任意支持文件（图片/视频）到框内，Ctrl+V 粘贴图片
+  await page.click('#uploadFab');
+  await page.waitForFunction(() => document.getElementById('uploadModal').style.display === 'flex');
+  const dropRes = await page.evaluate(() => {
+    function mkFile(name, type, bytes) { return new File([new Uint8Array(bytes)], name, {type}); }
+    var dt = new DataTransfer();
+    dt.items.add(mkFile('drop-photo.png', 'image/png', [137,80,78,71]));
+    dt.items.add(mkFile('drop-video.mp4', 'video/mp4', [0,0,0,24,102,116,121,112]));
+    var modal = document.getElementById('uploadModal');
+    modal.dispatchEvent(new DragEvent('dragenter', {bubbles:true, cancelable:true, dataTransfer:dt}));
+    var active = modal.classList.contains('upload-drop-active');
+    modal.dispatchEvent(new DragEvent('dragover', {bubbles:true, cancelable:true, dataTransfer:dt}));
+    modal.dispatchEvent(new DragEvent('drop', {bubbles:true, cancelable:true, dataTransfer:dt}));
+    return { active, modalActive: modal.classList.contains('upload-drop-active'), names: pendingFiles.map((p) => p.file.name) };
+  });
+  check(dropRes.active, '拖拽文件到上传框时未高亮');
+  check(dropRes.names.includes('drop-photo.png') && dropRes.names.includes('drop-video.mp4'),
+    `拖拽图片/视频到框内上传失败：${dropRes.names.join(',')}`);
+  check(!dropRes.modalActive, '拖拽结束后上传框高亮未清除');
+  const pasteRes = await page.evaluate(() => {
+    var b64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    var bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    var dt = new DataTransfer();
+    dt.items.add(new File([bytes], 'clip-image.png', {type:'image/png'}));
+    var ev = new Event('paste', {bubbles:true, cancelable:true});
+    Object.defineProperty(ev, 'clipboardData', {value: dt});
+    document.dispatchEvent(ev);
+    return { prevented: ev.defaultPrevented, names: pendingFiles.map((p) => p.file.name) };
+  });
+  check(pasteRes.prevented, '粘贴图片未拦截默认行为');
+  check(pasteRes.names.includes('clip-image.png'), `Ctrl+V 粘贴图片失败：${pasteRes.names.join(',')}`);
+  for (let i = 0; i < 3; i++) {
+    await page.locator('.cmp-card .cmp-remove').first().click();
+    await page.waitForTimeout(50);
+  }
+  check(await page.locator('.cmp-card').count() === 0, '拖拽/粘贴测试后上传列表未清空');
+  await page.click('#uploadCancelBtn');
   assertNoConsoleErrors('图集页');
 
   // ==================== 展示大屏 ====================
@@ -543,6 +581,7 @@ try {
       handleText: handle ? handle.innerText : '',
       dividerCenterX: dr ? dr.left + dr.width / 2 : -1,
       paneLeft: pr ? pr.left : -1,
+      menuWidthPct: pr ? Math.round((window.innerWidth - pr.left) / window.innerWidth * 1000) / 10 : -1,
       handleTop: hb ? Math.round(hb.top) : -1,
       dishes: document.querySelectorAll('.d-menu-dish').length,
       trackExists: !!track,
@@ -553,6 +592,7 @@ try {
   check(menuInfo.dividerCount === 1, '菜单与中间内容之间应只有一条分隔线');
   check(!/点按|长按|拖动/.test(menuInfo.handleText), `菜单把手不应再显示操作提示文字：${menuInfo.handleText}`);
   check(Math.abs(menuInfo.dividerCenterX - menuInfo.paneLeft) <= 4, `菜单分隔线应位于内容区与菜单栏交界处（不能偏进内容区）：center=${menuInfo.dividerCenterX} paneLeft=${menuInfo.paneLeft}`);
+  check(Math.abs(menuInfo.menuWidthPct - 24) <= 1, `默认菜单栏宽度应约为 24%（比例异常）：${menuInfo.menuWidthPct}%`);
   check(menuInfo.dishes >= 2 && menuInfo.trackExists, `展示大屏应渲染最近一餐的菜单菜品：${JSON.stringify(menuInfo)}`);
   // 直接按住菜单把手拖动（无需长按）即可调整菜单宽度
   const menuWidthBefore = await page.evaluate(() => parseFloat(getComputedStyle(document.getElementById('displayRoot')).getPropertyValue('--menu-width')) || 24);

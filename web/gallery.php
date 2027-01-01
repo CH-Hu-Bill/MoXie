@@ -182,9 +182,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_gallery') {
             return $latest;
         });
         if ($result === false) throw new RuntimeException('数据保存失败');
-        if ($isMp4 && !$liveFile) {
-            try { Database::generateVideoThumb($classId, $filename); } catch (Throwable $e) {}
-        }
+        // 首帧缩略图交给后台任务 / video_thumb.php 按需生成，避免阻塞上传响应
     } catch (Throwable $e) {
         // 写库失败：回滚已落盘的文件与缩略图，避免孤儿文件泄漏
         Database::deleteUploadedImage($classId, $filename);
@@ -387,9 +385,19 @@ if (isset($_POST['action']) && $_POST['action'] === 'upload_finish') {
         echo json_encode(['success' => false, 'error' => '文件最大 ' . round(Database::MP4_MAX_BYTES / 1048576) . 'MB']); exit;
     }
 
-    $tmp = tempnam(sys_get_temp_dir(), 'lwchunk');
+    // 临时拼装文件直接放在目标 uploads 目录：随后 saveMp4Image 可同盘 rename，避免再整文件复制一次
+    $uploadDir = Database::getUploadsDirectory($classId);
+    if (!is_dir($uploadDir) && !@mkdir($uploadDir, 0750, true) && !is_dir($uploadDir)) {
+        galleryChunkCleanup($classId, $uid);
+        echo json_encode(['success' => false, 'error' => '上传目录不可用']); exit;
+    }
+    $tmp = @tempnam($uploadDir, '.lwchunk_');
+    if ($tmp === false) {
+        galleryChunkCleanup($classId, $uid);
+        echo json_encode(['success' => false, 'error' => '临时文件不可用']); exit;
+    }
     $out = @fopen($tmp, 'wb');
-    if (!$out) { echo json_encode(['success' => false, 'error' => '临时文件不可用']); exit; }
+    if (!$out) { @unlink($tmp); galleryChunkCleanup($classId, $uid); echo json_encode(['success' => false, 'error' => '临时文件不可用']); exit; }
     for ($i = 0; $i < $total; $i++) {
         $in = @fopen($dir . DIRECTORY_SEPARATOR . $i . '.part', 'rb');
         if ($in) { stream_copy_to_stream($in, $out); fclose($in); }
@@ -465,9 +473,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'upload_finish') {
             return $latest;
         });
         if ($result === false) throw new RuntimeException('数据保存失败');
-        if ($isMp4 && !$liveFile) {
-            try { Database::generateVideoThumb($classId, $filename); } catch (Throwable $e) {}
-        }
+        // 首帧缩略图交给后台任务 / video_thumb.php 按需生成，避免阻塞上传响应
     } catch (Throwable $e) {
         Database::deleteUploadedImage($classId, $filename);
         if ($liveFile) Database::deleteUploadedImage($classId, $liveFile);
@@ -681,16 +687,20 @@ body.lb-open #galSortBtn { display: none !important; }
     .cmp-opts { grid-template-columns: 1fr; }
     .cmp-left { flex-direction: row; }
 }
+/* 2.6.3：整个上传弹窗/页面都支持拖拽文件，拖拽时高亮上传框 */
+#uploadModal .upload-card { transition: outline-color .12s ease; }
+#uploadModal.upload-drop-active .upload-card { outline: 3px dashed var(--blue); outline-offset: -4px; }
+#uploadModal.upload-drop-active .upload-file-btn { border-color: var(--blue) !important; background: rgba(45,93,161,.08) !important; color: var(--blue) !important; }
 </style>
 <div class="content">
     <!-- 上传弹窗（S6）：右下角 + 打开，支持单文件/多文件 -->
     <div id="uploadModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:6200;align-items:center;justify-content:center;padding:clamp(18px,5vh,56px) 16px;box-sizing:border-box;">
-        <div class="card" style="width:100%;max-width:680px;max-height:min(calc(82dvh * var(--lw-zoom-inv, 1)), calc((100dvh - 96px) * var(--lw-zoom-inv, 1)));overflow:hidden;padding:20px;display:flex;flex-direction:column;">
+        <div class="card upload-card" style="width:100%;max-width:680px;max-height:min(calc(82dvh * var(--lw-zoom-inv, 1)), calc((100dvh - 96px) * var(--lw-zoom-inv, 1)));overflow:hidden;padding:20px;display:flex;flex-direction:column;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex:0 0 auto;">
                 <h3 style="font-family:var(--font-heading);font-size:19px;margin:0;">上传到图集</h3>
             </div>
             <label class="input upload-file-btn" for="galleryImage" style="display:flex;align-items:center;gap:8px;cursor:pointer;border-style:dashed;justify-content:center;padding:14px;flex:0 0 auto;">
-                <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg> 点击选择 / 拖拽 / Ctrl+V 粘贴（可多选）</span>
+                <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg> 点击选择，或将任意文件拖到页面/框内，图片支持 Ctrl+V 粘贴（可多选）</span>
                 <input type="file" id="galleryImage" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime" multiple style="display:none;" onchange="onFilesPicked()">
             </label>
             <div id="uploadPreviewList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin-top:12px;flex:1 1 auto;min-height:100px;max-height:42vh;overflow:auto;padding-right:2px;"></div>
@@ -1265,6 +1275,7 @@ function fileExt(f) { return (f.name.split('.').pop() || '').toLowerCase(); }
 function isVideoFile(f) { var e = fileExt(f); return e === 'mp4' || e === 'mov'; }
 function isGifFile(f) { return fileExt(f) === 'gif'; }
 function isImageFile(f) { var e = fileExt(f); return ['jpg', 'jpeg', 'png', 'webp'].indexOf(e) >= 0; }
+function isAllowedUploadFile(f) { return !!f && ['jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 'mov'].indexOf(fileExt(f)) >= 0; }
 
 function updateDescCount() {
     var desc = document.getElementById('galleryDesc');
@@ -1326,6 +1337,10 @@ function addFiles(list) {
     var added = 0;
     Array.prototype.forEach.call(list || [], function (f) {
         if (!f) return;
+        if (!isAllowedUploadFile(f)) {
+            showToast('不支持的文件格式：' + (f.name || '未知文件'), 'error');
+            return;
+        }
         var isVideo = isVideoFile(f);
         var p = {
             file: f,
@@ -2156,48 +2171,98 @@ async function editGallery(id) {
         .catch(function() { showToast('网络异常'); });
 }
 
-// 上传区拖拽 / Ctrl+V 粘贴（绕开 Windows 触屏设备文件选择对话框卡死问题）
+// 上传区拖拽 / Ctrl+V 粘贴（2.6.3：整个上传弹窗与页面任意位置都支持拖入任意支持的文件；
+// 剪贴板图片/文件支持 Ctrl+V 粘贴，可多张一次粘贴）
 function setupUploadHelpers() {
-    var input = document.getElementById('galleryImage');
-    var dropZone = input.closest('.upload-file-btn');
-    var setFile = function(f) {
-        if (f) addFiles([f]);
-    };
-    if (dropZone) {
-        ['dragenter', 'dragover'].forEach(function(ev) {
-            dropZone.addEventListener(ev, function(e) {
-                e.preventDefault(); e.stopPropagation();
-                dropZone.style.borderColor = 'var(--blue)';
-                dropZone.style.background = 'rgba(45,93,161,.06)';
-                dropZone.style.color = 'var(--blue)';
-            });
+    var modal = document.getElementById('uploadModal');
+    function hasFiles(e) {
+        var dt = e && e.dataTransfer;
+        if (!dt) return false;
+        if (dt.files && dt.files.length) return true;
+        if (dt.types) {
+            for (var i = 0; i < dt.types.length; i++) if (dt.types[i] === 'Files') return true;
+        }
+        return false;
+    }
+    function highlight(on) {
+        if (modal) modal.classList.toggle('upload-drop-active', !!on);
+    }
+    function modalOpen() {
+        return !!(modal && modal.style.display === 'flex');
+    }
+    if (modal) {
+        var dragDepth = 0;
+        modal.addEventListener('dragenter', function(e) {
+            if (!hasFiles(e)) return;
+            e.preventDefault(); e.stopPropagation();
+            dragDepth++;
+            highlight(true);
         });
-        ['dragleave', 'drop'].forEach(function(ev) {
-            dropZone.addEventListener(ev, function(e) {
-                e.preventDefault(); e.stopPropagation();
-                dropZone.style.borderColor = '';
-                dropZone.style.background = '';
-                dropZone.style.color = '';
-            });
+        modal.addEventListener('dragover', function(e) {
+            if (!hasFiles(e)) return;
+            e.preventDefault(); e.stopPropagation();
+            try { e.dataTransfer.dropEffect = 'copy'; } catch (_) {}
+            highlight(true);
         });
-        dropZone.addEventListener('drop', function(e) {
-            e.preventDefault();
-            addFiles(e.dataTransfer && e.dataTransfer.files);
+        modal.addEventListener('dragleave', function(e) {
+            if (!hasFiles(e)) return;
+            e.preventDefault(); e.stopPropagation();
+            dragDepth = Math.max(0, dragDepth - 1);
+            if (dragDepth === 0) highlight(false);
+        });
+        modal.addEventListener('drop', function(e) {
+            if (!hasFiles(e)) return;
+            e.preventDefault(); e.stopPropagation();
+            dragDepth = 0;
+            highlight(false);
+            addFiles(e.dataTransfer.files);
         });
     }
+    // 拖到页面任意位置（含弹窗关闭时）也能上传：阻止浏览器直接打开文件，并自动弹出上传框
+    document.addEventListener('dragover', function(e) {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        try { e.dataTransfer.dropEffect = 'copy'; } catch (_) {}
+        if (modalOpen()) highlight(true);
+    });
+    document.addEventListener('drop', function(e) {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        if (modal && modal.contains(e.target)) return; // 已由弹窗自身处理
+        highlight(false);
+        addFiles(e.dataTransfer.files);
+    });
     document.addEventListener('paste', function(e) {
         var cd = e.clipboardData;
-        if (!cd || !cd.items) return;
-        for (var i = 0; i < cd.items.length; i++) {
-            var it = cd.items[i];
-            if (it.kind === 'file' && it.type && it.type.indexOf('image/') === 0) {
-                var f = it.getAsFile();
-                if (!f) return;
-                e.preventDefault();
-                setFile(f);
-                return;
+        if (!cd) return;
+        var picked = [];
+        function consider(f, type) {
+            if (!f) return;
+            var isImg = !!(type && type.indexOf('image/') === 0);
+            if (isImg && !isAllowedUploadFile(f)) {
+                var ext = (type.split('/')[1] || 'png').toLowerCase();
+                if (ext === 'jpeg') ext = 'jpg';
+                if (['png', 'jpg', 'webp', 'gif'].indexOf(ext) >= 0) {
+                    try { f = new File([f], 'clipboard.' + ext, { type: type }); } catch (_) {}
+                }
+            }
+            if (isAllowedUploadFile(f) || isImg) picked.push(f);
+        }
+        if (cd.files && cd.files.length) {
+            for (var fi = 0; fi < cd.files.length; fi++) {
+                var ff = cd.files[fi];
+                consider(ff, ff && ff.type);
             }
         }
+        if (!picked.length && cd.items) {
+            for (var i = 0; i < cd.items.length; i++) {
+                var it = cd.items[i];
+                if (it.kind === 'file') consider(it.getAsFile(), it.type);
+            }
+        }
+        if (!picked.length) return;
+        e.preventDefault();
+        addFiles(picked);
     });
 }
 setupUploadHelpers();

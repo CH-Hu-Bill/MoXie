@@ -8,6 +8,6 @@ class ApiConfig {
   static String baseUrl = '';
 
   static String get apiEndpoint => '$baseUrl/app_api.php';
-  static const String appVersion = '2.5.2';
+  static const String appVersion = '2.5.3';
   static const String minWebVersion = '2.0.0';
 }

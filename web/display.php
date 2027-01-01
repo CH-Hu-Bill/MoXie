@@ -292,7 +292,11 @@ $menuPct = 24.0;
 $menuCollapsed = false;
 if ($classId !== '') {
     $savedMenuPct = $settings['display_menu_pct_' . $classId] ?? null;
-    if (is_numeric($savedMenuPct)) $menuPct = max(14, min(45, (float)$savedMenuPct));
+    // 2.6.3：菜单栏合理范围收紧为 20%~40%；旧版本/误拖留下的过窄值（如 15%）自动回到默认 24%
+    if (is_numeric($savedMenuPct)) {
+        $savedMenuPct = (float)$savedMenuPct;
+        $menuPct = ($savedMenuPct >= 20 && $savedMenuPct <= 40) ? $savedMenuPct : 24.0;
+    }
     $menuCollapsed = (($settings['display_menu_collapsed_' . $classId] ?? '0') === '1');
 }
 
@@ -324,7 +328,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
         echo json_encode(['success' => false, 'error' => '位置超出范围']);
         exit;
     }
-    if ($menuPctIn !== null && ($menuPctIn < 14 || $menuPctIn > 45)) {
+    if ($menuPctIn !== null && ($menuPctIn < 20 || $menuPctIn > 40)) {
         echo json_encode(['success' => false, 'error' => '菜单宽度超出范围']);
         exit;
     }
@@ -353,7 +357,7 @@ $csrfToken = csrfToken();
 $pageTitle = '展示大屏';
 require 'inc/head.php';
 ?>
-<link rel="stylesheet" href="display.css?v=17">
+<link rel="stylesheet" href="display.css?v=18">
 </head>
 <body>
 <script>
@@ -541,6 +545,6 @@ var DISPLAY_MENU=<?php echo json_encode($menuData, JSON_UNESCAPED_UNICODE | JSON
 })();
 </script>
 <script src="common.js?v=15"></script>
-<script src="display.js?v=27"></script>
+<script src="display.js?v=28"></script>
 </body>
 </html>

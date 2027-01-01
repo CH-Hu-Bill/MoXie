@@ -28,11 +28,25 @@ foreach ($argv as $arg) {
 }
 
 // 单实例锁：避免多个 worker 同时跑满 CPU
+// 注意：Android FUSE / 部分网络盘不支持 flock，失败时要与「已有 worker 持有锁」区分开
 $lockFile = __DIR__ . '/../data/.compress-gallery.lock';
 $lock = @fopen($lockFile, 'c');
-if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
-    fwrite(STDERR, "compress_gallery: another worker is running\n");
-    exit(0);
+$lockHeld = $lock ? @flock($lock, LOCK_EX | LOCK_NB) : false;
+if (!$lockHeld) {
+    $probePath = $lockFile . '.probe-' . getmypid();
+    $probe = @fopen($probePath, 'c');
+    $flockSupported = $probe ? @flock($probe, LOCK_EX | LOCK_NB) : false;
+    if ($probe) {
+        if ($flockSupported) @flock($probe, LOCK_UN);
+        @fclose($probe);
+        @unlink($probePath);
+    }
+    if ($flockSupported) {
+        // 文件系统支持锁但本次拿不到 → 确实已有 worker 在运行
+        fwrite(STDERR, "compress_gallery: another worker is running\n");
+        exit(0);
+    }
+    // 文件系统不支持 flock：降级为无锁运行（单机低并发场景可接受）
 }
 
 // 2.2.x：先把上次中断遗留的 processing 回收成 pending，否则会永久卡在「压缩中」
@@ -54,30 +68,41 @@ foreach ($classes as $classId => $class) {
     $gallery = Database::getClassData($classId, 'gallery');
     if (!is_array($gallery)) $gallery = [];
 
-    // 2.6.0：扫描存量视频编码，自动把 HEVC/H.265 等不兼容视频加入兼容转码队列。
-    // 探测结果写入 video_codec，后续每轮不再重复 ffprobe。
+    // 2.6.0 / 2.6.3：扫描存量视频兼容性，自动把 HEVC/H.265、H.264 High10（10-bit）、
+    // 非 yuv420p、>1080p 或 >30fps 等兼容性差的视频加入兼容转码队列。
+    // video_compat_ver=2 表示已按新规则检查过；旧版本写下的 video_codec 也会重新探测一次。
     $queuedCompat = 0;
     foreach ($gallery as $it) {
         if ((time() - $startTime) > $budget) break;
         if (!is_array($it) || ($it['type'] ?? '') !== 'video') continue;
-        if (($it['compression_status'] ?? '') !== '' || !empty($it['video_codec'])) continue;
+        $st = (string)($it['compression_status'] ?? '');
+        if ($st === 'pending' || $st === 'processing' || $st === 'failed') continue;
+        if ((string)($it['video_compat_ver'] ?? '') === '2') continue;
         $img = (string)($it['image'] ?? '');
         if ($img === '') continue;
         $path = Database::getUploadedImagePath($classId, $img);
         if ($path === null) continue;
-        $codec = galleryCompressProbeCodec($path);
-        if ($codec === '') continue;
+        $info = galleryCompressProbeVideo($path);
+        if (!$info) continue;
+        $compat = galleryVideoCompatibility($info);
         $gid = (string)($it['id'] ?? '');
-        $needQueue = ($codec !== 'h264');
-        Database::updateClassData($classId, 'gallery', function ($latest) use ($gid, $codec, $needQueue) {
+        $needQueue = !$compat['compatible'];
+        Database::updateClassData($classId, 'gallery', function ($latest) use ($gid, $info, $compat, $needQueue) {
             if (!is_array($latest)) return null;
             foreach ($latest as $i => $row) {
                 if (!is_array($row) || (string)($row['id'] ?? '') !== $gid) continue;
-                $latest[$i]['video_codec'] = $codec;
-                if ($needQueue && (string)($row['compression_status'] ?? '') === '') {
+                $latest[$i]['video_codec'] = (string)($info['codec'] ?? '');
+                $latest[$i]['video_profile'] = (string)($info['profile'] ?? '');
+                $latest[$i]['video_pix_fmt'] = (string)($info['pix_fmt'] ?? '');
+                $latest[$i]['video_fps'] = (float)($info['fps'] ?? 0);
+                if ($needQueue) {
                     $latest[$i]['compression_status'] = 'pending';
                     $latest[$i]['compression_quality'] = 88;
                     $latest[$i]['compression_auto'] = '1';
+                    $latest[$i]['compression_note'] = $compat['reason'];
+                    unset($latest[$i]['video_compat_ver']);
+                } else {
+                    $latest[$i]['video_compat_ver'] = '2';
                 }
                 return $latest;
             }
@@ -86,7 +111,7 @@ foreach ($classes as $classId => $class) {
         if ($needQueue) $queuedCompat++;
     }
     if ($queuedCompat > 0) {
-        fwrite(STDOUT, "queued {$queuedCompat} non-h264 video(s) for compatibility transcode\n");
+        fwrite(STDOUT, "queued {$queuedCompat} incompatible video(s) for compatibility transcode\n");
         $gallery = Database::getClassData($classId, 'gallery');
         if (!is_array($gallery)) $gallery = [];
     }
@@ -159,5 +184,5 @@ foreach ($classes as $classId => $class) {
 }
 
 fwrite(STDOUT, "compress_gallery: processed={$processed} failed={$failed}\n");
-flock($lock, LOCK_UN);
-fclose($lock);
+if ($lockHeld) @flock($lock, LOCK_UN);
+if ($lock) @fclose($lock);

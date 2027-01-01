@@ -809,9 +809,12 @@ class Database {
         $filename = bin2hex(random_bytes(16)) . '.mp4';
         $path = $dir . DIRECTORY_SEPARATOR . $filename;
 
-        if (!@copy($tmpPath, $path)) {
-            @unlink($path);
-            throw new RuntimeException('视频保存失败');
+        // 同盘优先 rename（大视频省去一次整文件复制，Windows 同盘时显著减少上传后等待）；跨盘失败再 copy
+        if (!@rename($tmpPath, $path)) {
+            if (!@copy($tmpPath, $path)) {
+                @unlink($path);
+                throw new RuntimeException('视频保存失败');
+            }
         }
         @chmod($path, 0640);
 

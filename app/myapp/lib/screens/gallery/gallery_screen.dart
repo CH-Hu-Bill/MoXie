@@ -2721,7 +2721,9 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
           if (!mounted) return;
           final f = fraction.clamp(0.0, 1.0).toDouble();
           _uploadValue.value = f;
-          _uploadStatus.value = '正在上传：${p.name} · ${(f * 100).round()}%';
+          _uploadStatus.value = f >= 0.999
+              ? '上传完成，正在保存…：${p.name}'
+              : '正在上传：${p.name} · ${(f * 100).round()}%';
         }
 
         if (_api.shouldUseChunkedUpload(sendSize)) {
@@ -2736,6 +2738,11 @@ class GalleryUploadReviewPageState extends State<GalleryUploadReviewPage> {
             compressQuality: p.compressQuality,
             cancelToken: cancelToken,
             onProgress: onUp,
+            onFinishing: () {
+              if (mounted) {
+                _uploadStatus.value = '上传完成，正在保存…：${p.name}';
+              }
+            },
           );
         } else if (p.liveVideo != null) {
           await _api.saveGallery(

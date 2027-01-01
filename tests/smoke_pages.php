@@ -259,6 +259,35 @@ foreach (glob($tmpDir . '/*') ?: [] as $f) @unlink($f);
 @rmdir($tmpDir);
 @unlink($smokeCookie);
 
+// 2.6.3：视频兼容性判定（纯函数回归，不依赖 ffmpeg）
+require_once __DIR__ . '/../web/inc/gallery_compress.php';
+$compatCases = [
+    'H.264 High 10 10-bit 应兼容转码' => [
+        ['codec' => 'h264', 'profile' => 'High 10', 'pix_fmt' => 'yuv420p10le', 'width' => 1920, 'height' => 1080, 'fps' => 59.94], false,
+    ],
+    'H.264 High 8-bit 1080p30 兼容' => [
+        ['codec' => 'h264', 'profile' => 'High', 'pix_fmt' => 'yuv420p', 'width' => 1920, 'height' => 1080, 'fps' => 30], true,
+    ],
+    'HEVC 应兼容转码' => [
+        ['codec' => 'hevc', 'profile' => 'Main', 'pix_fmt' => 'yuv420p10le', 'width' => 1920, 'height' => 1080, 'fps' => 30], false,
+    ],
+    '4K 分辨率应降级' => [
+        ['codec' => 'h264', 'profile' => 'High', 'pix_fmt' => 'yuv420p', 'width' => 3840, 'height' => 2160, 'fps' => 30], false,
+    ],
+    '59.94fps 高帧率应降帧' => [
+        ['codec' => 'h264', 'profile' => 'High', 'pix_fmt' => 'yuv420p', 'width' => 1920, 'height' => 1080, 'fps' => 59.94], false,
+    ],
+];
+foreach ($compatCases as $name => $case) {
+    $compat = galleryVideoCompatibility($case[0]);
+    if ($compat['compatible'] !== $case[1]) {
+        $errors[] = "视频兼容性判定错误（$name）：" . json_encode($compat, JSON_UNESCAPED_UNICODE);
+    }
+}
+if (galleryCompressProfile(88)['edge'] > 1920) {
+    $errors[] = '最高画质档分辨率上限应 ≤1920（避免 1440p 硬解兼容问题）';
+}
+
 // 性能基准（同机同环境测量，不阻断冒烟结论；LW_SKIP_PERF=1 可跳过）
 if (!$errors && function_exists('curl_multi_init') && is_file(__DIR__ . '/perf_benchmark.php') && getenv('LW_SKIP_PERF') !== '1') {
     echo "\n--- 性能基准（当前 PHP 服务进程，同机测量） ---\n";

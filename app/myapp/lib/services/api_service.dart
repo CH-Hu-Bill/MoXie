@@ -748,6 +748,7 @@ class ApiService {
     bool localProcessed = false,
     int compressQuality = 80,
     void Function(double progress)? onProgress,
+    VoidCallback? onFinishing,
     LwCancelToken? cancelToken,
   }) async {
     final chunkSize = _uploadChunkBytes;
@@ -834,6 +835,7 @@ class ApiService {
       final futures = List.generate(workerCount, (_) => worker());
       await Future.wait(futures);
       cancelToken?.throwIfCancelled();
+      onFinishing?.call();
       return await _post(
         'upload_gallery_finish',
         fields: {

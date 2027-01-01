@@ -1347,7 +1347,7 @@ function initMenuDivider() {
     var divider = document.getElementById('menuDivider');
     if (!handle || !divider) return;
     var pointerId = null, downX = 0, startPct = 0, dragging = false, toggleable = false;
-    function clamp(v) { return Math.max(14, Math.min(45, v)); }
+    function clamp(v) { return Math.max(20, Math.min(40, v)); }
     function apply(pct) { root.style.setProperty('--menu-width', pct + '%'); }
     function begin(ev, el, canToggle) {
         if (pointerId !== null) return;
@@ -1363,7 +1363,7 @@ function initMenuDivider() {
     function move(ev) {
         if (pointerId === null || ev.pointerId !== pointerId) return;
         var dx = ev.clientX - downX;
-        if (!dragging && Math.abs(dx) > 4) {
+        if (!dragging && Math.abs(dx) > 6) {
             dragging = true;
             divider.classList.add('dragging');
             handle.classList.add('dragging');

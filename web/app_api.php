@@ -1391,9 +1391,14 @@ switch ($action) {
             appGalleryChunkCleanup($classId, $uid);
             appError('文件超过 1GB 上限', null, 413);
         }
-        $tmp = tempnam(sys_get_temp_dir(), 'lwappchunk');
+        // 临时拼装文件直接放在目标 uploads 目录：随后 saveMp4Image 可同盘 rename，
+        // 避免「临时目录 → 项目目录」跨盘再整文件复制一次（大视频可省数秒到数十秒）
+        $uploadDir = Database::getUploadsDirectory($classId);
+        if (!is_dir($uploadDir) && !@mkdir($uploadDir, 0750, true) && !is_dir($uploadDir)) appError('上传目录不可用');
+        $tmp = @tempnam($uploadDir, '.lwappchunk_');
+        if ($tmp === false) appError('临时文件不可用');
         $out = @fopen($tmp, 'wb');
-        if (!$out) appError('临时文件不可用');
+        if (!$out) { @unlink($tmp); appError('临时文件不可用'); }
         for ($i = 0; $i < $total; $i++) {
             $in = @fopen($dir . DIRECTORY_SEPARATOR . $i . '.part', 'rb');
             if ($in) { stream_copy_to_stream($in, $out); fclose($in); }
@@ -1434,8 +1439,8 @@ switch ($action) {
         appGalleryChunkCleanup($classId, $uid);
         $id = bin2hex(random_bytes(16));
         $user = Database::getUser($userId);
-        // APP 本地压缩成功后带 local_processed=1：服务端不再重复转码/压缩
-        $autoCompat = ($isVideo && reqPost('local_processed') !== '1') ? galleryCompatAfterUpload($classId, $fname) : [];
+        // 2.6.3：无论是否本机压缩过，都探测一次兼容性（High10/超高帧率/超 1080p 等会自动转码）
+        $autoCompat = $isVideo ? galleryCompatAfterUpload($classId, $fname) : [];
         try {
             $res = Database::updateClassData($classId, 'gallery', function($latest) use ($id, $fname, $desc, $liveFile, $isVideo, $isGif, $galleryW, $galleryH, $userId, $user, $autoCompat) {
                 if (!is_array($latest)) $latest = [];
@@ -1456,9 +1461,7 @@ switch ($action) {
                 return $latest;
             });
             if ($res === false) throw new RuntimeException('数据保存失败');
-            if ($isVideo) {
-                try { Database::generateVideoThumb($classId, $fname); } catch (Throwable $e) {}
-            }
+            // 首帧缩略图交给后台任务 / 首次访问 video_thumb.php 时按需生成，避免阻塞上传响应
         } catch (Throwable $e) {
             Database::deleteUploadedImage($classId, $fname);
             if ($liveFile) Database::deleteUploadedImage($classId, $liveFile);
@@ -1538,8 +1541,9 @@ switch ($action) {
 
         $id = bin2hex(random_bytes(16));
         $user = Database::getUser($userId);
-        $autoCompat = ($isMp4 && !$liveFile && reqPost('local_processed') !== '1') ? galleryCompatAfterUpload($classId, $fname) : [];
-        // 首帧缩略图由 CLI 计划任务 cron_gallery_thumbs.php 生成（FPM 无法 exec，此处不内联调用）
+        // 2.6.3：无论是否本机压缩过，都探测一次兼容性（High10/超高帧率/超 1080p 等会自动转码）
+        $autoCompat = ($isMp4 && !$liveFile) ? galleryCompatAfterUpload($classId, $fname) : [];
+        // 首帧缩略图由 CLI 计划任务 cron_gallery_thumbs.php 生成（不在上传请求内同步跑 ffmpeg，避免上传完成前长时间等待）
         try {
             $res = Database::updateClassData($classId, 'gallery', function($latest) use ($id, $fname, $desc, $liveFile, $isMp4, $isGif, $galleryW, $galleryH, $userId, $user, $autoCompat) {
                 if (!is_array($latest)) $latest = [];
@@ -1560,9 +1564,7 @@ switch ($action) {
                 return $latest;
             });
             if ($res === false) throw new RuntimeException('数据保存失败');
-            if ($isMp4) {
-                try { Database::generateVideoThumb($classId, $fname); } catch (Throwable $e) {}
-            }
+            // 首帧缩略图交给后台任务 / 首次访问 video_thumb.php 时按需生成，避免阻塞上传响应
         } catch (Throwable $e) {
             // 写库失败：回滚已落盘的文件与缩略图，避免孤儿文件泄漏
             Database::deleteUploadedImage($classId, $fname);
