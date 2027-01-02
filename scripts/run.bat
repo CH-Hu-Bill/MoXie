@@ -15,4 +15,4 @@ echo  Stop    : Ctrl + C
 echo ==============================================
 
 cd /d "%ROOT%web"
-"%ROOT%runtime\php\php.exe" -S 0.0.0.0:%PORT% router.php
+"%ROOT%runtime\php\php.exe" -d upload_max_filesize=300M -d post_max_size=310M -d memory_limit=256M -d max_execution_time=120 -S 0.0.0.0:%PORT% router.php

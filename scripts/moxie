@@ -19,4 +19,4 @@ if [ "$#" -eq 0 ]; then
     set -- start
 fi
 
-exec "$SCRIPT_DIR/dev.sh" "$@"
+exec bash "$SCRIPT_DIR/dev.sh" "$@"

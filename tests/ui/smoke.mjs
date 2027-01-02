@@ -51,7 +51,8 @@ async function classOf(page, sel) {
 async function dismissFsIfAny(p) {
   if (await p.locator('html.fs-active #fsOverlay').count()) {
     await p.locator('#fsOverlay').click({ force: true });
-    await p.waitForTimeout(120);
+    // 霸屏层淡出 0.3s 后才真正 visibility:hidden，提前点击会被它挡住
+    await p.waitForTimeout(380);
   }
 }
 
@@ -555,6 +556,312 @@ try {
   await page.click('#uploadCancelBtn');
   assertNoConsoleErrors('图集页');
 
+  // ==================== 2.7.0：讲题白板（接入 / 统一顶栏 / 瀑布流 / 搜索定位 / 设置 / 导出） ====================
+  await page.evaluate(() => { try { localStorage.setItem('guide_done', '1'); } catch (e) {} });
+  await page.goto(`${BASE}/whiteboard.php?id=${CID}`, { waitUntil: 'load' });
+  await page.waitForSelector('#scene-gallery', { state: 'visible', timeout: 15000 });
+  const wbTopInfo = await page.evaluate(() => {
+    const bar = document.querySelector('.status-bar');
+    const shell = document.getElementById('wbShell');
+    const r = bar ? bar.getBoundingClientRect() : null;
+    const sr = shell ? shell.getBoundingClientRect() : null;
+    return { barH: r ? Math.round(r.height) : 0, shellTop: sr ? Math.round(sr.top) : -1, docTitle: document.title };
+  });
+  check(wbTopInfo.barH === 52 && wbTopInfo.shellTop === 52, `白板页未正确位于统一顶部栏下方：${JSON.stringify(wbTopInfo)}`);
+  check(await page.locator('.status-bar .back-btn').count() === 1, '白板页缺少统一顶部栏返回按钮');
+  check(await page.locator('.status-bar .announcement, .status-bar .title').count() >= 1, '白板页统一顶部栏未渲染标题/公告');
+  check(await page.locator('.topbar, #btn-back, #top-title').count() === 0, '白板页应只保留站点统一顶部栏，不应再有白板自己的顶部栏');
+  check(await page.locator('#gal-cfg, #btn-set, #cfg-modal').count() === 0, '白板页仍保留旧设置入口/设置弹窗');
+  // 清理本班所有白板卡片（用当前页的 CSRF token）
+  await page.evaluate(async () => {
+    const base = `whiteboard_api.php?action=`;
+    const q = `&class_id=${encodeURIComponent(window.JT_CLASS_ID)}`;
+    const list = await (await fetch(`${base}list${q}`)).json();
+    for (const c of (list.cards || [])) {
+      await fetch(`${base}delete${q}`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.JT_CSRF_TOKEN },
+        body: JSON.stringify({ id: c.id }),
+      });
+    }
+  });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForTimeout(400);
+  check(await page.locator('.gal-card').count() === 0, '白板测试前清理旧卡片失败');
+
+  // 添加弹窗：无 AI 设置入口，直接手写 + 上传图片
+  await page.click('#gal-add');
+  await page.waitForSelector('#add-modal:not(.hidden)');
+  await page.waitForTimeout(250);
+  const addCardStyle = await page.evaluate(() => {
+    const c = document.querySelector('.add-card');
+    const h = document.querySelector('.add-head h2');
+    const cs = c ? getComputedStyle(c) : null;
+    const hs = h ? getComputedStyle(h) : null;
+    return cs ? { bw: cs.borderTopWidth, bg: cs.backgroundColor, hFont: hs ? hs.fontFamily : '', radius: cs.borderTopLeftRadius } : null;
+  });
+  check(addCardStyle && addCardStyle.bw === '3px' && addCardStyle.bg === 'rgb(255, 255, 255)' && /KuaiLe/.test(addCardStyle.hFont),
+    `添加题目弹窗未采用站点弹窗风格：${JSON.stringify(addCardStyle)}`);
+  check(await page.locator('#add-cfg').count() === 0, '白板添加弹窗仍出现「AI 设置」按钮');
+  await page.setInputFiles('#file-img', PHOTO_FIXTURE);
+  await page.waitForFunction(() => !document.getElementById('btn-recognize').disabled);
+  await page.click('#btn-manual');
+  await page.waitForSelector('#rev-text');
+  const wbText = '白板自动化测试：已知直角三角形 $AB=6$，$AC=8$，求斜边 $BC$ 的长。';
+  await page.fill('#rev-text', wbText);
+  // 保留一张配图（取消“没有配图”并双击截取整图），用于验证配图上的笔迹保存
+  await page.click('.nofig-row');
+  await page.waitForFunction(() => { const i = document.getElementById('crop-img'); return i && i.complete && i.naturalWidth > 0; });
+  await page.dblclick('#crop-box');
+  await page.waitForFunction(() => !document.getElementById('fig-result').classList.contains('empty'), null, { timeout: 5000 });
+  await page.click('#rev-go');
+  await page.waitForSelector('#scene-teach:not(.hidden)', { timeout: 15000 });
+  check(await page.locator('.topbar, #btn-back, #top-title').count() === 0, '讲题界面不应再出现第二个顶部栏');
+  check(((await page.locator('#q-title').textContent()) || '').includes('白板自动化测试'), '白板保存后未进入讲题界面');
+  check(((await page.locator('#pageTitle').textContent()) || '').trim() === '讲题中', '讲题中统一顶部栏标题应显示「讲题中」');
+  check(await page.locator('html.fs-active #fsOverlay').count() === 1, '进入讲解某道题时未触发超级霸屏');
+  await dismissFsIfAny(page);
+  // 消息提示样式应与站点一致（白底/铅笔描边/站点标题字体）
+  await page.evaluate(() => { if (window.JT.clearToasts) JT.clearToasts(); });
+  await page.evaluate(() => window.JT.toast('消息样式回归', 'fa-check'));
+  await page.waitForSelector('#toast-container .toast');
+  const wbToastStyle = await page.evaluate(() => {
+    const t = document.querySelector('#toast-container .toast');
+    const cs = t ? getComputedStyle(t) : null;
+    return cs ? { bg: cs.backgroundColor, bw: cs.borderTopWidth, font: cs.fontFamily } : null;
+  });
+  check(wbToastStyle && wbToastStyle.bg === 'rgb(255, 255, 255)' && wbToastStyle.bw === '2px' && /KuaiLe/.test(wbToastStyle.font),
+    `白板消息提示样式未与站点统一：${JSON.stringify(wbToastStyle)}`);
+  await page.evaluate(() => { if (window.JT.clearToasts) JT.clearToasts(); });
+  // 画一笔
+  const wbCanvasBox = await page.locator('#main-canvas').boundingBox();
+  if (wbCanvasBox) {
+    await page.mouse.move(wbCanvasBox.x + 260, wbCanvasBox.y + 180);
+    await page.mouse.down();
+    await page.mouse.move(wbCanvasBox.x + 380, wbCanvasBox.y + 260, { steps: 8 });
+    await page.mouse.up();
+  }
+  await page.waitForTimeout(120);
+  // 配图白板：展开配图并画一笔；新建草稿并画一笔（都应随卡片保存 / 重新进入恢复）
+  await page.waitForSelector('.float-pill.show', { timeout: 5000 });
+  await page.locator('.float-pill.show').first().click();
+  await page.waitForSelector('.float-win[data-kind="figure"]:not(.collapsed)');
+  await page.waitForTimeout(250);
+  const figCanvasBox = await page.locator('.float-win[data-kind="figure"] canvas').boundingBox();
+  if (figCanvasBox) {
+    await page.mouse.move(figCanvasBox.x + 40, figCanvasBox.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(figCanvasBox.x + 120, figCanvasBox.y + 90, { steps: 5 });
+    await page.mouse.up();
+  }
+  await page.waitForTimeout(120);
+  await page.evaluate(() => window.JT.actions.run('draft'));
+  await page.waitForSelector('.float-win[data-kind="draft"]');
+  await page.waitForTimeout(150);
+  const draftCanvasBox = await page.locator('.float-win[data-kind="draft"] canvas').boundingBox();
+  if (draftCanvasBox) {
+    await page.mouse.move(draftCanvasBox.x + 30, draftCanvasBox.y + 30);
+    await page.mouse.down();
+    await page.mouse.move(draftCanvasBox.x + 110, draftCanvasBox.y + 80, { steps: 5 });
+    await page.mouse.up();
+  }
+  await page.waitForTimeout(120);
+  const draftBeforeLeave = await page.evaluate(() => window.JT.floats.draftStates().map((d) => ({ seq: d.seq, els: (d.board.els || []).length })));
+  check(draftBeforeLeave.length === 1 && draftBeforeLeave[0].els > 0, `草稿绘制后未进入待保存状态：${JSON.stringify(draftBeforeLeave)}`);
+  // 函数与几何画板：x^3 在视口外延伸很陡，插入后仍应是平滑曲线（不能因总长采样被压成折线）
+  await page.evaluate(() => window.JT.vector.open('function'));
+  await page.waitForSelector('#gs-modal #gs-plane svg', { timeout: 15000 });
+  await page.waitForTimeout(250);
+  const vectorCardStyle = await page.evaluate(() => {
+    const c = document.querySelector('.gs-card');
+    const cs = c ? getComputedStyle(c) : null;
+    return cs ? { bw: cs.borderTopWidth, bg: cs.backgroundColor } : null;
+  });
+  check(vectorCardStyle && vectorCardStyle.bw === '3px' && vectorCardStyle.bg === 'rgb(255, 255, 255)',
+    `函数与几何弹窗未采用站点弹窗风格：${JSON.stringify(vectorCardStyle)}`);
+  await page.locator('.gs-fn-view').first().click();
+  const fnInput = page.locator('.gs-fn-input').first();
+  await fnInput.fill('x^3');
+  await fnInput.press('Enter');
+  await page.waitForTimeout(300);
+  await page.click('#gs-insert');
+  await page.waitForFunction(() => !document.querySelector('#gs-modal'), null, { timeout: 5000 });
+  const cubicPts = await page.evaluate(() => {
+    const s = window.JT.activeBoard().serialize();
+    return (s.els || []).filter((e) => e.t === 'v').map((e) => (e.p || []).reduce((mx, a) => Math.max(mx, Math.floor(a.length / 2)), 0));
+  });
+  check(cubicPts.some((n) => n >= 20), `x^3 插入后曲线采样点过少（可能变成折线）：${JSON.stringify(cubicPts)}`);
+  await page.click('.status-bar .back-btn');
+  await page.waitForSelector('#scene-gallery:not(.hidden)', { timeout: 10000 });
+  check(await page.locator('html.fs-active #fsOverlay').count() === 1, '从讲题返回白板图集时未触发超级霸屏');
+  check(((await page.locator('#pageTitle').textContent()) || '').trim() === '讲题白板', '返回白板图集后统一顶部栏标题未恢复');
+  await dismissFsIfAny(page);
+  await page.waitForFunction(() => document.querySelectorAll('.gal-card').length === 1, null, { timeout: 10000 });
+  const wbCard = page.locator('.gal-card').first();
+  const wbCardText = (await wbCard.innerText()) || '';
+  check(wbCardText.includes('白板自动化测试'), `白板卡片未显示题干标题：${wbCardText}`);
+  check(wbCardText.includes('有板书'), '白板绘制笔迹后卡片未显示「有板书」');
+  check(await wbCard.locator('.gal-thumb img').count() === 1, '白板卡片封面图未保存/显示');
+  check(await page.locator('#gal-grid .gal-col').count() >= 2, '白板图集在桌面端应使用多列瀑布流布局');
+  const wbCardId = await page.evaluate(async () => {
+    const q = `&class_id=${encodeURIComponent(window.JT_CLASS_ID)}`;
+    const list = await (await fetch(`whiteboard_api.php?action=list${q}`)).json();
+    const card = (list.cards || [])[0] || {};
+    if (!card.image) return '';
+    const img = await fetch(card.image);
+    return img.ok ? (card.id || '') : '';
+  });
+  check(wbCardId !== '', '白板卡片图片保存后无法通过白板图片接口读取');
+  const wbSavedExtra = await page.evaluate(async (id) => {
+    const q = `&class_id=${encodeURIComponent(window.JT_CLASS_ID)}`;
+    const list = await (await fetch(`whiteboard_api.php?action=list${q}`)).json();
+    const sum = (list.cards || []).find((c) => c.id === id) || {};
+    const r = await (await fetch(`whiteboard_api.php?action=get&id=${encodeURIComponent(id)}${q}`)).json();
+    const c = (r && r.card) || {};
+    return {
+      hasFigureInk: !!sum.hasFigureInk,
+      hasDrafts: !!sum.hasDrafts,
+      listLeaksBody: ('figureBoard' in sum) || ('drafts' in sum),
+      figureEls: ((c.figureBoard && c.figureBoard.els) || []).length,
+      drafts: (c.drafts || []).map((d) => ({ seq: d.seq, els: ((d.board && d.board.els) || []).length })),
+    };
+  }, wbCardId);
+  check(!wbSavedExtra.listLeaksBody && wbSavedExtra.hasFigureInk && wbSavedExtra.hasDrafts,
+    `白板列表未正确标记/隐藏草稿与配图笔迹：${JSON.stringify(wbSavedExtra)}`);
+  check(wbSavedExtra.figureEls > 0 && wbSavedExtra.drafts.length === 1 && wbSavedExtra.drafts[0].els > 0,
+    `配图笔迹或草稿未随卡片保存：${JSON.stringify(wbSavedExtra)}`);
+  await page.screenshot({ path: 'test-results/whiteboard-gallery.png' }).catch(() => {});
+
+  // 自定义「删除」按钮：先测搜索定位，再回来删除
+  await page.goto(`${BASE}/main.php?id=${CID}`, { waitUntil: 'load' });
+  await page.fill('#searchInput', '白板自动化测试');
+  await page.click('button:has-text("搜索")');
+  await page.waitForSelector('#searchResults.active .sr-group:has-text("讲题白板") .sr-item', { timeout: 10000 });
+  check(((await page.locator('#searchResults').innerText()) || '').includes('白板自动化测试'), '主页全局搜索未显示讲题白板结果');
+  await Promise.all([
+    page.waitForURL(/whiteboard\.php\?id=.*highlight=/, { timeout: 10000 }),
+    page.locator('#searchResults .sr-group:has-text("讲题白板") .sr-item').first().click(),
+  ]);
+  await page.waitForSelector('.gal-card.search-highlight', { timeout: 10000 });
+  check(await page.locator('.gal-card.search-highlight').count() === 1, '从主页搜索跳转白板后未高亮定位卡片');
+  await dismissFsIfAny(page);
+  check(await page.locator('.gal-card.search-highlight').count() === 1, '关闭超级霸屏公告不应取消搜索高亮');
+  await page.locator('.gal-title h1').click();
+  check(await page.locator('.gal-card.search-highlight').count() === 0, '用户进行任何操作后未取消搜索高亮');
+  // 验证统一顶栏“返回”在讲题中先保存回白板图集（再点一次才回班级主界面）
+  const boardBefore = await page.evaluate(async (id) => {
+    const q = `&class_id=${encodeURIComponent(window.JT_CLASS_ID)}`;
+    const r = await (await fetch(`whiteboard_api.php?action=get&id=${encodeURIComponent(id)}${q}`)).json();
+    return ((r.card && r.card.board && r.card.board.els) || []).length;
+  }, wbCardId);
+  await page.locator('.gal-card').first().click();
+  await page.waitForSelector('#scene-teach:not(.hidden)', { timeout: 10000 });
+  check(await page.locator('html.fs-active #fsOverlay').count() === 1, '再次进入讲解某道题时未触发超级霸屏');
+  await dismissFsIfAny(page);
+  const wbRestored = await page.evaluate(() => ({
+    drafts: window.JT.floats.draftStates().map((d) => ({ seq: d.seq, els: (d.board.els || []).length })),
+    figureEls: ((window.JT.floats.figureState() || {}).els || []).length,
+    draftWins: document.querySelectorAll('.float-win[data-kind="draft"]').length,
+  }));
+  check(wbRestored.drafts.length === 1 && wbRestored.drafts[0].els > 0 && wbRestored.draftWins === 1,
+    `重新进入讲题后草稿未恢复：${JSON.stringify(wbRestored)}`);
+  check(wbRestored.figureEls > 0, `重新进入讲题后配图笔迹未恢复：${JSON.stringify(wbRestored)}`);
+  // 收起恢复的草稿浮窗，避免挡住主画板
+  const draftMinBtn = page.locator('.float-win[data-kind="draft"] [data-act="min"]');
+  if (await draftMinBtn.count()) {
+    await draftMinBtn.first().click();
+    await page.waitForTimeout(120);
+  }
+  const wbCanvasBox2 = await page.locator('#main-canvas').boundingBox();
+  if (wbCanvasBox2) {
+    await page.mouse.move(wbCanvasBox2.x + 300, wbCanvasBox2.y + 300);
+    await page.mouse.down();
+    await page.mouse.move(wbCanvasBox2.x + 430, wbCanvasBox2.y + 360, { steps: 6 });
+    await page.mouse.up();
+  }
+  await page.waitForTimeout(120);
+  await page.click('.status-bar .back-btn');
+  await page.waitForSelector('#scene-gallery:not(.hidden)', { timeout: 10000 });
+  await page.waitForFunction(() => document.querySelectorAll('.gal-card').length === 1, null, { timeout: 10000 });
+  check(await page.locator('html.fs-active #fsOverlay').count() === 1, '从讲题返回白板图集时未触发超级霸屏');
+  await dismissFsIfAny(page);
+  await Promise.all([
+    page.waitForURL(/main\.php\?id=/, { timeout: 10000 }),
+    page.click('.status-bar .back-btn'),
+  ]);
+  let fsBackMain = false;
+  try {
+    await page.waitForSelector('html.fs-active #fsOverlay', { timeout: 5000 });
+    fsBackMain = true;
+  } catch (e) {}
+  check(fsBackMain, '从白板图集返回班级主界面时未触发超级霸屏');
+  await dismissFsIfAny(page);
+  const boardAfterCount = await page.evaluate(async ({ id, cid }) => {
+    const r = await fetch(`whiteboard_api.php?action=get&id=${encodeURIComponent(id)}&class_id=${encodeURIComponent(cid)}`);
+    const j = await r.json().catch(() => ({}));
+    return ((j.card && j.card.board && j.card.board.els) || []).length;
+  }, { id: wbCardId, cid: CID });
+  check(boardAfterCount > boardBefore, `统一顶栏返回在讲题界面未保存新笔迹（板书元素 ${boardBefore} → ${boardAfterCount}）`);
+  // 重新进白板删除卡片
+  await page.goto(`${BASE}/whiteboard.php?id=${CID}`, { waitUntil: 'load' });
+  await page.waitForSelector('.gal-card');
+  await wbCard.hover().catch(() => {});
+  await page.locator('.gal-card .gal-del').first().click();
+  await page.waitForSelector('.gmodal-ov.open');
+  const confirmStyle = await page.evaluate(() => {
+    const m = document.querySelector('.gmodal-ov.open .gmodal');
+    const h = document.querySelector('.gmodal-ov.open h4');
+    const btn = document.querySelector('.gmodal-ov.open [data-x="ok"]');
+    const ms = m ? getComputedStyle(m) : null;
+    const hs = h ? getComputedStyle(h) : null;
+    const bs = btn ? getComputedStyle(btn) : null;
+    return ms ? { bw: ms.borderTopWidth, bg: ms.backgroundColor, hFont: hs ? hs.fontFamily : '', btnBg: bs ? bs.backgroundColor : '' } : null;
+  });
+  check(confirmStyle && confirmStyle.bw === '3px' && confirmStyle.bg === 'rgb(255, 255, 255)' && /KuaiLe/.test(confirmStyle.hFont),
+    `确认弹窗未采用站点弹窗风格：${JSON.stringify(confirmStyle)}`);
+  await page.locator('.gmodal-ov.open [data-x="ok"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.gal-card').length === 0, null, { timeout: 10000 });
+  check(await page.locator('.gal-card').count() === 0, '白板卡片删除失败');
+
+  // 班级设置：AI与智能展示 + 讲题白板快捷手势
+  await page.goto(`${BASE}/settings.php?id=${CID}`, { waitUntil: 'load' });
+  check(await page.locator('#stNavList .st-nav[data-group="ai"]').count() === 1, '设置页缺少「AI与智能展示」分区入口');
+  check(await page.locator('#stNavList .st-nav[data-group="whiteboard"]').count() === 1, '设置页缺少「讲题白板」分区入口');
+  const basicCardTexts = await page.locator('.st-card[data-group="basic"]').allInnerTexts();
+  check(basicCardTexts.some((t) => t.includes('讲题白板为独立全屏画布，不随此处字号缩放')), '字号设置处缺少白板不随字号缩放的提醒');
+  await page.click('#stNavList .st-nav[data-group="ai"]');
+  await page.waitForTimeout(150);
+  const aiCardText = (await page.locator('.st-card[data-group="ai"]').innerText()) || '';
+  check(aiCardText.includes('AI 与智能展示') && aiCardText.includes('AI 配置状态'), 'AI与智能展示分区内容缺失');
+  check(aiCardText.includes('文字类 AI 功能') && aiCardText.includes('图片识别类 AI 功能'), 'AI与智能展示缺少可用功能清单');
+  check(aiCardText.includes('讲题白板 · AI 识题') && aiCardText.includes('作业 · 手写 AI 转文本') && aiCardText.includes('饿了么 · 菜单 AI 识图'), 'AI功能清单缺少视觉类功能');
+  check(await page.locator('.st-card[data-group="ai"] input').count() === 0, 'AI与智能展示不应暴露可编辑的 AI 配置项');
+  await page.click('#stNavList .st-nav[data-group="whiteboard"]');
+  await page.waitForTimeout(150);
+  check(await page.locator('#wbHand3, #wbHand4, #wbHand5, #wbSpreadSeg, #wbLongPress, #wbLongPressMsSeg').count() === 6, '讲题白板快捷手势设置控件缺失');
+  await page.selectOption('#wbHand3', 'redo');
+  await page.click('#wbSpreadSeg .ai-seg-btn[data-value="0.35"]');
+  await page.click('#stSaveBtn');
+  await page.waitForFunction(() => /设置已保存/.test(document.getElementById('toast')?.textContent || ''), null, { timeout: 10000 });
+  await page.reload({ waitUntil: 'load' });
+  await page.click('#stNavList .st-nav[data-group="whiteboard"]');
+  check((await page.inputValue('#wbHand3')) === 'redo' && (await page.inputValue('#wbSpread')) === '0.35', '讲题白板快捷手势设置保存后未持久化');
+  await page.goto(`${BASE}/whiteboard.php?id=${CID}`, { waitUntil: 'load' });
+  const wbGestures = await page.evaluate(() => window.JT_GESTURES || null);
+  check(wbGestures && wbGestures.hands && wbGestures.hands['3'] === 'redo' && Number(wbGestures.spread) === 0.35, `白板页未读取班级设置中的手势配置：${JSON.stringify(wbGestures)}`);
+  // 恢复默认手势，避免影响后续/重复执行
+  await page.goto(`${BASE}/settings.php?id=${CID}#whiteboard`, { waitUntil: 'load' });
+  await page.selectOption('#wbHand3', 'wheel');
+  await page.click('#wbSpreadSeg .ai-seg-btn[data-value="0.5"]');
+  await page.click('#stSaveBtn');
+  await page.waitForFunction(() => /设置已保存/.test(document.getElementById('toast')?.textContent || ''), null, { timeout: 10000 });
+
+  // 超级导出包含讲题白板选项
+  await page.goto(`${BASE}/export.php?id=${CID}`, { waitUntil: 'load' });
+  check(await page.locator('input[name="groups[]"][value="whiteboard"]').count() === 1, '超级导出缺少「讲题白板」选项');
+  assertNoConsoleErrors('讲题白板');
+
   // ==================== 展示大屏 ====================
   await page.goto(`${BASE}/display.php?id=${CID}`, { waitUntil: 'load' });
   await page.waitForTimeout(1500);
@@ -991,4 +1298,4 @@ if (failures.length) {
   for (const f of failures) console.error('  - ' + f);
   process.exit(1);
 }
-console.log('✓ UI 回归通过：作业页/默写记录/设置页/图集/展示大屏均正常');
+console.log('✓ UI 回归通过：作业页/默写记录/设置页/图集/讲题白板/展示大屏均正常');

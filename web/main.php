@@ -21,6 +21,7 @@
  */
 require_once 'inc/db.php';
 require_once 'inc/security.php';
+require_once 'inc/whiteboard.php';
 $csrfToken = csrfToken(); // CSRF令牌，供前端POST使用
 $classId = reqGet('id');
 if (!$classId) { header('Location: index.php'); exit; }
@@ -226,12 +227,16 @@ if (isset($_POST['action']) && $_POST['action'] === 'search_all') {
         ];
     }
 
+    // 5) 讲题白板：按标题 / AI 转化后的题干 / 首行摘要搜索
+    $whiteboardResults = whiteboardSearch($classId, $query, 20);
+
     echo json_encode(['success' => true, 'data' => [
         // words 支持 words_offset 分页：搜索下拉"查看更多单词"逐批就地加载（不再跳转单词库）
         'words' => ['items' => array_slice($wordResults, $wordsOffset, 10), 'total' => count($wordResults), 'has_more' => ($wordsOffset + 10) < count($wordResults)],
         'pending_tasks' => ['items' => array_slice($pendingResults, 0, 10), 'total' => count($pendingResults), 'has_more' => count($pendingResults) > 10],
         'history_tasks' => ['items' => array_slice($historyResults, 0, 10), 'total' => count($historyResults), 'has_more' => count($historyResults) > 10],
         'gallery' => ['items' => array_slice($galleryResults, 0, 20), 'total' => count($galleryResults), 'has_more' => count($galleryResults) > 20],
+        'whiteboard' => $whiteboardResults,
     ]]); exit;
 }
 
@@ -269,7 +274,7 @@ require 'inc/header.php';
 
     <div style="max-width:600px;margin:0 auto 28px;position:relative;z-index:2001;">
         <div style="display:flex;gap:8px;position:relative;z-index:2001;">
-            <input type="text" id="searchInput" class="input" placeholder="搜索知识库、任务、图集..." onkeydown="if(event.key==='Enter')doSearch()" onfocus="onSearchFocus()" style="flex:1;">
+            <input type="text" id="searchInput" class="input" placeholder="搜索知识库、任务、图集、讲题白板..." onkeydown="if(event.key==='Enter')doSearch()" onfocus="onSearchFocus()" style="flex:1;">
             <button class="btn btn-primary" onmousedown="searchSuppressDismiss=true" onclick="doSearch()">搜索</button>
         </div>
         <div class="search-results" id="searchResults"></div>
@@ -337,6 +342,11 @@ require 'inc/header.php';
             <div class="title">班级图集</div>
             <div class="desc">图片记录与画廊</div>
         </div>
+        <div class="card menu-card" onclick="showOkOverlayThen('whiteboard.php?id=<?php echo $classId; ?>')">
+            <div class="icon"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--pencil)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7.5 12.5l3-3 2.5 2.5 3.5-4"/></svg></div>
+            <div class="title">讲题白板</div>
+            <div class="desc">白板讲题 · 图集与板书</div>
+        </div>
         <div class="card menu-card" onclick="showOkOverlayThen('display.php?id=<?php echo $classId; ?>')">
             <div class="icon"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--pencil)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></div>
             <div class="title">展示大屏</div>
@@ -394,7 +404,8 @@ require 'inc/header.php';
                 search: '<circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>',
                 star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
                 note: '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/>',
-                camera: '<path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/>'
+                camera: '<path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/>',
+                whiteboard: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7.5 12.5l3-3 2.5 2.5 3.5-4"/>'
             };
             var s = size || 16;
             return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:' + Math.round(-s / 4) + 'px">' + (paths[name] || '') + '</svg>';
@@ -471,6 +482,20 @@ require 'inc/header.php';
                 + '<img src="'+escHtml2(g.thumb_url)+'" alt="" loading="lazy" style="width:44px;height:44px;object-fit:cover;border:2px solid var(--pencil);border-radius:8px;flex:0 0 44px;">'
                 + '<span style="min-width:0;"><span class="word" style="display:block;white-space:normal;">'+escHtml2(g.description)+'</span>'
                 + '<span class="meaning">'+(g.is_video ? '视频 / 实况' : '图片')+' · '+escHtml2(g.uploaded_at||'')+'</span></span></span>'
+                + '<span class="arrow">›</span></div>';
+        }
+
+        function srWhiteboardItemHtml(w) {
+            const thumb = w.image_url
+                ? '<img src="'+escHtml2(w.image_url)+'" alt="" loading="lazy" style="width:44px;height:44px;object-fit:cover;border:2px solid var(--pencil);border-radius:8px;flex:0 0 44px;">'
+                : '<span style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;border:2px solid var(--pencil);border-radius:8px;background:var(--white);color:#b8b0a3;flex:0 0 44px;">'+iconSvg('whiteboard', 20)+'</span>';
+            const meta = (w.has_ink ? '有板书' : '手写题') + (w.updated_at ? ' · ' + w.updated_at : '');
+            return '<div class="sr-item" onclick="showOkOverlayThen(\'whiteboard.php?id='+classId+'&highlight='+encodeURIComponent(w.id)+'\')">'
+                + '<span style="display:flex;align-items:center;gap:10px;min-width:0;">'
+                + thumb
+                + '<span style="min-width:0;"><span class="word" style="display:block;white-space:normal;">'+escHtml2(w.title || '未命名题目')+'</span>'
+                + '<span class="meaning">'+escHtml2(w.snippet || '')+'</span>'
+                + '<span class="meaning" style="font-size:13px;color:#999;">'+escHtml2(meta)+'</span></span></span>'
                 + '<span class="arrow">›</span></div>';
         }
 
@@ -565,7 +590,13 @@ require 'inc/header.php';
                     if (data.gallery.has_more) html += '<div class="sr-more" onclick="showOkOverlayThen(\'gallery.php?id='+classId+'\')">查看更多图集 →</div>';
                     html += '</div>';
                 }
-                if (data.words.total === 0 && data.pending_tasks.total === 0 && data.history_tasks.total === 0 && (!data.gallery || data.gallery.total === 0)) {
+                if (data.whiteboard && data.whiteboard.total > 0) {
+                    html += '<div class="sr-group"><div class="sr-group-title">' + iconSvg('whiteboard') + ' 讲题白板 (' + data.whiteboard.total + '条)</div>';
+                    html += data.whiteboard.items.map(srWhiteboardItemHtml).join('');
+                    if (data.whiteboard.has_more) html += '<div class="sr-more" onclick="showOkOverlayThen(\'whiteboard.php?id='+classId+'\')">查看更多讲题白板 →</div>';
+                    html += '</div>';
+                }
+                if (data.words.total === 0 && data.pending_tasks.total === 0 && data.history_tasks.total === 0 && (!data.gallery || data.gallery.total === 0) && (!data.whiteboard || data.whiteboard.total === 0)) {
                     html = '<div class="sr-empty">未找到匹配"'+escHtml2(q)+'"的结果</div>';
                 }
                 res.innerHTML = html;

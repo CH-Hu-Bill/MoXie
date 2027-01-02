@@ -43,8 +43,8 @@ if ($deny) {
     return true;
 }
 
-// 字体/第三方库：长缓存（内容不变），避免每个页面重复下载 5MB+ 字体导致加载慢
-if ($path !== '/' && is_file(__DIR__ . $path) && preg_match('#^/(fonts|lib)/#', $path)) {
+// 字体/第三方库/讲题白板静态资源：长缓存（内容不变），避免每个页面重复下载大文件导致加载慢
+if ($path !== '/' && is_file(__DIR__ . $path) && preg_match('#^/(fonts|lib|whiteboard)/#', $path)) {
     $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
     $mimes = [
         'ttf' => 'font/ttf', 'otf' => 'font/otf', 'woff' => 'font/woff', 'woff2' => 'font/woff2',

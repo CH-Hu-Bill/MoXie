@@ -781,6 +781,37 @@ class AIClient
     }
 
     /**
+     * 2.7.0 讲题白板：识题（沿用本班管理员配置的 AI）。
+     * 前端负责给图片叠网格；服务端返回模型原始文本，由前端按既有逻辑解析 JSON / bbox / 裁剪。
+     *
+     * @return array{success:bool,content?:string,error?:string}
+     */
+    public static function recognizeWhiteboard($classId, $dataUrl)
+    {
+        $cfg = self::getConfig($classId);
+        if ($cfg === null) {
+            return ['success' => false, 'error' => '本班还没有配置 AI，请联系管理员在后台「AI 配置」中填写接口地址、密钥和模型；也可以点「直接写」手动输入题目'];
+        }
+        if (self::visionCapability($classId) === false) {
+            return ['success' => false, 'error' => '当前班级配置的 AI 模型不支持图片识别（视觉能力），请联系管理员在后台「AI 配置」中更换支持视觉的模型，或点「直接写」手动输入题目'];
+        }
+        $prompt =
+            "你是题目数字化助手。请仔细阅读这张来自练习册/试卷的图片，输出**严格 JSON**（不要 markdown 代码块，不要任何解释）：\n" .
+            "{\"title\":\"题目类型或简短标题\",\"text\":\"完整题目正文\",\"figure\":{\"present\":true,\"bbox\":{\"x\":0.12,\"y\":0.42,\"w\":0.36,\"h\":0.28},\"caption\":\"配图内容一句话\"}}\n" .
+            "规则：\n" .
+            "1. text：完整抄录题干（含题号、选项、括号），不要抄配图内部的标注文字，不要自行解题；数学公式一律用 LaTeX 行内写法 $...$，例如 $\\frac{1}{2}x^2+3x-1=0$。段落之间用 \\n 分隔。\n" .
+            "2. bbox：题目中「配图」的包围盒，归一化到 0~1，原点在图片左上角。图片上叠加了 10% 间隔的红色网格并标注了 0.1~0.9 的刻度，请借助网格定位，宁可略大不要截断。\n" .
+            "3. 如果整道题没有配图（没有几何图、函数图、表格图、示意图），输出 \"figure\":{\"present\":false}。\n" .
+            "4. 若图片里有多道题，只处理最完整、最靠上的那一题。\n" .
+            "5. 看不清的字用 □ 代替，不要编造。\n" .
+            "6. 严格 JSON：所有键名和字符串值必须使用英文双引号；字符串内的双引号写成 \\\"，换行写成 \\n，反斜杠写成 \\\\；不得出现尾随逗号、注释或未转义控制字符。\n" .
+            "7. 只能输出一个合法 JSON 对象，不要在 JSON 前后输出任何解释或 Markdown 代码块。";
+        $r = self::callVisionConfig($cfg, $dataUrl, $prompt, 4096, 120);
+        if (empty($r['success'])) return $r;
+        return ['success' => true, 'content' => (string)($r['content'] ?? '')];
+    }
+
+    /**
      * 宽松 JSON 解析：兼容模型偶尔返回的代码块围栏、前后说明文字、尾逗号、
      * 字符串内未转义换行/制表符等不符合严格 JSON 的输出。
      *

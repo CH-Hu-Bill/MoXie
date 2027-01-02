@@ -1,0 +1,174 @@
+/* ============================================================
+   手绘基座：重置 / 纸面纹理 / 按钮 / 输入框 / 卡片 / 弹窗 / toast / 滑块
+   规则来自 风格.md：无直线、硬偏移阴影、手写字体、轻微歪斜
+   ============================================================ */
+*,*::before,*::after{ box-sizing:border-box; }
+html,body{
+  margin:0; padding:0; width:100%; height:100%;
+  background-color:var(--paper);
+  background-image:var(--paper-dots);
+  background-size:24px 24px;
+  color:var(--ink);
+  font-family:var(--font-body);
+  font-size:18px;
+  -webkit-font-smoothing:antialiased;
+  -webkit-tap-highlight-color:transparent;
+  overflow:hidden;
+}
+button,input,textarea,select{ font-family:inherit; color:inherit; }
+button{ outline:none; cursor:pointer; }
+img{ display:block; }
+.hidden{ display:none !important; }
+h1,h2,h3,h4{ font-family:var(--font-head); font-weight:700; margin:0; line-height:1.2; }
+p{ margin:0; }
+
+/* ---------- 手绘按钮 ---------- */
+.gb-btn{
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  min-height:46px; padding:8px 20px;
+  font-family:var(--font-body); font-size:20px; line-height:1.1;
+  color:var(--ink); background:var(--paper-2);
+  border:3px solid var(--border);
+  border-radius:var(--wobbly-pill);
+  box-shadow:var(--shadow);
+  cursor:pointer; user-select:none;
+  transition:transform var(--t-fast) var(--e-out), box-shadow var(--t-fast) var(--e-out), background-color var(--t-fast), color var(--t-fast);
+  white-space:nowrap;
+}
+.gb-btn i{ font-size:.9em; }
+.gb-btn:hover{ background:var(--accent); color:#fff; box-shadow:var(--shadow-sm); transform:translate(2px,2px); }
+.gb-btn:active{ background:var(--accent); color:#fff; box-shadow:none; transform:translate(4px,4px); }
+.gb-btn.primary{ background:var(--sticky); }
+.gb-btn.primary:hover,.gb-btn.primary:active{ background:var(--accent); color:#fff; }
+.gb-btn.secondary{ background:var(--muted); }
+.gb-btn.secondary:hover,.gb-btn.secondary:active{ background:var(--blue); color:#fff; }
+.gb-btn.danger{ background:#fff; color:var(--accent); border-color:var(--accent); box-shadow:4px 4px 0 0 var(--accent); }
+.gb-btn.danger:hover,.gb-btn.danger:active{ background:var(--accent); color:#fff; }
+.gb-btn.big{ min-height:54px; font-size:22px; padding:10px 26px; }
+.gb-btn.sm{ min-height:36px; padding:4px 14px; font-size:16px; border-width:2.5px; box-shadow:var(--shadow-sm); }
+.gb-btn:disabled{ opacity:.45; cursor:not-allowed; transform:none; box-shadow:none; }
+.gb-btn:disabled:hover{ background:var(--paper-2); color:var(--ink); }
+
+/* 手绘圆形图标按钮（悬停填红、按下压平） */
+.gb-icon{
+  width:40px; height:40px; min-height:0; padding:0;
+  border-radius:var(--blob);
+  font-size:17px;
+  border-width:2.5px;
+  box-shadow:var(--shadow-sm);
+  background:var(--paper-2);
+}
+.gb-icon:hover{ background:var(--accent); color:#fff; box-shadow:none; transform:translate(2px,2px) rotate(-4deg); }
+.gb-icon:active{ background:var(--accent); color:#fff; box-shadow:none; transform:translate(2px,2px) scale(.94); }
+
+/* ---------- 手绘输入框 ---------- */
+.g-field{
+  width:100%; display:block;
+  padding:10px 14px;
+  font-family:var(--font-body); font-size:19px; line-height:1.45;
+  color:var(--ink); background:var(--paper-2);
+  border:2.5px solid var(--border);
+  border-radius:var(--wobbly-sm);
+  outline:none; resize:vertical;
+  transition:border-color var(--t-fast), box-shadow var(--t-fast);
+}
+.g-field::placeholder{ color:rgba(45,45,45,.38); }
+.g-field:focus{ border-color:var(--blue); box-shadow:0 0 0 3px rgba(45,93,161,.18); }
+
+/* ---------- 手绘卡片：白底 + 歪斜边 + 轻投影 ---------- */
+.g-card{
+  position:relative;
+  background:var(--paper-2);
+  border:2.5px solid var(--border);
+  border-radius:var(--wobbly-md);
+  box-shadow:var(--shadow-soft);
+}
+/* 胶带装饰 */
+.tape{
+  position:absolute; top:-11px; left:50%; width:74px; height:22px;
+  margin-left:-37px; z-index:2; pointer-events:none;
+  background:rgba(190,184,168,.55);
+  border-left:2px dashed rgba(45,45,45,.12);
+  border-right:2px dashed rgba(45,45,45,.12);
+  transform:rotate(-3deg);
+}
+/* 图钉装饰 */
+.tack{
+  position:absolute; top:-9px; left:50%; width:18px; height:18px; margin-left:-9px; z-index:2; pointer-events:none;
+  background:var(--accent); border:2px solid var(--ink);
+  border-radius:50% 46% 52% 48% / 48% 52% 46% 52%;
+  box-shadow:2px 2px 0 0 rgba(45,45,45,.35);
+}
+.tack::after{ content:''; position:absolute; left:4px; top:3px; width:5px; height:5px; border-radius:50%; background:rgba(255,255,255,.7); }
+
+/* 便签标签 */
+.tag-note{
+  display:inline-block; padding:2px 10px 1px;
+  font-family:var(--font-head); font-weight:700; font-size:14px;
+  background:var(--sticky); border:2px solid var(--border);
+  border-radius:10px 22px 12px 20px / 20px 12px 22px 10px;
+  transform:rotate(-2deg);
+}
+
+/* 波浪下划线标题 */
+.wavy{
+  text-decoration:underline;
+  text-decoration-style:wavy;
+  text-decoration-color:var(--accent);
+  text-decoration-thickness:2.5px;
+  text-underline-offset:5px;
+}
+
+/* ---------- 弹窗（手绘纸卡） ---------- */
+.gmodal-ov{
+  position:fixed; inset:0; z-index:9000;
+  display:flex; align-items:center; justify-content:center; padding:16px;
+  background:rgba(45,45,45,.38);
+  opacity:0; transition:opacity var(--t-base);
+}
+.gmodal-ov.open{ opacity:1; }
+.gmodal{
+  position:relative; width:min(440px,100%);
+  padding:26px 26px 20px;
+  background:var(--paper-2);
+  border:3px solid var(--border);
+  border-radius:var(--wobbly-md);
+  box-shadow:var(--shadow-lg);
+  text-align:center; color:var(--ink);
+  transform:translateY(14px) rotate(-.6deg) scale(.96);
+  transition:transform var(--t-base) var(--e-spring);
+  max-height:calc(100vh - 32px); overflow:auto;
+}
+.gmodal-ov.open .gmodal{ transform:rotate(-.6deg); }
+.gmodal h4{ font-size:28px; margin-bottom:8px; }
+.gmodal p{ font-size:18px; line-height:1.5; color:var(--ink-soft); margin-bottom:16px; }
+.gm-actions{ display:flex; gap:12px; justify-content:center; margin-top:14px; }
+.gm-actions .gb-btn{ flex:1; max-width:180px; }
+
+/* ---------- toast ---------- */
+#toast-container{
+  position:fixed; top:66px; left:50%; transform:translateX(-50%);
+  z-index:20000; display:flex; flex-direction:column; align-items:center;
+  pointer-events:none; width:max-content; max-width:92vw;
+}
+.toast{
+  display:flex; align-items:center; gap:8px;
+  margin-bottom:8px; padding:9px 18px;
+  font-family:var(--font-body); font-size:19px; line-height:1.25;
+  color:var(--ink); background:var(--sticky);
+  border:2.5px solid var(--border);
+  border-radius:var(--wobbly-pill);
+  box-shadow:var(--shadow-sm);
+  animation:toastIn .28s var(--e-spring) forwards;
+}
+.toast i{ color:var(--ink); }
+.toast.error{ background:#ffe3e0; border-color:var(--accent); }
+.toast.error i{ color:var(--accent); }
+.toast.out{ animation:toastOut .24s ease forwards; }
+@keyframes toastIn{ from{ opacity:0; transform:translateY(-14px) rotate(-2deg) scale(.9); } to{ opacity:1; transform:none; } }
+@keyframes toastOut{ to{ opacity:0; transform:translateY(-12px) scale(.94); } }
+
+/* ---------- 通用动效 ---------- */
+@keyframes jiggle{ 0%,100%{ transform:rotate(-1.2deg); } 50%{ transform:rotate(1.2deg); } }
+@keyframes popIn{ from{ opacity:0; transform:scale(.86) rotate(-2deg); } to{ opacity:1; transform:none; } }
+@keyframes spin{ to{ transform:rotate(360deg); } }

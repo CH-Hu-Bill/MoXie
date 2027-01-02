@@ -23,6 +23,8 @@ require_once 'inc/db.php';
 require_once 'inc/security.php';
 require_once 'inc/net.php';
 require_once 'inc/music.php';
+require_once 'inc/whiteboard.php';
+require_once 'inc/api.php';
 $csrfToken = csrfToken(); // CSRF令牌，供前端POST使用
 $classId = reqGet('id');
 if (!$classId) { header('Location: index.php'); exit; }
@@ -88,6 +90,19 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_settings') {
         // 清掉旧版键，避免清空后又被旧值回退出来
         unset($settings['folia_url_' . $classId]);
     }
+    // 讲题白板快捷手势（按班级；非法值由 whiteboardNormalizeGestures 回退默认）
+    if (isset($_POST['wb_gestures_present'])) {
+        $settings['whiteboard_gestures_' . $classId] = whiteboardNormalizeGestures([
+            'hands' => [
+                '3' => reqPost('wb_hand_3'),
+                '4' => reqPost('wb_hand_4'),
+                '5' => reqPost('wb_hand_5'),
+            ],
+            'spread' => reqPost('wb_spread'),
+            'longPress' => reqPost('wb_long_press') === '1',
+            'longPressMs' => reqPost('wb_long_press_ms'),
+        ]);
+    }
     Database::saveSettings($settings);
     header('Content-Type: application/json');
     echo json_encode(['success' => true]);
@@ -112,6 +127,48 @@ $enFont = (($settings['font_' . $classId] ?? '') === 'andika') ? 'andika' : '';
 $mindmapMode = ($settings['mindmap_' . $classId] ?? '1') !== '0';
 // 音乐播放器地址（按班级；空=未配置）
 $classMusicUrl = music_get_class_url($classId);
+// 讲题白板快捷手势（按班级共享）
+$wbGestures = whiteboardGetGestures($classId);
+$wbActions = [
+    'wheel'  => '召唤轮盘',
+    'eraser' => '临时橡皮（按住擦）',
+    'undo'   => '撤销一步',
+    'redo'   => '重做一步',
+    'clear'  => '清空当前区域',
+    'fit'    => '复位视图',
+    'draft'  => '新建草稿',
+    'figure' => '配图开 / 关',
+    'none'   => '不做任何事',
+];
+// AI 与智能展示（只读状态；密钥绝不输出到班级页面）
+$aiConfigured = AIClient::isConfigured($classId);
+$aiRawCfg = is_array($settings['ai_' . $classId] ?? null) ? $settings['ai_' . $classId] : null;
+$aiProviderLabel = $aiRawCfg && (($aiRawCfg['provider'] ?? '') === 'anthropic') ? 'Anthropic 协议' : 'OpenAI 兼容协议';
+$aiModelName = $aiRawCfg ? trim((string)($aiRawCfg['model'] ?? '')) : '';
+$aiVision = $aiConfigured ? AIClient::visionCapability($classId) : false; // true / false / null(未确认)
+if (!$aiConfigured) {
+    $aiVisionState = 'none';
+    $aiVisionLabel = '未配置 AI';
+} elseif ($aiVision === true) {
+    $aiVisionState = 'yes';
+    $aiVisionLabel = '支持图片识别';
+} elseif ($aiVision === false) {
+    $aiVisionState = 'no';
+    $aiVisionLabel = '不支持图片识别（纯文本模型）';
+} else {
+    $aiVisionState = 'unknown';
+    $aiVisionLabel = '未确认（可尝试，失败时会提示）';
+}
+$aiTextFeatures = [
+    '功能主页 · 名言 AI 翻译',
+    '知识库 · AI 智能补全 / 直译',
+    '知识库 · 作文思维导图生成',
+];
+$aiVisionFeatures = [
+    '讲题白板 · AI 识题',
+    '作业 · 手写 AI 转文本',
+    '饿了么 · 菜单 AI 识图',
+];
 ?>
 <?php $pageTitle = '设置'; require 'inc/head.php'; ?>
 </head>
@@ -161,6 +218,32 @@ $classMusicUrl = music_get_class_url($classId);
 
         /* 分组切换：非当前分组隐藏（保留 DOM，保存逻辑不受影响） */
         .st-card.is-hidden { display: none; }
+
+        /* ===== 2.7.0：AI 与智能展示 + 讲题白板快捷手势 ===== */
+        .ai-status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-bottom: 14px; }
+        .ai-status-item { padding: 10px 12px; border: 2px dashed var(--old-paper); border-radius: var(--wobbly-sm); background: var(--white); }
+        .ai-status-k { font-size: 13px; color: #8a8378; margin-bottom: 3px; }
+        .ai-status-v { font-size: 16px; color: var(--pencil); line-height: 1.5; word-break: break-word; }
+        .ai-feature-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 14px; }
+        .ai-feature-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border: 2px solid var(--old-paper); border-radius: var(--wobbly-sm); background: var(--white); font-size: 15px; color: var(--pencil); }
+        .ai-feature-row.is-off { opacity: .62; }
+        .ai-badge { flex: 0 0 auto; font-size: 13px; padding: 1px 8px; border-radius: 999px; border: 1.5px solid transparent; white-space: nowrap; }
+        .ai-badge.yes { background: #e3f4e8; color: #2d7a46; border-color: #b7dfc3; }
+        .ai-badge.no { background: #fbe6e4; color: #c0392b; border-color: #efc3bd; }
+        .ai-badge.unknown { background: #eee9e0; color: #8f887e; border-color: #d8d1c5; }
+        .wb-gesture-group { padding: 10px 12px; margin-bottom: 10px; border: 2px dashed var(--old-paper); border-radius: var(--wobbly-sm); background: var(--white); }
+        .wb-gesture-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 2px dashed rgba(45,45,45,.12); }
+        .wb-gesture-row:first-child { border-top: 0; }
+        .wb-gesture-label { flex: 0 0 158px; font-size: 15px; color: var(--pencil); line-height: 1.4; }
+        .wb-gesture-select { flex: 1; min-width: 0; height: 40px; padding: 4px 10px; border: 2px solid var(--pencil); border-radius: var(--wobbly-sm); background: var(--white); font-family: var(--font-body); font-size: 16px; color: var(--pencil); }
+        .wb-gesture-fixed { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 2px dashed rgba(45,45,45,.12); font-size: 15px; color: #7d776f; }
+        .wb-gesture-fixed:first-child { border-top: 0; }
+        .wb-gesture-sub { margin-top: 8px; }
+        .wb-gesture-sub.is-disabled { opacity: .45; pointer-events: none; }
+        @media (max-width: 600px) {
+            .wb-gesture-row { flex-wrap: wrap; }
+            .wb-gesture-label { flex-basis: 100%; }
+        }
         @media (max-width: 900px) {
             .st-sidebar { flex-basis: auto; width: 100%; }
         }
@@ -176,6 +259,8 @@ $classMusicUrl = music_get_class_url($classId);
               <button type="button" class="lw-side-btn st-nav is-active" data-group="basic">基础</button>
               <button type="button" class="lw-side-btn st-nav" data-group="dictation">默写与朗读</button>
               <button type="button" class="lw-side-btn st-nav" data-group="share">展示与分享</button>
+              <button type="button" class="lw-side-btn st-nav" data-group="ai">AI与智能展示</button>
+              <button type="button" class="lw-side-btn st-nav" data-group="whiteboard">讲题白板</button>
               <button type="button" class="lw-side-btn st-nav" data-group="other">其它</button>
             </nav>
           </details>
@@ -217,6 +302,7 @@ $classMusicUrl = music_get_class_url($classId);
                 <div style="font-family:var(--font-heading);font-size:30px;color:var(--pencil);line-height:1.3;">language</div>
                 <div style="font-size:20px;color:#555;">语言 · 示例预览</div>
             </div>
+            <div style="font-size:13px;color:#8a8378;line-height:1.6;margin-top:10px;">提示：讲题白板为独立全屏画布，不随此处字号缩放（保持白板自己的固定尺寸与绘制坐标）。</div>
         </div>
         <div class="card mb-3 st-card" data-group="basic">
             <div style="font-size:18px;font-weight:bold;color:var(--pencil);margin-bottom:16px;padding-bottom:8px;border-bottom:2px solid var(--old-paper);">
@@ -361,6 +447,120 @@ $classMusicUrl = music_get_class_url($classId);
                 <span style="font-size:14px;color:#888;line-height:1.6;">只接受 http/https 链接，最多 500 字符。</span>
             </div>
         </div>
+        <!-- ===== 2.7.0：AI 与智能展示（只读状态 + 可用功能） ===== -->
+        <div class="card mb-3 st-card" data-group="ai" style="border-color:var(--blue);">
+            <div style="font-size:18px;font-weight:bold;color:var(--pencil);margin-bottom:16px;padding-bottom:8px;border-bottom:2px solid var(--old-paper);">
+                <?php echo lwIcon('bot', 18); ?> AI 与智能展示
+            </div>
+            <div style="font-size:15px;color:#666;line-height:1.7;margin-bottom:14px;">
+                这里展示本班由管理员统一配置的 AI 状态，以及当前可以使用哪些 AI 功能。配置与密钥只能在管理员后台修改，班级页面不会显示密钥。
+            </div>
+            <div class="ai-status-grid">
+                <div class="ai-status-item">
+                    <div class="ai-status-k">AI 配置状态</div>
+                    <div class="ai-status-v"><span class="ai-badge <?php echo $aiConfigured ? 'yes' : 'no'; ?>"><?php echo $aiConfigured ? '已配置' : '未配置'; ?></span></div>
+                </div>
+                <?php if ($aiConfigured): ?>
+                <div class="ai-status-item">
+                    <div class="ai-status-k">接口协议</div>
+                    <div class="ai-status-v"><?php echo htmlspecialchars($aiProviderLabel, ENT_QUOTES, 'UTF-8'); ?></div>
+                </div>
+                <div class="ai-status-item">
+                    <div class="ai-status-k">模型名称</div>
+                    <div class="ai-status-v" style="font-family:var(--font-mono, monospace);word-break:break-all;"><?php echo htmlspecialchars($aiModelName !== '' ? $aiModelName : '—', ENT_QUOTES, 'UTF-8'); ?></div>
+                </div>
+                <?php endif; ?>
+                <div class="ai-status-item">
+                    <div class="ai-status-k">图片识别（视觉能力）</div>
+                    <div class="ai-status-v"><span class="ai-badge <?php echo htmlspecialchars($aiVisionState, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($aiVisionLabel, ENT_QUOTES, 'UTF-8'); ?></span></div>
+                </div>
+            </div>
+            <?php if (!$aiConfigured): ?>
+            <div style="padding:10px 12px;margin-bottom:14px;border:2px dashed var(--old-paper);border-radius:var(--wobbly-sm);background:var(--white);font-size:14px;color:#7d776f;line-height:1.7;">
+                本班尚未配置 AI：所有 AI 功能暂不可用。请联系管理员在「管理后台 → AI 配置」中填写接口地址、密钥与模型，并选择该模型是否支持图片识别。
+            </div>
+            <?php endif; ?>
+            <div style="font-size:16px;font-weight:bold;color:var(--pencil);margin:6px 0 4px;">文字类 AI 功能</div>
+            <div class="ai-feature-list">
+                <?php foreach ($aiTextFeatures as $feat): ?>
+                <div class="ai-feature-row<?php echo $aiConfigured ? '' : ' is-off'; ?>">
+                    <span><?php echo htmlspecialchars($feat, ENT_QUOTES, 'UTF-8'); ?></span>
+                    <span class="ai-badge <?php echo $aiConfigured ? 'yes' : 'no'; ?>"><?php echo $aiConfigured ? '可用' : '不可用 · 未配置 AI'; ?></span>
+                </div>
+                <?php endforeach; ?>
+            </div>
+            <div style="font-size:16px;font-weight:bold;color:var(--pencil);margin:6px 0 4px;">图片识别类 AI 功能</div>
+            <div class="ai-feature-list">
+                <?php foreach ($aiVisionFeatures as $feat):
+                    if (!$aiConfigured) { $cls = 'no'; $lbl = '不可用 · 未配置 AI'; $off = true; }
+                    elseif ($aiVision === true) { $cls = 'yes'; $lbl = '可用'; $off = false; }
+                    elseif ($aiVision === false) { $cls = 'no'; $lbl = '不可用 · 需视觉模型'; $off = true; }
+                    else { $cls = 'unknown'; $lbl = '可尝试 · 视觉未确认'; $off = false; }
+                ?>
+                <div class="ai-feature-row<?php echo $off ? ' is-off' : ''; ?>">
+                    <span><?php echo htmlspecialchars($feat, ENT_QUOTES, 'UTF-8'); ?></span>
+                    <span class="ai-badge <?php echo $cls; ?>"><?php echo htmlspecialchars($lbl, ENT_QUOTES, 'UTF-8'); ?></span>
+                </div>
+                <?php endforeach; ?>
+            </div>
+            <div style="font-size:13px;color:#8a8378;line-height:1.7;margin-top:4px;">
+                APP 端的 AI 释义等功能同样使用本班 AI 配置。若需新增或更换模型，请联系管理员在「管理后台 → AI 配置」中操作。
+            </div>
+        </div>
+
+        <!-- ===== 2.7.0：讲题白板 · 快捷手势（按班级共享，白板内不再提供设置弹窗） ===== -->
+        <div class="card mb-3 st-card" data-group="whiteboard">
+            <div style="font-size:18px;font-weight:bold;color:var(--pencil);margin-bottom:16px;padding-bottom:8px;border-bottom:2px solid var(--old-paper);">
+                <?php echo lwIcon('whiteboard', 18); ?> 讲题白板 · 快捷手势
+            </div>
+            <div style="font-size:15px;color:#666;line-height:1.7;margin-bottom:12px;">
+                适合教室希沃白板触屏：单指书写 / 圈选，双指缩放平移（题目区双指上下滚动）为固定操作。3～5 根手指同时放下可指定快捷操作，按班级保存，本班所有设备生效；修改后点左侧「保存设置」。
+            </div>
+            <div class="wb-gesture-group">
+                <div class="wb-gesture-fixed"><span><b>1 指</b> · 书写 / 圈选（用轮盘切换画笔、橡皮、选择）</span><span>固定</span></div>
+                <div class="wb-gesture-fixed"><span><b>2 指</b> · 主画布 / 浮窗：捏合缩放、拖动平移；题目区：上下滚动题目</span><span>固定</span></div>
+            </div>
+            <div class="wb-gesture-group">
+                <?php foreach (['3', '4', '5'] as $handN): ?>
+                <div class="wb-gesture-row">
+                    <label class="wb-gesture-label" for="wbHand<?php echo $handN; ?>"><b><?php echo $handN; ?> 指</b> 快捷操作</label>
+                    <select id="wbHand<?php echo $handN; ?>" class="wb-gesture-select" onchange="markDirty()">
+                        <?php foreach ($wbActions as $actVal => $actLabel): ?>
+                        <option value="<?php echo htmlspecialchars($actVal, ENT_QUOTES, 'UTF-8'); ?>"<?php echo ($wbGestures['hands'][$handN] ?? '') === $actVal ? ' selected' : ''; ?>><?php echo htmlspecialchars($actLabel, ENT_QUOTES, 'UTF-8'); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <?php endforeach; ?>
+                <div class="wb-gesture-sub">
+                    <div style="font-size:15px;color:var(--pencil);margin-bottom:8px;">落指判定灵敏度（同时落下的多根手指靠拢到什么程度才触发快捷操作）</div>
+                    <div class="ai-seg" id="wbSpreadSeg">
+                        <?php foreach (['0.35' => '紧凑', '0.5' => '标准', '0.7' => '宽松'] as $val => $lbl): ?>
+                        <button type="button" class="ai-seg-btn<?php echo abs((float)$wbGestures['spread'] - (float)$val) < 0.001 ? ' active' : ''; ?>" data-value="<?php echo $val; ?>"><?php echo $lbl; ?></button>
+                        <?php endforeach; ?>
+                    </div>
+                    <input type="hidden" id="wbSpread" value="<?php echo htmlspecialchars((string)$wbGestures['spread'], ENT_QUOTES, 'UTF-8'); ?>">
+                </div>
+            </div>
+            <div class="wb-gesture-group">
+                <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:15px;color:var(--pencil);line-height:1.6;">
+                    <input type="checkbox" id="wbLongPress"<?php echo !empty($wbGestures['longPress']) ? ' checked' : ''; ?> style="width:18px;height:18px;margin-top:3px;accent-color:var(--red);" onchange="onWbLongPressChange()">
+                    <span><b>长按轮盘橡皮 = 清空当前区域</b><br><span style="color:#8a8378;font-size:14px;">按住轮盘上的「橡皮」，进度弧绕满整圈后清空（可撤销）</span></span>
+                </label>
+                <div class="wb-gesture-sub<?php echo empty($wbGestures['longPress']) ? ' is-disabled' : ''; ?>" id="wbLongPressMsWrap">
+                    <div style="font-size:15px;color:var(--pencil);margin-bottom:8px;">长按时长</div>
+                    <div class="ai-seg" id="wbLongPressMsSeg">
+                        <?php foreach (['500' => '0.5 秒', '800' => '0.8 秒', '1200' => '1.2 秒'] as $val => $lbl): ?>
+                        <button type="button" class="ai-seg-btn<?php echo (int)$wbGestures['longPressMs'] === (int)$val ? ' active' : ''; ?>" data-value="<?php echo $val; ?>"><?php echo $lbl; ?></button>
+                        <?php endforeach; ?>
+                    </div>
+                    <input type="hidden" id="wbLongPressMs" value="<?php echo (int)$wbGestures['longPressMs']; ?>">
+                </div>
+            </div>
+            <div style="font-size:13px;color:#8a8378;line-height:1.7;">
+                白板页面内不再提供设置弹窗；题目字号、画笔颜色 / 粗细、轮盘位置仍只保存在当前设备浏览器。AI 是否可用请到「AI与智能展示」查看。
+            </div>
+        </div>
+
         <div class="card mb-3 st-card" data-group="other" style="text-align:center;padding:18px;">
             <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
                 <button onclick="try{localStorage.removeItem('guide_done')}catch(e){};showOkOverlayThen('main.php?id=<?php echo rawurlencode($classId); ?>')" class="btn btn-secondary" style="font-size:16px;">重新查看引导弹窗</button>
@@ -550,6 +750,13 @@ $classMusicUrl = music_get_class_url($classId);
             fd.append('mindmap_mode', document.getElementById('mindmapMode').value);
             fd.append('music_url', document.getElementById('musicUrl').value.trim());
             fd.append('gallery_video_preview', document.getElementById('galleryVideoPreview').checked ? '1' : '0');
+            fd.append('wb_gestures_present', '1');
+            fd.append('wb_hand_3', document.getElementById('wbHand3').value);
+            fd.append('wb_hand_4', document.getElementById('wbHand4').value);
+            fd.append('wb_hand_5', document.getElementById('wbHand5').value);
+            fd.append('wb_spread', document.getElementById('wbSpread').value);
+            fd.append('wb_long_press', document.getElementById('wbLongPress').checked ? '1' : '0');
+            fd.append('wb_long_press_ms', document.getElementById('wbLongPressMs').value);
             fd.append('csrf_token', CSRF_TOKEN);
             const d = await (await fetch('settings.php?id=<?php echo $classId; ?>', { method: 'POST', body: fd })).json();
             if (!d.success) {
@@ -559,6 +766,31 @@ $classMusicUrl = music_get_class_url($classId);
             if (!silent) showToast('设置已保存', 'success');
             return true;
         }
+        /* ===== 2.7.0：讲题白板快捷手势控件 ===== */
+        function onWbLongPressChange() {
+            var cb = document.getElementById('wbLongPress');
+            var wrap = document.getElementById('wbLongPressMsWrap');
+            if (wrap) wrap.classList.toggle('is-disabled', !(cb && cb.checked));
+            markDirty();
+        }
+        (function initWbGestureControls() {
+            function bindSeg(segId, hiddenId) {
+                var seg = document.getElementById(segId);
+                var hidden = document.getElementById(hiddenId);
+                if (!seg || !hidden) return;
+                seg.querySelectorAll('.ai-seg-btn').forEach(function(b) {
+                    b.addEventListener('click', function() {
+                        hidden.value = this.dataset.value;
+                        seg.querySelectorAll('.ai-seg-btn').forEach(function(x) {
+                            x.classList.toggle('active', x === b);
+                        });
+                        markDirty();
+                    });
+                });
+            }
+            bindSeg('wbSpreadSeg', 'wbSpread');
+            bindSeg('wbLongPressMsSeg', 'wbLongPressMs');
+        })();
         /* ===== 2.2：设置页侧边分区切换（常驻菜单，不跳页、不丢未保存内容） ===== */
         function applySettingsGroup(group) {
             const cards = document.querySelectorAll('.st-card');
@@ -578,7 +810,7 @@ $classMusicUrl = music_get_class_url($classId);
         });
         (function initSettingsGroup() {
             const hash = (location.hash || '').replace('#', '');
-            const valid = ['basic', 'dictation', 'share', 'other'];
+            const valid = ['basic', 'dictation', 'share', 'ai', 'whiteboard', 'other'];
             applySettingsGroup(valid.indexOf(hash) >= 0 ? hash : 'basic');
         })();
 

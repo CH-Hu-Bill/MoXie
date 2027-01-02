@@ -28,6 +28,7 @@ $pages = [
     'words.php' => 200,
     'task.php' => 200,
     'gallery.php' => 200,
+    'whiteboard.php' => 200,
     'history.php' => 200,
     'history_book.php' => 200,
     'settings.php' => 200,
@@ -364,6 +365,93 @@ if (($missingResolved['armeabi-v7a']['source'] ?? '') !== 'github') {
 foreach (glob($apkTestDir . '/*') ?: [] as $f) @unlink($f);
 @rmdir($apkTestDir);
 @rmdir($apkTestWeb);
+
+// 2.7.0：讲题白板存储 / 手势 / 搜索 / 删除回归
+require_once __DIR__ . '/../web/inc/whiteboard.php';
+$wbGesturesDefault = whiteboardDefaultGestures();
+$wbBad = whiteboardNormalizeGestures(['hands' => ['3' => 'evil', '4' => 'undo'], 'spread' => 99, 'longPressMs' => 999]);
+if ($wbBad['hands']['3'] !== $wbGesturesDefault['hands']['3']
+    || $wbBad['hands']['4'] !== 'undo'
+    || $wbBad['spread'] !== 0.5
+    || $wbBad['longPressMs'] !== 800) {
+    $errors[] = '白板手势配置规整错误：' . json_encode($wbBad, JSON_UNESCAPED_UNICODE);
+}
+if (whiteboardValidFile('../evil.jpg') || whiteboardValidFile('not-a-hash.jpg') || !whiteboardValidFile(str_repeat('a', 32) . '.png')) {
+    $errors[] = '白板图片文件名校验错误';
+}
+$wbSigUrl = whiteboardImageUrl('demo001', str_repeat('b', 32) . '.jpg');
+parse_str((string)parse_url($wbSigUrl, PHP_URL_QUERY), $wbSigQuery);
+$wbOldGet = $_GET;
+$_GET = $wbSigQuery;
+if (!lwVerifyMediaRequest('demo001', 'whiteboard', str_repeat('b', 32) . '.jpg')
+    || lwVerifyMediaRequest('otherclass', 'whiteboard', str_repeat('b', 32) . '.jpg')) {
+    $errors[] = '白板图片签名校验失败（应仅对当前班级有效）';
+}
+$_GET = $wbOldGet;
+if (whiteboardPlainSnippet('解方程 $x^2-5x+6=0$，并写出过程', 40) === '') {
+    $errors[] = '白板题干摘要生成失败';
+}
+$wbTestCid = 'smokewb' . getmypid();
+$wbTestPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2ZQAAAABJRU5ErkJggg==';
+$wbSaved = whiteboardSaveCard($wbTestCid, [
+    'title' => '白板回归测试题',
+    'text' => '已知直角三角形 AB=6，AC=8，求 BC。',
+    'firstLine' => '已知直角三角形 AB=6，AC=8，求 BC。',
+    'imageData' => $wbTestPng,
+    'figureData' => $wbTestPng,
+    'figureW' => 1,
+    'figureH' => 1,
+    'board' => ['els' => [['type' => 'stroke', 'points' => [[1, 2]]]]],
+    'anno' => ['els' => []],
+    'figureBoard' => ['els' => [['type' => 'stroke', 'points' => [[3, 4]]]]],
+    'drafts' => [[
+        'seq' => 2,
+        'board' => ['els' => [['type' => 'stroke', 'points' => [[5, 6]]]], 'view' => ['k' => 1, 'tx' => 0, 'ty' => 0]],
+        'x' => 40,
+        'y' => 60,
+        'w' => 520,
+        'h' => 360,
+        'collapsed' => false,
+        'pillX' => 800,
+        'pillY' => 500,
+    ]],
+]);
+if (empty($wbSaved['ok']) || empty($wbSaved['card']['id']) || empty($wbSaved['card']['image'])) {
+    $errors[] = '白板卡片保存失败：' . json_encode($wbSaved, JSON_UNESCAPED_UNICODE);
+} else {
+    $wbCardId = (string)$wbSaved['card']['id'];
+    $wbList = whiteboardReadStore($wbTestCid);
+    if (count($wbList['cards']) !== 1 || empty($wbList['cards'][0]['board']['els']) || empty($wbList['cards'][0]['image'])) {
+        $errors[] = '白板单文件 JSON 存储结构错误';
+    }
+    $wbStored = $wbList['cards'][0] ?? [];
+    if (empty($wbStored['figureBoard']['els']) || count($wbStored['drafts'] ?? []) !== 1
+        || empty($wbStored['drafts'][0]['board']['els']) || ($wbStored['drafts'][0]['seq'] ?? 0) !== 2) {
+        $errors[] = '白板配图笔迹 / 草稿未持久化到 whiteboard.json';
+    }
+    $wbListView = whiteboardCardOut($wbTestCid, $wbStored, false);
+    if (isset($wbListView['figureBoard']) || isset($wbListView['drafts'])
+        || empty($wbListView['hasFigureInk']) || empty($wbListView['hasDrafts'])) {
+        $errors[] = '白板列表输出不应含草稿/配图笔迹正文，但应带 hasFigureInk/hasDrafts 标记';
+    }
+    $wbImgFile = (string)$wbStored['image'];
+    if (!is_file(whiteboardUploadDir($wbTestCid) . '/' . $wbImgFile)) {
+        $errors[] = '白板图片文件未落盘到 whiteboard_uploads';
+    }
+    $wbHits = whiteboardSearch($wbTestCid, '直角三角形', 20);
+    if (($wbHits['total'] ?? 0) !== 1 || ($wbHits['items'][0]['id'] ?? '') !== $wbCardId) {
+        $errors[] = '白板按 AI 题干内容搜索失败：' . json_encode($wbHits, JSON_UNESCAPED_UNICODE);
+    }
+    $wbDel = whiteboardDeleteCard($wbTestCid, $wbCardId);
+    if (empty($wbDel['ok']) || count(whiteboardReadStore($wbTestCid)['cards']) !== 0
+        || is_file(whiteboardUploadDir($wbTestCid) . '/' . $wbImgFile)) {
+        $errors[] = '白板卡片删除后未清理 JSON 或图片文件';
+    }
+}
+Database::deleteClassDataDir($wbTestCid);
+if (is_dir(Database::getClassDir($wbTestCid))) {
+    $errors[] = '白板测试临时班级目录清理失败';
+}
 
 // 性能基准（同机同环境测量，不阻断冒烟结论；LW_SKIP_PERF=1 可跳过）
 if (!$errors && function_exists('curl_multi_init') && is_file(__DIR__ . '/perf_benchmark.php') && getenv('LW_SKIP_PERF') !== '1') {

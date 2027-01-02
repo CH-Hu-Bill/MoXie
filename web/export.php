@@ -18,6 +18,7 @@
  */
 require_once 'inc/db.php';
 require_once 'inc/security.php';
+require_once 'inc/whiteboard.php';
 
 $classId = reqGet('id');
 if (!$classId) { header('Location: index.php'); exit; }
@@ -42,7 +43,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'export_zip') {
     requireCsrf();
     $groups = $_POST['groups'] ?? [];
     if (!is_array($groups)) $groups = [];
-    $allowed = ['words', 'gallery', 'tasks', 'history', 'settings', 'pron', 'wrong'];
+    $allowed = ['words', 'gallery', 'tasks', 'history', 'settings', 'pron', 'wrong', 'whiteboard'];
     $groups = array_values(array_intersect($allowed, $groups));
     if (empty($groups)) exportFail('请至少选择一项数据');
     if (!class_exists('ZipArchive')) exportFail('服务器未启用 zip 扩展');
@@ -83,6 +84,18 @@ if (isset($_POST['action']) && $_POST['action'] === 'export_zip') {
                 if (is_file($p) && preg_match('/\A[A-Za-z0-9._-]{1,128}\z/', $f)) {
                     $zip->addFile($p, 'uploads/' . $f);
                 }
+            }
+        }
+    }
+    if (in_array('whiteboard', $groups, true)) {
+        $wbStore = whiteboardReadStore($classId);
+        $zip->addFromString('whiteboard.json', exportJson($wbStore));
+        $wbDir = $classDir . '/whiteboard_uploads';
+        if (is_dir($wbDir)) {
+            foreach (scandir($wbDir) ?: [] as $f) {
+                if ($f === '.' || $f === '..' || !whiteboardValidFile($f)) continue;
+                $p = $wbDir . '/' . $f;
+                if (is_file($p)) $zip->addFile($p, 'whiteboard_uploads/' . $f);
             }
         }
     }
@@ -168,6 +181,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'export_zip') {
                 $opts = [
                     'words'    => '知识库（单词 / 句子 / 作文）',
                     'gallery'  => '班级图集（含图片、视频）',
+                    'whiteboard' => '讲题白板（卡片、板书与图片）',
                     'tasks'    => '默写任务',
                     'wrong'    => '错题记录（聚合计数）',
                     'history'  => '班级史记',

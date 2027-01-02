@@ -19,6 +19,7 @@
 require_once 'inc/db.php';
 require_once 'inc/security.php';
 require_once 'inc/ratelimit.php';
+require_once 'inc/whiteboard.php';
 $classes = Database::getClasses();
 
 // Handle password verification — 必须在自动跳转检查之前
@@ -140,9 +141,10 @@ if (isset($_POST['action']) && $_POST['action'] === 'import_class') {
     if (!is_dir($destDir) && !@mkdir($destDir, 0750, true) && !is_dir($destDir)) {
         $zip->close(); echo json_encode(['success' => false, 'error' => '无法创建班级目录']); exit;
     }
-    $words = []; $tasks = []; $history = []; $gallery = []; $pron = []; $settingsSub = null;
+    $words = []; $tasks = []; $history = []; $gallery = []; $pron = []; $settingsSub = null; $whiteboard = null;
     $uploadsDir = $destDir . '/uploads';
     $pronDir = $destDir . '/pronunciations';
+    $wbUploadsDir = $destDir . '/whiteboard_uploads';
     $badPath = false;
     for ($i = 0; $i < $zip->numFiles; $i++) {
         $name = $zip->getNameIndex($i);
@@ -153,11 +155,16 @@ if (isset($_POST['action']) && $_POST['action'] === 'import_class') {
         elseif ($name === 'tasks.json') { $d = json_decode($zip->getFromIndex($i), true); if (is_array($d)) $tasks = $d; }
         elseif ($name === 'history.json') { $d = json_decode($zip->getFromIndex($i), true); if (is_array($d)) $history = $d; }
         elseif ($name === 'gallery.json') { $d = json_decode($zip->getFromIndex($i), true); if (is_array($d)) $gallery = $d; }
+        elseif ($name === 'whiteboard.json') { $d = json_decode($zip->getFromIndex($i), true); if (is_array($d)) $whiteboard = $d; }
         elseif ($name === 'pronunciations.json') { $d = json_decode($zip->getFromIndex($i), true); if (is_array($d)) $pron = $d; }
         elseif ($name === 'settings_class.json') { $d = json_decode($zip->getFromIndex($i), true); if (is_array($d)) $settingsSub = $d; }
         elseif (preg_match('#^uploads/([A-Za-z0-9._-]{1,128})$#', $name, $m)) {
             if (!is_dir($uploadsDir)) @mkdir($uploadsDir, 0750, true);
             @file_put_contents($uploadsDir . '/' . $m[1], $zip->getFromIndex($i));
+        }
+        elseif (preg_match('#^whiteboard_uploads/([a-f0-9]{32}\.(?:jpg|png|webp))$#', $name, $m)) {
+            if (!is_dir($wbUploadsDir)) @mkdir($wbUploadsDir, 0750, true);
+            @file_put_contents($wbUploadsDir . '/' . $m[1], $zip->getFromIndex($i));
         }
         elseif (preg_match('#^pronunciations/([A-Za-z0-9_-]{1,64})/([a-f0-9]{32}\.m4a)$#', $name, $m)) {
             $d = $pronDir . '/' . $m[1];
@@ -187,6 +194,10 @@ if (isset($_POST['action']) && $_POST['action'] === 'import_class') {
     }
     if (!empty($history)) Database::saveClassData($newId, 'history', $history);
     if (!empty($gallery)) Database::saveClassData($newId, 'gallery', $gallery);
+    if (is_array($whiteboard)) {
+        $wbStore = whiteboardNormalizeStore($whiteboard);
+        if (!empty($wbStore['cards'])) whiteboardWriteStoreRaw($newId, $wbStore);
+    }
     if (!empty($pron)) Database::saveClassData($newId, 'pronunciations', $pron);
     if (is_array($settingsSub)) {
         $allSettings = Database::getSettings();

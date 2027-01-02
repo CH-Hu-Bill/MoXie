@@ -1,0 +1,83 @@
+/* ============================================================
+   讲题白板 · 设计令牌（手绘 / 纸感风格，严格取自 风格.md）
+   —— 全部颜色、字号、阴影、半径只从这里取，组件里不写魔法值
+   ============================================================ */
+:root{
+  /* 调色板（风格.md 的单色盘） */
+  --paper:#fdfbf7;        /* 暖纸底 */
+  --paper-2:#ffffff;      /* 卡片白 */
+  --ink:#2d2d2d;          /* 软铅笔黑 */
+  --ink-soft:#5a5750;     /* 铅笔灰（正文次级） */
+  --muted:#e5e0d8;        /* 旧纸 / 擦过的铅笔 */
+  --muted-2:#d6cfc2;      /* 深一档旧纸 */
+  --accent:#ff4d4d;       /* 批改红 */
+  --blue:#2d5da1;         /* 圆珠笔蓝 */
+  --sticky:#fff9c4;       /* 便签黄 */
+  --sticky-deep:#f2c94c;  /* 便签黄（深） */
+  --green:#3f9d5a;        /* 草绿（少量状态用） */
+  --purple:#7a5cc4;
+
+  --border:#2d2d2d;
+  --border-w:2.5px;
+
+  /* 手绘不规则圆角 */
+  --wobbly:255px 15px 225px 15px / 15px 225px 15px 255px;
+  --wobbly-sm:125px 10px 115px 10px / 10px 125px 10px 115px;
+  --wobbly-md:28px 12px 30px 10px / 14px 26px 12px 28px;
+  --wobbly-pill:38px 26px 34px 28px / 28px 34px 26px 38px;
+  --blob:42% 58% 55% 45% / 48% 42% 58% 52%;
+
+  /* 硬偏移阴影（无模糊） */
+  --shadow:4px 4px 0 0 var(--ink);
+  --shadow-lg:8px 8px 0 0 var(--ink);
+  --shadow-sm:2px 2px 0 0 var(--ink);
+  --shadow-soft:3px 3px 0 0 rgba(45,45,45,.12);
+  --shadow-red:4px 4px 0 0 var(--accent);
+
+  /* 字体：中文手写体（用户提供）+ 英文/数字 Kalam / Patrick Hand */
+  --font-head:'Kalam','ZCOOL KuaiLe','Ma Shan Zheng',cursive;
+  --font-body:'Patrick Hand','Ma Shan Zheng','ZCOOL KuaiLe',cursive;
+  --font-cn:'Ma Shan Zheng','ZCOOL KuaiLe',cursive;
+  --font-title:'ZCOOL KuaiLe','Ma Shan Zheng',cursive;
+
+  /* 动效 */
+  --t-fast:.12s;
+  --t-base:.2s;
+  --t-slow:.36s;
+  --e-out:cubic-bezier(.17,.84,.44,1);
+  --e-spring:cubic-bezier(.34,1.56,.64,1);
+
+  /* 讲题界面结构尺寸 */
+  --topbar-h:56px;
+  --paper-dots:radial-gradient(var(--muted) 1px, transparent 1px);
+}
+
+@font-face{
+  font-family:'Kalam';
+  src:url('../../fonts/Kalam-400.woff2') format('woff2');
+  font-weight:400; font-style:normal; font-display:swap;
+}
+@font-face{
+  font-family:'Kalam';
+  src:url('../../fonts/Kalam-700.woff2') format('woff2');
+  font-weight:700; font-style:normal; font-display:swap;
+}
+@font-face{
+  font-family:'Patrick Hand';
+  src:url('../../fonts/PatrickHand-400.woff2') format('woff2');
+  font-weight:400; font-style:normal; font-display:swap;
+}
+@font-face{
+  font-family:'Ma Shan Zheng';
+  src:url('../../fonts/MaShanZheng-Regular.woff2') format('woff2');
+  font-weight:400; font-style:normal; font-display:swap;
+}
+@font-face{
+  font-family:'ZCOOL KuaiLe';
+  src:url('../../fonts/ZCOOLKuaiLe-Regular.woff2') format('woff2');
+  font-weight:400; font-style:normal; font-display:swap;
+}
+
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{ animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
+}

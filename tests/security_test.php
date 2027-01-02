@@ -126,6 +126,17 @@ if ($base !== '' && function_exists('curl_init')) {
         }
     }
 
+    // 匿名讲题白板：页面跳转登录，API/图片拒绝
+    [$code] = $http($base . '/whiteboard.php?id=' . rawurlencode($cid));
+    secCheck($code === 302 || $code === 303, '未登录访问 whiteboard.php 应跳转验证口令，实际 HTTP ' . $code);
+    [$code, $body] = $http($base . '/whiteboard_api.php?action=list&class_id=' . rawurlencode($cid));
+    $wbJ = json_decode($body, true);
+    secCheck($code === 403 && is_array($wbJ) && empty($wbJ['ok']), '匿名访问 whiteboard_api list 应返回 403 JSON，实际 HTTP ' . $code);
+    [$code] = $http($base . '/whiteboard_image.php?class_id=' . rawurlencode($cid) . '&file=' . str_repeat('a', 32) . '.jpg');
+    secCheck($code === 403, '匿名访问白板图片（无签名）应返回 403，实际 HTTP ' . $code);
+    [$code] = $http($base . '/whiteboard_image.php?class_id=' . rawurlencode($cid) . '&file=' . str_repeat('a', 32) . '.jpg&sig=bad');
+    secCheck($code === 403, '篡改签名的白板图片应返回 403，实际 HTTP ' . $code);
+
     // 匿名展示页 JSON → need_auth
     [$code, $body] = $http($base . '/display.php?json=1&id=' . rawurlencode($cid));
     $j = json_decode($body, true);

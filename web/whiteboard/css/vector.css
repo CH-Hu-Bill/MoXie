@@ -1,0 +1,451 @@
+/* ============================================================
+   函数与几何画板（GeoGebra 精简结构 + 手绘纸感视觉）
+   字体、颜色、边框、阴影全部沿用 tokens.css，与题目/图集保持一致
+   ============================================================ */
+#gs-modal{
+  position:fixed; inset:0; z-index:9500;
+  display:flex; align-items:center; justify-content:center; padding:12px;
+  background:rgba(45,45,45,.42);
+}
+.gs-card{
+  width:min(1240px,100%); height:min(840px,94vh);
+  display:flex; flex-direction:column;
+  background:var(--paper); color:var(--ink);
+  border:3px solid var(--border);
+  border-radius:var(--wobbly-md);
+  box-shadow:var(--shadow-lg);
+  overflow:hidden;
+  font-family:var(--font-body);
+  animation:gsIn .22s var(--e-spring);
+}
+@keyframes gsIn{ from{ opacity:0; transform:translateY(10px) scale(.985) rotate(-.4deg); } to{ opacity:1; transform:none; } }
+
+/* ---------- 顶栏 ---------- */
+.gs-head{
+  flex:0 0 auto; display:flex; align-items:center; gap:12px;
+  min-height:54px; padding:4px 12px 4px 18px;
+  background:var(--paper-2);
+  border-bottom:2.5px dashed rgba(45,45,45,.28);
+}
+.gs-brand{
+  display:flex; align-items:center; gap:8px;
+  font-family:var(--font-title); font-size:24px; line-height:1.1;
+  white-space:nowrap; transform:rotate(-.8deg);
+}
+.gs-brand i{ color:var(--blue); font-size:20px; }
+.gs-tabs{ display:flex; gap:6px; margin-left:6px; }
+.gs-tab{
+  display:inline-flex; align-items:center; gap:6px;
+  min-height:38px; padding:4px 16px;
+  font-family:var(--font-head); font-weight:700; font-size:18px; line-height:1;
+  color:var(--ink); background:var(--muted);
+  border:2.5px solid var(--border);
+  border-radius:14px 8px 16px 9px / 9px 14px 8px 16px;
+  box-shadow:2px 2px 0 0 rgba(45,45,45,.4);
+  cursor:pointer; user-select:none; -webkit-tap-highlight-color:transparent;
+  transition:transform var(--t-fast), box-shadow var(--t-fast), background-color var(--t-fast);
+}
+.gs-tab i{ font-size:14px; }
+.gs-tab:hover{ transform:rotate(-1.5deg); background:var(--paper-2); }
+.gs-tab.on{ background:var(--sticky); box-shadow:none; transform:rotate(-1.5deg); }
+.gs-close{
+  margin-left:auto; flex:0 0 auto;
+  width:40px; height:40px; padding:0; font-size:16px;
+  display:inline-flex; align-items:center; justify-content:center;
+  color:var(--ink); background:var(--paper-2);
+  border:2.5px solid var(--border); border-radius:var(--blob);
+  box-shadow:var(--shadow-sm); cursor:pointer;
+  transition:transform var(--t-fast), box-shadow var(--t-fast), background-color var(--t-fast), color var(--t-fast);
+}
+.gs-close:hover,.gs-close:active{ background:var(--accent); color:#fff; box-shadow:none; transform:translate(2px,2px) rotate(-4deg); }
+
+/* ---------- 主体 ---------- */
+.gs-body{ flex:1 1 auto; min-height:0; display:flex; }
+.gs-side{
+  flex:0 0 372px; min-width:0; display:flex; flex-direction:column;
+  background:#fbf8f1;
+  border-right:2.5px dashed rgba(45,45,45,.28);
+  overflow:hidden;
+}
+.gs-panel{
+  flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain;
+  padding:10px 12px 12px; display:flex; flex-direction:column; gap:8px;
+}
+#gs-panel-function{ overflow:hidden; gap:0; }
+.gs-fn-scroll{
+  flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain;
+  display:flex; flex-direction:column; gap:5px;
+  padding:0 2px 3px 0;
+  scrollbar-width:thin;
+}
+.gs-kb-wrap{
+  flex:0 0 auto; display:flex; flex-direction:column; gap:5px;
+  padding-top:5px;
+  border-top:2px dashed rgba(45,45,45,.16);
+}
+#gs-panel-function > .gs-params{ margin:3px 0 0; }
+#gs-panel-function > .gs-live{ margin:3px 0 4px; }
+.gs-kb-note{ font-size:13px; line-height:1.35; }
+.gs-kb-note code{ font-size:13px; padding:0 4px; }
+.gs-panel[hidden]{ display:none; }
+.gs-panel-head{
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  font-family:var(--font-head); font-weight:700; font-size:17px; color:var(--ink);
+}
+.gs-panel-sub{ font-family:var(--font-body); font-weight:400; font-size:14px; color:var(--ink-soft); }
+.gs-add{
+  display:inline-flex; align-items:center; gap:5px;
+  min-height:34px; padding:3px 12px;
+  font-family:var(--font-body); font-size:16px; line-height:1;
+  color:var(--blue); background:var(--paper-2);
+  border:2.5px solid var(--border);
+  border-radius:14px 8px 16px 9px / 9px 14px 8px 16px;
+  box-shadow:2px 2px 0 0 rgba(45,45,45,.45);
+  cursor:pointer; transition:transform var(--t-fast), box-shadow var(--t-fast), background-color var(--t-fast), color var(--t-fast);
+}
+.gs-add:hover{ background:var(--blue); color:#fff; transform:translate(2px,2px); box-shadow:none; }
+.gs-add:disabled{ opacity:.4; cursor:not-allowed; transform:none; box-shadow:none; }
+
+/* ---------- 函数列表 ---------- */
+.gs-fn-list{ display:flex; flex-direction:column; gap:6px; }
+.gs-fn-row{
+  padding:3px 6px 3px 9px;
+  background:var(--paper-2);
+  border:2px solid rgba(45,45,45,.3);
+  border-radius:14px 8px 16px 9px / 9px 14px 8px 16px;
+  transition:border-color var(--t-fast), box-shadow var(--t-fast), background-color var(--t-fast);
+}
+.gs-fn-row.has-error{ border-color:var(--accent); background:#fff6f5; }
+.gs-fn-row.is-hidden .gs-fn-view,
+.gs-fn-row.is-hidden .gs-fn-edit{ opacity:.45; }
+.gs-fn-row.editing{ border-color:var(--blue); background:#fff; box-shadow:0 0 0 3px rgba(45,93,161,.16); }
+.gs-fn-line{ display:flex; align-items:center; gap:5px; min-height:34px; }
+.gs-fn-dot{
+  flex:0 0 auto; width:11px; height:11px; border-radius:50%;
+  border:2px solid var(--border); box-shadow:1px 1px 0 0 rgba(45,45,45,.35);
+}
+.gs-fn-name{
+  flex:0 0 auto; white-space:nowrap;
+  font-family:var(--font-head); font-weight:700; font-size:18px; line-height:1.1;
+}
+.gs-fn-view{
+  flex:1 1 auto; min-width:0; display:flex; align-items:center; gap:6px;
+  padding:3px 4px; margin:0; text-align:left;
+  font:inherit; color:var(--ink); background:transparent;
+  border:0; border-radius:10px; cursor:text;
+  -webkit-tap-highlight-color:transparent;
+}
+.gs-fn-view:hover{ background:rgba(229,224,216,.5); }
+.gs-fn-math{
+  flex:1 1 auto; min-width:0; display:block;
+  overflow-x:auto; overflow-y:hidden; white-space:nowrap;
+  padding:2px 0; font-size:17px; line-height:1.2;
+  scrollbar-width:thin;
+}
+.gs-fn-math.is-raw{ font-family:var(--font-body); font-size:16px; color:var(--ink-soft); }
+.gs-fn-row.has-error .gs-fn-math.is-raw{ color:var(--accent); }
+.gs-fn-edit{ display:none; align-items:center; gap:6px; padding:1px 2px 2px 0; }
+.gs-fn-row.editing .gs-fn-line{ display:none; }
+.gs-fn-row.editing .gs-fn-edit{ display:flex; }
+.gs-fn-input{
+  flex:1 1 auto; min-width:0; height:36px; padding:2px 10px;
+  font-family:var(--font-head); font-size:19px; line-height:1.2; color:var(--ink);
+  background:var(--paper);
+  border:2px solid var(--border);
+  border-radius:12px 7px 13px 8px / 8px 12px 7px 13px;
+  outline:none; -webkit-appearance:none; appearance:none;
+}
+.gs-fn-input::placeholder{ color:rgba(90,87,80,.55); font-size:16px; }
+.gs-fn-input:focus{ border-color:var(--blue); background:#fff; box-shadow:0 0 0 3px rgba(45,93,161,.15); }
+.gs-icon-btn{
+  flex:0 0 auto; width:30px; height:30px; padding:0;
+  display:inline-flex; align-items:center; justify-content:center;
+  color:var(--ink-soft); background:transparent;
+  border:0; border-radius:50%; font-size:14px; cursor:pointer;
+  transition:background-color var(--t-fast), color var(--t-fast);
+}
+.gs-icon-btn:hover{ background:var(--muted); color:var(--ink); }
+.gs-icon-btn:active{ background:var(--accent); color:#fff; }
+.gs-fn-err{
+  display:none; margin:2px 4px 2px 18px;
+  font-family:var(--font-body); font-size:14.5px; line-height:1.4; color:var(--accent);
+}
+.gs-fn-row.has-error .gs-fn-err{ display:block; }
+
+/* ---------- LaTeX 公式 ---------- */
+.gs-math{ color:var(--ink); }
+.gs-math mjx-container{
+  max-width:100%; vertical-align:middle; margin:0 !important;
+  font-size:1em;
+}
+.gs-math svg{ max-width:100%; height:auto; }
+
+/* ---------- 公式预览 ---------- */
+.gs-live{
+  flex:0 0 auto; min-height:46px;
+  display:flex; flex-direction:column; gap:0;
+  padding:2px 10px 4px;
+  background:var(--sticky);
+  border:2.5px solid var(--border);
+  border-radius:16px 9px 18px 10px / 10px 16px 9px 18px;
+  box-shadow:var(--shadow-sm);
+}
+.gs-live-head{
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  font-family:var(--font-head); font-size:13.5px; line-height:1.2; color:var(--ink-soft);
+}
+.gs-live-tag{
+  padding:1px 9px 0; font-family:var(--font-body); font-size:14px;
+  background:rgba(255,255,255,.65);
+  border:2px solid rgba(45,45,45,.25); border-radius:99px;
+}
+.gs-live-tag.on{ background:var(--paper-2); border-color:var(--blue); color:var(--blue); }
+.gs-live-math{
+  flex:1 1 auto; min-height:30px; display:flex; align-items:center;
+  overflow-x:auto; overflow-y:hidden; font-size:18px; scrollbar-width:thin;
+}
+.gs-live-math .gs-math{ font-size:18px; }
+.gs-live-hint{ font-family:var(--font-body); font-size:15px; line-height:1.45; color:var(--ink-soft); }
+.gs-live-hint code{
+  font-family:var(--font-head); font-size:15px; padding:0 5px;
+  background:rgba(255,255,255,.7); border-radius:5px; color:var(--ink);
+}
+.gs-live-err{
+  display:flex; align-items:center; gap:6px;
+  font-family:var(--font-body); font-size:15.5px; line-height:1.4; color:#c62828;
+}
+.gs-live-raw{ font-family:var(--font-head); font-size:19px; color:var(--ink); }
+
+/* ---------- 参数滑块 ---------- */
+.gs-params{
+  flex:0 0 auto; display:flex; flex-direction:column; gap:2px;
+  padding:3px 10px 5px;
+  background:var(--paper-2);
+  border:2px solid rgba(45,45,45,.28);
+  border-radius:16px 9px 18px 10px / 10px 16px 9px 18px;
+}
+.gs-params[hidden]{ display:none; }
+.gs-params-head{
+  display:flex; align-items:baseline; justify-content:space-between; gap:8px;
+  font-family:var(--font-head); font-weight:700; font-size:14px; color:var(--ink);
+}
+.gs-params-tip{ font-family:var(--font-body); font-weight:400; font-size:13.5px; color:var(--ink-soft); }
+.gs-param{ display:flex; align-items:center; gap:8px; }
+.gs-param-label{
+  flex:0 0 auto; min-width:74px;
+  display:flex; align-items:baseline; gap:4px;
+  font-family:var(--font-head); font-size:19px; line-height:1;
+}
+.gs-param-k{ color:var(--blue); font-style:italic; }
+.gs-param-label [data-pv]{ min-width:30px; text-align:right; }
+.gs-param-cv{
+  flex:1 1 auto; min-width:0; width:100%; max-width:148px; height:auto;
+  aspect-ratio:168 / 44;
+  display:block; cursor:pointer; touch-action:none;
+  border-radius:10px;
+}
+.gs-param-cv:focus-visible{ outline:3px dashed var(--blue); outline-offset:3px; }
+
+/* ---------- 数学键盘 ---------- */
+.gs-kb-head{
+  display:flex; align-items:center; gap:8px; min-height:28px;
+}
+.gs-kb-title{
+  display:inline-flex; align-items:center; gap:6px;
+  font-family:var(--font-head); font-weight:700; font-size:16px; color:var(--ink);
+}
+.gs-kb-title i{ color:var(--blue); font-size:14px; }
+.gs-kb-tip{ font-family:var(--font-body); font-size:13.5px; color:var(--ink-soft); margin-left:auto; }
+.gs-kb-refs{ display:flex; align-items:center; gap:5px; flex-wrap:nowrap; margin-left:auto; overflow:hidden; }
+.gs-kb-refs[hidden]{ display:none; }
+.gs-kb-refs-label{ font-family:var(--font-body); font-size:13.5px; color:var(--ink-soft); white-space:nowrap; }
+.gs-kb-ref{
+  min-height:26px; padding:1px 9px;
+  font-family:var(--font-head); font-weight:700; font-size:15px; color:var(--blue);
+  background:#eaf1fb; border:2px solid var(--border);
+  border-radius:12px 7px 13px 8px / 8px 12px 7px 13px;
+  box-shadow:1px 1px 0 0 rgba(45,45,45,.45); cursor:pointer;
+  -webkit-tap-highlight-color:transparent; touch-action:manipulation;
+}
+.gs-kb-ref:hover,.gs-kb-ref:active{ background:var(--blue); color:#fff; transform:translate(1px,1px); box-shadow:none; }
+.gs-kb{ display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px; }
+.gs-key{
+  height:36px; min-height:0; padding:0 2px;
+  display:flex; align-items:center; justify-content:center;
+  font-family:var(--font-head); font-weight:700; font-size:18px; line-height:1;
+  color:var(--ink); background:var(--paper-2);
+  border:2px solid var(--border);
+  border-radius:11px 7px 12px 8px / 8px 11px 7px 12px;
+  box-shadow:2px 2px 0 0 rgba(45,45,45,.55);
+  cursor:pointer; user-select:none; -webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent; touch-action:manipulation;
+  transition:transform .08s ease, box-shadow .08s ease, background-color .12s, color .12s;
+}
+.gs-key:hover{ background:var(--sticky); }
+.gs-key:active{ transform:translate(2px,2px); box-shadow:none; background:var(--sticky); }
+.gs-key.fn{ font-size:15.5px; background:#eaf1fb; color:var(--blue); }
+.gs-key.fn:hover,.gs-key.fn:active{ background:var(--blue); color:#fff; }
+.gs-key.op{ background:#fff7d6; }
+.gs-key.var{ background:#eef7ee; font-style:italic; }
+.gs-key.const{ background:#f3eefc; }
+.gs-key.act{ font-size:15.5px; background:var(--muted); }
+.gs-key.done{ font-size:16px; background:var(--green); color:#fff; }
+.gs-key.done:hover,.gs-key.done:active{ background:#2f8449; color:#fff; }
+
+.gs-note{
+  margin:0; font-family:var(--font-body); font-size:13.5px; line-height:1.45; color:var(--ink-soft);
+}
+.gs-note b{ color:var(--ink); }
+.gs-note code{
+  font-family:var(--font-head); font-size:14px; padding:0 5px;
+  background:var(--muted); border-radius:5px; color:var(--ink);
+}
+
+/* ---------- 几何工具 ---------- */
+.gs-tools{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.gs-tool{
+  display:flex; align-items:center; gap:7px; height:42px; padding:0 10px;
+  font-family:var(--font-head); font-weight:700; font-size:17px; line-height:1;
+  color:var(--ink); background:var(--paper-2);
+  border:2.5px solid var(--border);
+  border-radius:14px 8px 16px 9px / 9px 14px 8px 16px;
+  box-shadow:2px 2px 0 0 rgba(45,45,45,.45);
+  cursor:pointer; text-align:left;
+  -webkit-tap-highlight-color:transparent; touch-action:manipulation;
+  transition:transform var(--t-fast), box-shadow var(--t-fast), background-color var(--t-fast), color var(--t-fast);
+}
+.gs-tool i{ width:16px; text-align:center; color:var(--ink-soft); font-size:14px; }
+.gs-tool:hover{ background:var(--sticky); transform:translate(1px,1px); box-shadow:1px 1px 0 0 rgba(45,45,45,.45); }
+.gs-tool.on{ background:var(--blue); color:#fff; box-shadow:none; transform:translate(2px,2px); }
+.gs-tool.on i{ color:#fff; }
+.gs-status{
+  min-height:50px; padding:8px 10px;
+  font-family:var(--font-body); font-size:16px; line-height:1.45; color:var(--ink);
+  background:var(--paper-2);
+  border:2.5px dashed rgba(45,45,45,.35);
+  border-radius:14px 8px 16px 9px / 9px 14px 8px 16px;
+}
+.gs-geo-actions{ display:flex; gap:8px; flex-wrap:wrap; }
+.gs-geo-actions [hidden]{ display:none; }
+
+/* ---------- 坐标平面 ---------- */
+.gs-main{
+  flex:1 1 auto; min-width:0; min-height:0; display:flex;
+  padding:12px 14px 12px 0;
+}
+.gs-stage{
+  position:relative; flex:1 1 auto; min-width:0; min-height:0;
+  background:var(--paper);
+  border:2.5px solid var(--border);
+  border-radius:18px;
+  box-shadow:var(--shadow-soft);
+  overflow:hidden;
+}
+.gs-plane{ position:absolute; inset:0; }
+.gs-loading{
+  position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+  background:var(--paper); color:var(--ink-soft);
+  font-family:var(--font-body); font-size:19px; z-index:5;
+}
+.gs-loading[hidden]{ display:none; }
+.gs-zoom{ position:absolute; right:10px; bottom:10px; display:flex; gap:6px; z-index:6; }
+.gs-zoom button{
+  min-width:40px; height:40px; padding:0 11px;
+  font-family:var(--font-head); font-weight:700; font-size:20px; line-height:1;
+  color:var(--ink); background:var(--paper-2);
+  border:2.5px solid var(--border);
+  border-radius:12px 8px 13px 9px / 9px 12px 8px 13px;
+  box-shadow:var(--shadow-sm); cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+  transition:transform var(--t-fast), box-shadow var(--t-fast), background-color var(--t-fast), color var(--t-fast);
+}
+.gs-zoom button[data-z="reset"]{ font-size:15px; }
+.gs-zoom button:hover,.gs-zoom button:active{ background:var(--accent); color:#fff; box-shadow:none; transform:translate(2px,2px); }
+
+/* ---------- 底栏 ---------- */
+.gs-foot{
+  flex:0 0 auto; display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+  padding:8px 16px 10px;
+  background:var(--paper-2);
+  border-top:2.5px dashed rgba(45,45,45,.28);
+  font-family:var(--font-body); font-size:15.5px;
+}
+.gs-target{ flex:1 1 200px; min-width:120px; color:var(--ink-soft); }
+.gs-err{ flex:0 1 auto; max-width:42%; color:var(--accent); font-size:15px; }
+.gs-btn{
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  min-height:42px; padding:4px 18px;
+  font-family:var(--font-body); font-size:19px; line-height:1.1;
+  color:var(--ink); background:var(--paper-2);
+  border:2.5px solid var(--border);
+  border-radius:var(--wobbly-pill);
+  box-shadow:var(--shadow-sm);
+  cursor:pointer; user-select:none; white-space:nowrap;
+  -webkit-tap-highlight-color:transparent;
+  transition:transform var(--t-fast), box-shadow var(--t-fast), background-color var(--t-fast), color var(--t-fast);
+}
+.gs-btn:hover,.gs-btn:active{ background:var(--accent); color:#fff; box-shadow:none; transform:translate(2px,2px); }
+.gs-btn.primary{ background:var(--sticky); }
+.gs-btn.primary:hover,.gs-btn.primary:active{ background:var(--accent); color:#fff; }
+.gs-btn.sm{ min-height:34px; padding:2px 14px; font-size:16px; }
+.gs-btn:disabled{ opacity:.45; cursor:not-allowed; transform:none; box-shadow:none; }
+.gs-btn i{ font-size:.85em; }
+
+/* ---------- 键盘可访问性 ---------- */
+.gs-key:focus-visible,
+.gs-btn:focus-visible,
+.gs-tab:focus-visible,
+.gs-tool:focus-visible,
+.gs-add:focus-visible,
+.gs-close:focus-visible,
+.gs-icon-btn:focus-visible,
+.gs-kb-ref:focus-visible,
+.gs-fn-view:focus-visible,
+.gs-zoom button:focus-visible{
+  outline:3px dashed var(--blue); outline-offset:2px;
+}
+
+/* ---------- JSXGraph 坐标轴 / 点标签统一字体 ---------- */
+.gs-plane svg text.JXGtext{
+  font-family:var(--font-body) !important;
+  font-size:12px !important;
+  fill:#9a9488 !important;
+}
+.gs-plane div.JXGtext{
+  font-family:var(--font-head) !important;
+  font-size:17px !important;
+  color:var(--ink) !important;
+}
+
+/* ---------- 窄屏 / 竖屏 ---------- */
+@media (max-width:920px){
+  #gs-modal{ padding:0; }
+  .gs-card{ width:100%; height:100%; max-height:none; border-radius:0; border:0; box-shadow:none; }
+  .gs-body{ flex-direction:column; }
+  .gs-side{
+    flex:0 0 auto; max-height:52%;
+    border-right:0; border-bottom:2.5px dashed rgba(45,45,45,.28);
+  }
+  .gs-main{ flex:1 1 auto; min-height:0; padding:10px; }
+  .gs-tools{ grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .gs-tool{ height:38px; padding:0 4px; font-size:15px; gap:4px; justify-content:center; }
+  .gs-tool i{ display:none; }
+  .gs-foot{ padding:7px 10px 9px; gap:6px; }
+  .gs-target{ flex:1 1 100%; }
+  .gs-err{ max-width:60%; font-size:14px; }
+  .gs-tab{ padding:4px 12px; font-size:16px; }
+  .gs-brand{ font-size:20px; }
+}
+
+@media (max-width:540px){
+  .gs-head{ gap:6px; padding:4px 8px 4px 10px; min-height:48px; }
+  .gs-brand span{ display:none; }
+  .gs-tabs{ margin-left:0; }
+  .gs-key{ height:38px; font-size:17px; }
+  .gs-key.fn,.gs-key.act,.gs-key.done{ font-size:13.5px; }
+  .gs-fn-name{ font-size:16px; }
+  .gs-fn-input{ font-size:17px; }
+  .gs-live-math,.gs-live-math .gs-math{ font-size:17px; }
+  .gs-param-label{ min-width:64px; font-size:17px; }
+  .gs-side{ max-height:56%; }
+}

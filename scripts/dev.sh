@@ -26,7 +26,10 @@ while [ -L "$SOURCE" ]; do
 done
 SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" >/dev/null 2>&1 && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-WEB_DIR="$REPO_DIR/web"
+WEB_DIR="${MOXIE_WEB_DIR:-$REPO_DIR/web}"
+if [ -n "${MOXIE_WEB_DIR:-}" ]; then
+    REPO_DIR="$(cd "$WEB_DIR/.." 2>/dev/null && pwd || echo "$REPO_DIR")"
+fi
 
 PORT="${PORT:-8000}"
 WORKERS="${PHP_CLI_SERVER_WORKERS:-6}"
@@ -40,12 +43,16 @@ if ! mkdir -p "$(dirname "$PID_FILE")" 2>/dev/null || [ ! -w "$(dirname "$PID_FI
     LOG_FILE="$REPO_DIR/.run/moxie-web-${PORT}.log"
 fi
 
-lan_ip=""
-if command -v hostname >/dev/null 2>&1; then
-    # 优先取 IPv4，避免拿到 IPv6 回环地址
-    lan_ip="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -m1 -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$')" || true
+lan_ip="${MOXIE_LAN_IP:-}"
+if [ -z "$lan_ip" ] && command -v hostname >/dev/null 2>&1; then
+    # 优先局域网常见网段（192.168.x.x），避免拿到 10.x 的虚拟/隧道网卡地址
+    _ips="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' || true)"
+    lan_ip="$(printf '%s\n' "$_ips" | grep -m1 -E '^192\.168\.' || true)"
+    [ -z "$lan_ip" ] && lan_ip="$(printf '%s\n' "$_ips" | grep -m1 -E '^10\.' || true)"
+    [ -z "$lan_ip" ] && lan_ip="$(printf '%s\n' "$_ips" | grep -m1 -E '^172\.(1[6-9]|2[0-9]|3[01])\.' || true)"
+    [ -z "$lan_ip" ] && lan_ip="$(printf '%s\n' "$_ips" | head -n 1)"
 fi
-if [ -z "${lan_ip:-}" ] && command -v ip >/dev/null 2>&1; then
+if [ -z "$lan_ip" ] && command -v ip >/dev/null 2>&1; then
     lan_ip="$(ip route get 1 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($i == "src") { print $(i + 1); exit }}')" || true
 fi
 [ -z "${lan_ip:-}" ] && lan_ip="<本机内网IP>"
@@ -101,9 +108,10 @@ start() {
     cd "$WEB_DIR"
     : > "$LOG_FILE"
     # 内置服务器默认单进程，设置 workers 支持多设备并发（PHP >= 7.4，仅 Unix）
-    # -d 放宽上传限制以支持「超级导入」大 zip
+    # -d 放宽上传限制以支持「超级导入」大 zip；关闭 opcache 避免部分文件系统无法创建共享锁
     nohup env PHP_CLI_SERVER_WORKERS="$WORKERS" \
-        php -d upload_max_filesize=300M -d post_max_size=310M \
+        php -d opcache.enable=0 -d opcache.enable_cli=0 -d opcache.file_cache= \
+            -d upload_max_filesize=300M -d post_max_size=310M \
             -d memory_limit=256M -d max_execution_time=120 \
             -S 0.0.0.0:"${PORT}" router.php >>"$LOG_FILE" 2>&1 &
     local pid=$!
@@ -187,7 +195,8 @@ foreground() {
     print_urls
     echo "前台模式：按 Ctrl + C 停止"
     export PHP_CLI_SERVER_WORKERS="$WORKERS"
-    exec php -d upload_max_filesize=300M -d post_max_size=310M \
+    exec php -d opcache.enable=0 -d opcache.enable_cli=0 -d opcache.file_cache= \
+        -d upload_max_filesize=300M -d post_max_size=310M \
         -d memory_limit=256M -d max_execution_time=120 \
         -S 0.0.0.0:"${PORT}" router.php
 }

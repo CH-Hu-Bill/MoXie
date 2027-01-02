@@ -35,9 +35,10 @@
 | **班级史记** (`history_book.php`) | Vlog 风格日记，contenteditable 富文本编辑器 + 月历导航；仅今日可编辑（带时钟容差，详见下文）；个人列传（需授权）；**手写板嵌入「快捷白板 8.2.5 / ParkerStudio」的笔迹与分页引擎**（Pointer Events 统一鼠标/触摸/笔，笔压/速度模拟，白底黑色画笔，支持多页、图形、撤销/清屏；弹窗内嵌，插入时按页生成图片并依次放入 Quill；移除原版菜单、保存/加载、更多工具、板中板、插件等无关入口）；**编辑器支持拖拽图片直接上传插入**（配合原有 Ctrl+V 粘贴，绕开 Windows 触屏设备文件选择对话框卡死问题） |
 | **作业** (`homework.php`) | 每天各科作业（语数英物化生 + 其他），供教室大屏展示。落地页左「历史」右「And now」；当天视图为科目卡片网格（自适应拉伸填满），右下角悬浮添加；历史视图左日历选日期、右看当天内容。编辑弹窗上下 6:4：上为手写板（笔/橡皮/撤回、单指书写双指缩放），右下角「AI 转文本」；下为文字输入。**每天每科一条**，全班同学可编辑，数据存 `classes/{cid}/homework.json` |
 | **班级图集** (`gallery.php` / `gallery_api.php`) | 图片/GIF/MP4/实况照片上传 + 瀑布流展示；图片建议 **5MB**/硬上限 100MB，视频建议 **40MB**/硬上限 1GB（8MB 分片，无时长限制），GIF 16MB；超过建议值会询问是否压缩（前端压图 / 服务端视频转码 H.264）；**单/多文件上传弹窗（底部描述在左、上传/取消在右）**；MP4 自动生成首帧缩略图；**描述搜索已并入主页全局搜索**，搜索结果点击跳转图集并保持高亮；标题显示「班级图集 · N 张」，排序按钮为右下角上传键上方的点击切换按钮；卡片显示上传者；删除进 7 天回收站（仅管理员可见/恢复/彻底删除）；**灯箱布局为「左媒体 + 右描述整列」**，描述过长自动滚动；**灯箱层级高于悬浮键，打开时隐藏悬浮键**；**打开详情时暂停网格所有预览视频/GIF**；提供公开随机 API（同一设备连续两次不重复）；**压缩上传**（图片 5MB / 视频 40MB 触发，原文件保留） |
+| **讲题白板** (`whiteboard.php` / `whiteboard_api.php` / `whiteboard_image.php`) | 接入 jiangti-whiteboard-v2：图集首页（瀑布流）+ 板书讲题、轮盘、函数/几何画板（JSXGraph 懒加载）、草稿/配图浮窗、导出 PNG；保留统一顶部状态栏与公告/超级霸屏（弹窗、消息提示均为站点统一风格）；板书、批注、草稿浮窗（位置/大小/最小化/笔迹）与配图笔迹随卡片保存；卡片含封面/配图，按班级存 `classes/{classId}/whiteboard.json` + `whiteboard_uploads/`（图片走 HMAC 签名接口）；主页全局搜索匹配标题/AI 转化题干并跳转高亮定位（用户操作后自动取消高亮）；AI 识题走服务端 `AIClient::recognizeWhiteboard` 沿用本班 AI（前端不接触密钥，受视觉能力与并发排队保护）；快捷手势在班级设置按班级保存，页面内不再有设置弹窗 |
 | **展示大屏** (`display.php`) | 壁纸投屏页（用于 Lively Wallpaper / 希沃大屏）：顶部公告跑马灯 + **最近任务（单词 / 句子 / 作文）** + **「好好学习 天天向上」标语**；图集轮播已移除，不再加载图集媒体；班级鉴权状态机自动处理口令重置 / 班级删除 / cookie 失效；60s 轮询，性能友好 |
 | **小游戏** (`games.php` / `game.php`) | 内置 2048、别踩白块、拳皇（双人同屏触屏键）、人生重开模拟器、数独工坊；小游戏页顶部有**近 7 天游玩时长曲线**（SVG，班级维度）；班级统一每日时长，管理员在后台按班设置上限（0/空 = 不限时），每天 0 点重置；只托管内置 HTML 游戏，不接外站 iframe；数据存 `classes/{classId}/game_time.json` |
-| **设置** (`settings.php`) | 听写 / 朗读 / 跟读参数（跟读停顿 = 单词音频实际时长 + 缓冲时间，长词停得久、短词停得短；缓冲 **-0.5~5 秒**，负数让停顿比音频短、节奏更紧凑，实际停顿不低于 0）、图集公开 API 密钥保护、展示大屏 token、**英文字体切换（仅影响英文，可选 Andika 教学字体）**、**作文默写方式（思维导图 / 中文）**、**内网主网址展示**，均按班级隔离存储 |
+| **设置** (`settings.php`) | 听写 / 朗读 / 跟读参数（跟读停顿 = 单词音频实际时长 + 缓冲时间，长词停得久、短词停得短；缓冲 **-0.5~5 秒**，负数让停顿比音频短、节奏更紧凑，实际停顿不低于 0）、图集公开 API 密钥保护、展示大屏 token、**英文字体切换（仅影响英文，可选 Andika 教学字体）**、**作文默写方式（思维导图 / 中文）**、**内网主网址展示**、**「AI与智能展示」只读状态与可用功能清单**（是否配置 AI / 协议 / 模型 / 视觉能力；不显示密钥）、**「讲题白板」快捷手势**（按班级保存），均按班级隔离存储 |
 | **全球发音** (`pronunciation.php` + `app_api.php` + 单词库卡片) | 班级内真人发音共享：APP 端单词卡（单词库/错题本/搜索）地球按钮**长按录音（AAC/M4A ≤10s ≤2MB，`inc/audio_guard.php` 校验 magic bytes + mvhd 时长）**、松手上传，**短按播放列表**（选同学发音播放）；web 端单词库卡片地球按钮短按弹手绘风列表播放（只听不录）。数据：`data/classes/{cid}/pronunciations.json`（wordId→uid→{file,name,duration,size}）+ `pronunciations/{wordId}/{32hex}.m4a`；**每人每单词 1 条（重录覆盖）**；文件名随机不可枚举；2.5.0 起输出端点需班级登录态 / 媒体签名 / APP 令牌（同图集模式） |
 | **管理后台** (`admin.php`) | 班级删除（级联清理）、重置班级口令、APP 版本发布（含渠道/日志）、**双架构 APK 安装包管理**（arm64-v8a / armeabi-v7a 两张卡片，各自支持点击/拖拽上传、替换与移除，自动关联最新发布版本的版本号与更新日志，写入 `app_versions.json` 的 `apk_variants` 字段；旧版 `apk` 单文件自动迁移为 arm64-v8a）、**全服公告管理**（内容/颜色/班级/平台/时间/可关闭，超级霸屏限 60 字、顶部横幅限 200 字，前端实时计数）。页面已加 no-store 防缓存 + 分区导航（班级/APP/公告/大屏） |
 | **全服公告** | 公告分两类：**顶部横幅**（状态栏跑马灯，可关闭）与**超级霸屏**（mode=fullscreen）。超级霸屏：仅站内点击跳转时触发（刷新/直达/系统返回不触发），新页面**首帧即渲染**（无内容闪现），页面加载完成后开始计时展示 1~5 秒、点击任意处跳过；霸屏层只占状态栏（横幅）**下方**区域，不遮挡顶部横幅。两类同时间段可共存、同类互斥。后台时间选择已预填服务器当前时间（默认立即生效），并醒目显示服务器时间 |
@@ -61,8 +62,8 @@
 | 数据库 | 无，使用 JSON 文件存储（`inc/db.php` 封装，原子写入 + 文件锁） |
 | APP 运行环境 | Android 7.0（API 24）+ |
 | 最低兼容版本 | Web 要求 APP **2.0.0+**；APP 要求 Web **2.0.0+** |
-| 当前正式版本 | Web **2.6.4** / APP **2.5.3** |
-| 前端依赖 | 原生 HTML/CSS/JS；**Hand-Drawn 设计系统**（手绘风格，纸纹理背景，wobbly 不规则边框，硬阴影）；中文字体 [ZCOOL KuaiLe](https://fonts.google.com/specimen/ZCOOL+KuaiLe) + [Ma Shan Zheng](https://fonts.google.com/specimen/Ma+Shan+Zheng)（**自托管于 `web/fonts/`，无外部 CDN**）；可选英文字体 **Andika**（`web/fonts/Andika-*.ttf`，班级设置页切换）；富文本编辑器 [Quill 2.x](https://quilljs.com)（**本地 `web/lib/quill/`**）；手写板基于 **快捷白板 8.2.5 / ParkerStudio**（`web/lib/handwrite/`）；图标 **Font Awesome Free 6.5.0**（`web/lib/fontawesome/`）；内置 2048 来自 [gabrielecirulli/2048](https://github.com/gabrielecirulli/2048)（MIT，`web/games/2048/`）；数独工坊来自 [mini-browser-games](https://github.com/wangzifan396-wzf/mini-browser-games)（MIT，`web/games/mini/`）；别踩白块来自 [DontTapTheWhiteTile](https://github.com/zero-icespirit/DontTapTheWhiteTile)（MIT）；拳皇来自 [kaiyanWang/kof](https://github.com/kaiyanWang/kof)（原仓库未附许可证，含本地触屏改动）；人生重开模拟器来自 [AliyunWorkbench/lifeRestart](https://github.com/AliyunWorkbench/lifeRestart)（上游 [VickScarlet/lifeRestart](https://github.com/VickScarlet/lifeRestart)，MIT）；拳皇使用本地 `jquery-3.3.1.min.js` |
+| 当前正式版本 | Web **2.7.0** / APP **2.5.3** |
+| 前端依赖 | 原生 HTML/CSS/JS；**Hand-Drawn 设计系统**（手绘风格，纸纹理背景，wobbly 不规则边框，硬阴影）；中文字体 [ZCOOL KuaiLe](https://fonts.google.com/specimen/ZCOOL+KuaiLe) + [Ma Shan Zheng](https://fonts.google.com/specimen/Ma+Shan+Zheng)（**自托管于 `web/fonts/`，无外部 CDN**）；可选英文字体 **Andika**（`web/fonts/Andika-*.ttf`，班级设置页切换）；富文本编辑器 [Quill 2.x](https://quilljs.com)（**本地 `web/lib/quill/`**）；手写板基于 **快捷白板 8.2.5 / ParkerStudio**（`web/lib/handwrite/`）；讲题白板接入 [jiangti-whiteboard-v2](https://github.com/CH-Hu-Bill/small-vibe/tree/main/jiangti-whiteboard-v2)（`web/whiteboard/`，本地 MathJax tex-svg 与 JSXGraph 1.14.4 位于 `web/lib/whiteboard/`，手写字体 Kalam / Patrick Hand 位于 `web/fonts/`）；图标 **Font Awesome Free 6.5.0**（`web/lib/fontawesome/`）；内置 2048 来自 [gabrielecirulli/2048](https://github.com/gabrielecirulli/2048)（MIT，`web/games/2048/`）；数独工坊来自 [mini-browser-games](https://github.com/wangzifan396-wzf/mini-browser-games)（MIT，`web/games/mini/`）；别踩白块来自 [DontTapTheWhiteTile](https://github.com/zero-icespirit/DontTapTheWhiteTile)（MIT）；拳皇来自 [kaiyanWang/kof](https://github.com/kaiyanWang/kof)（原仓库未附许可证，含本地触屏改动）；人生重开模拟器来自 [AliyunWorkbench/lifeRestart](https://github.com/AliyunWorkbench/lifeRestart)（上游 [VickScarlet/lifeRestart](https://github.com/VickScarlet/lifeRestart)，MIT）；拳皇使用本地 `jquery-3.3.1.min.js` |
 | 外部服务 | [DeepSeek API](https://platform.deepseek.com)（AI 导入单词、名言翻译；可选，不配置则相关功能不可用） |
 | 视频首帧缩略图（可选） | **系统 ffmpeg 4.x**（`/usr/bin/ffmpeg` + `/usr/bin/ffprobe`）+ composer 包 [php-ffmpeg/php-ffmpeg](https://github.com/PHP-FFMpeg/PHP-FFMpeg) `^1.4`（`web/composer.json`）。用于 MP4 图集卡片/APP 端首帧预览图；**未安装时优雅降级**（视频卡片直接播放，不影响上传） |
 
@@ -132,6 +133,11 @@ worker 带单实例文件锁、单次 20 分钟预算；输出统一 H.264 + AAC
 ├── history.php            # 默写记录
 ├── history_book.php       # 班级史记（Vlog 日记 + 导出）
 ├── gallery.php            # 班级图集（上传 / 画廊）
+├── whiteboard.php         # 讲题白板（接入 jiangti-whiteboard-v2，独立全屏页）
+├── whiteboard_api.php     # 讲题白板 API（列表/读写/删除/AI 识题）
+├── whiteboard_image.php   # 讲题白板图片输出（班级鉴权 + HMAC 签名）
+├── whiteboard/            # 讲题白板静态资源（css / js）
+├── inc/whiteboard.php     # 讲题白板存储 / 搜索 / 手势配置辅助
 ├── homework.php           # 作业展示（落地/当天/历史 + 手写板 + AI 转文本）
 ├── homework.css / homework.js # 作业页样式与逻辑
 ├── lib/homework_pad.js    # 作业手写板（笔/橡皮/撤回/双指缩放）
@@ -186,11 +192,11 @@ worker 带单实例文件锁、单次 20 分钟预算；输出统一 H.264 + AAC
 PORT=8080 ./scripts/dev.sh    # 指定端口
 ```
 
-`web/router.php` 作为 PHP 内置服务器的路由脚本，会拦截 `/data/`、`/inc/`、`/bin/`、`/vendor/`、`*.json` 等敏感路径，并为 `/fonts/`、`/lib/` 输出长缓存。**不要**去掉它。
+`web/router.php` 作为 PHP 内置服务器的路由脚本，会拦截 `/data/`、`/inc/`、`/bin/`、`/vendor/`、`*.json` 等敏感路径，并为 `/fonts/`、`/lib/`、`/whiteboard/` 输出长缓存。**不要**去掉它。
 
 ### Windows 用户
 
-使用仓库根目录 `scripts/` 下的一键脚本：`install.bat`（安装 PHP+ffmpeg、初始化配置、注册开机自启）、`update.bat`、`uninstall.bat`、`run.bat`。
+使用仓库根目录 `scripts/` 下的一键脚本：`install.bat`（安装 PHP+ffmpeg、初始化配置、注册开机自启）、`update.bat`、`uninstall.bat`、`run.bat`。讲题白板与站点其它功能一样使用相对路径/UTF-8 无 BOM 文件；`install.ps1` 生成的 `php.ini` 与 `run.bat` 启动参数均已放开上传/请求体上限（300M/310M），并启用 `mbstring` 等所需扩展，无需额外配置即可在 Windows 上使用白板保存与 AI 识题。
 
 ### 配置
 
@@ -428,6 +434,8 @@ data/
 | `classes/{classId}/history.json` | 班级史记正文（key=日期，含 content/delta/title/mood/weather/location/tags） | 中 |
 | `classes/{classId}/personal_history_{uid}.json` | 个人列传（隐私，需 consent 授权；`delta` 为 APP 端 Delta JSON 无损格式，Web 忽略。APP 导出时颜色统一为 6 位 `#RRGGBB`） | 高 |
 | `classes/{classId}/gallery.json` | 图集元数据（id / image / description / uploaded_at） | 中 |
+| `classes/{classId}/whiteboard.json` | 讲题白板卡片与板书（单文件紧凑 JSON：id/title/text/firstLine/board/anno/图片文件名等；不美化成大文件） | 中 |
+| `classes/{classId}/whiteboard_uploads/` | 讲题白板题目图片 / 配图（`{32hex}.jpg|png|webp`，单独存放，随班级删除清理） | 中 |
 | `classes/{classId}/thumbs/` | MP4 首帧缩略图 JPEG（ffmpeg 生成，文件名=`{32hex}.jpg`；`.lock` 用于生成串行锁） | 低 |
 | `exports.json` + `exports/` | 临时导出文件与下载 token（短时有效，自动 GC） | 高 |
 | `ratelimit.json` | 限流计数（滑动窗口） | 低 |
@@ -556,6 +564,7 @@ data/
 - **CSV 公式注入防护**：导出 CSV（单词库 / 任务 / 错题本）时，以 `=` `+` `-` `@` 开头的单元格前缀 `'`，防止 Excel 打开时执行公式。
 - **图片安全**：上传经 GD 重编码（防恶意图片），限制尺寸 / 像素 / 格式（JPEG/PNG/WebP），最长边缩放至 1600px；**GIF 动图**走独立 `inc/gif_guard.php` 校验（magic bytes + 帧数 ≤300 + **逐帧累加像素 ≤8000 万 + 单帧 ≤2500 万像素** + 单边 ≤8000px + 单文件 ≤16MB；块解析严格按 GIF 规范，截断文件直接拒绝），校验通过后原样存储保留动画；**MP4 视频**走 `inc/mp4_guard.php`（纯 PHP 解析 ftyp/mvhd，取消时长限制 + 文件 ≤1GB + **分辨率 ≤4096×4096**（只认首个 mvhd，防双 mvhd 伪造时长）+ 结构校验），原样存储；图集文件输出 MIME 白名单含 `image/gif`/`video/mp4`，**支持 HTTP HEAD 与 Range（206 Partial Content，含后缀 `bytes=-N`）**，视频 seek/流式播放必需，Cache-Control 用 `immutable` 强缓存（文件名随机不可变）；路径穿越防护沿用 32 位 hex 文件名校验。
 - **视频首帧缩略图**：由 `inc/db.php` 的 `generateVideoThumb()` 调用系统 ffmpeg（php-ffmpeg，`vendor/autoload.php`）提取第 0.1s 帧并缩放至 480px 宽；`video_thumb.php` **只读输出**——缩略图缺失时返回 404，调用方降级为直接播放视频；缩略图由 CLI 计划任务 `cron_gallery_thumbs.php` 预生成（FPM 禁 exec 无法现场生成，上传后最长 1 分钟补齐）；文件名仍为 32 位 hex（同上传文件名校验防穿越），输出 `Cache-Control: immutable` 长缓存；缩略图存放于 `data/classes/{classId}/thumbs/`（受 `data/` 目录保护）。
+- **讲题白板安全**：页面与 API 均要求班级登录态；写操作（保存/删除/AI 识题）校验 CSRF 头；图片经 `whiteboard_image.php` HMAC 签名/班级鉴权输出（不能匿名直链），文件名随机 32 位 hex 且校验类型与尺寸；数据按班级隔离，文本/板书长度与请求体有上限；AI 识题走服务端 `AIClient`（沿用本班配置，受 SSRF 校验、视觉能力判断与并发排队保护）。
 - **路径穿越防护**：所有 classId / 文件名均经严格正则校验（`inc/db.php` `validateId` / `validateFilename`）。
 - **管理后台**：失败 5 次锁定 5 分钟；Session 30 分钟超时；`session_regenerate_id` 防固定。
 - **数据保护**：`data/` 目录禁止 Web 直链（`.htaccess`）。**生产环境必须额外配置 Web 服务器规则**，拦截 `inc/`、`.json`、隐藏文件等，详见 [部署安全加固](#部署安全加固)。
